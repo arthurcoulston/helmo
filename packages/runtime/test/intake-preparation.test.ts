@@ -52,6 +52,15 @@ describe('intake preparation executor', () => {
     expect(h.calls.every((c) => c.headers.get('x-gp-signature')?.match(/^[0-9a-f]{64}$/))).toBe(true);
   });
 
+  it('tells the assignment to publish the agent at the reported commit against the claimed origin (H-2046)', async () => {
+    const bodies: string[] = [];
+    const h = harness([[200, envelope()]]);
+    expect(await intakePreparationPass(options(h.request, (body) => { bodies.push(body); return 'H-1'; }))).toBe('claimed');
+    expect(bodies[0]).toContain('PLUMB_URL=https://example.test node booking/scripts/publish-intake-agent.mjs test-org test-project');
+    expect(bodies[0]).toMatch(/do not close this ticket done/);
+    expect(bodies[0]!.indexOf('gp-rev intake result')).toBeLessThan(bodies[0]!.indexOf('publish-intake-agent'));
+  });
+
   it.each(['done', 'cancelled', 'awaiting_human'])('stops lease retention when the assignment is %s with nothing staged', async (status) => {
     const h = harness([[200, envelope()]]);
     const o = options(h.request);

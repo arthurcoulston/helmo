@@ -125,6 +125,15 @@ function priorAttempts(stateFile: string, envelope: IntakeEnvelope): string {
   return lines.length ? `${lines.join('\n')}\n` : '';
 }
 
+// A ready job sends nothing until its agent is published at the same commit:
+// the ready sweep joins the bound agent on the job's artifactRef (H-2046).
+function publishStep(origin: string, envelope: IntakeEnvelope): string {
+  const target = `${envelope.orgSlug} ${envelope.projectSlug}`;
+  return `Then publish the intake agent from a detached worktree at that commit: PLUMB_URL=${origin} node booking/scripts/publish-intake-agent.mjs ${target}. `
+    + `It must end "product: bound" or "already bound", from that commit; the client's ready email waits on it. `
+    + `If it fails, do not close this ticket done: leave the failure on it.\n`;
+}
+
 async function runPass(options: IntakeExecutorOptions): Promise<PassResult> {
   const request = options.request ?? fetch;
   const secret = (options.secret ?? keychainSecret)();
@@ -179,7 +188,9 @@ async function runPass(options: IntakeExecutorOptions): Promise<PassResult> {
     const body = `Intake preparation ${envelope.identity} version ${envelope.version}, attempt ${envelope.attemptId}.\n`
       + `Verified signup ${envelope.signupSha256} is at clients/${envelope.orgSlug}/signup.md for project ${envelope.projectSlug} and booking ${envelope.bookingId}.\n`
       + priorAttempts(options.stateFile, envelope)
-      + `Prepare and push the project artifacts, then run gp-rev intake result goodplumb@<40-hex-commit>; the supervisor delivers a staged result even after this ticket closes. No client text belongs in this ticket.`;
+      + `Prepare and push the project artifacts, then run gp-rev intake result goodplumb@<40-hex-commit>; the supervisor delivers a staged result even after this ticket closes.\n`
+      + publishStep(options.origin, envelope)
+      + `No client text belongs in this ticket.`;
     const ticketId = await options.assign(body);
     const { signupDocument: _private, ...kept } = envelope;
     atomicJson(options.stateFile, { ...kept, ticketId });

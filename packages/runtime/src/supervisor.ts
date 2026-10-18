@@ -34,6 +34,7 @@ import { commandName } from './command-name.js';
 import { refinementCommitPass } from './refinement-commit.js';
 import { refinementPreparationPass } from './refinement-preparation.js';
 import { isolatedRefinementCallbacks } from './refinement-artifact.js';
+import { eventDetail, refinementPreparationPass as gpRefinementExecutorPass } from './gp-refinement-executor.js';
 import { consumeRuntimeRecovery } from './runtime-recovery.js';
 
 const SUP = 'supervisor';
@@ -532,6 +533,20 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
           if (result !== 'idle') logEvent(SUP, 'refinement-preparation', `result=${result}`);
         }).catch(() => logEvent(SUP, 'refinement-preparation-error', 'unavailable; Builder owns retained attempt inspection'))
           .finally(() => { preparationPending = null; finishIfDrained(); });
+      }
+      // Good Plumb's company adapter (H-2129): the product's own one-job
+      // executor script, run in a worktree kept at fresh origin/main. It and
+      // the generic pass above are exclusive, so they never share state files.
+      if (g.refinement_preparation_enabled !== true) {
+        void gpRefinementExecutorPass({
+          origin: g.intake_preparation_origin,
+          checkout: g.intake_preparation_checkout,
+          worktree: join(dir, 'refinement-preparation-worktree'),
+          stateFile: join(dir, 'refinement-preparation.json'),
+          lastRunFile: join(dir, 'refinement-preparation-last.json'),
+        }).then(({ result, line }) => {
+          if (result !== 'idle' && result !== 'skipped') logEvent(SUP, 'refinement-preparation', `result=${result} ${line ? eventDetail(line) : ''}`.trim());
+        }).catch((error) => logEvent(SUP, 'refinement-preparation-error', String(error).replace(/\s+/g, ' ').slice(0, 200)));
       }
     };
     const intakeTimer = g.intake_preparation_origin && g.intake_preparation_checkout

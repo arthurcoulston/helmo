@@ -19,7 +19,7 @@ export interface IntakeEnvelope {
 interface Active extends Omit<IntakeEnvelope, 'signupDocument'> { ticketId: string }
 export interface IntakeResult {
   artifactRef: string; signupSha256: string; promptSha256: string;
-  artifactProof: { commit: string; signup: string; prompt: string; trees: Record<string, string> };
+  artifactProof: { signupPath?: string; commit: string; signup: string; prompt: string; trees: Record<string, string> };
 }
 
 export function keychainSecret(): string {
@@ -182,11 +182,11 @@ async function runPass(options: IntakeExecutorOptions): Promise<PassResult> {
   try {
     candidate = await claimed.json() as Partial<IntakeEnvelope>;
     envelope = validateEnvelope(candidate);
-    const signup = scopedPath(options.checkout, 'clients', envelope.orgSlug, 'signup.md');
+    const signup = scopedPath(options.checkout, 'clients', envelope.orgSlug, 'projects', envelope.projectSlug, 'signup.md');
     mkdirSync(dirname(signup), { recursive: true });
     writeFileSync(signup, envelope.signupDocument, { mode: 0o600 });
     const body = `Intake preparation ${envelope.identity} version ${envelope.version}, attempt ${envelope.attemptId}.\n`
-      + `Verified signup ${envelope.signupSha256} is at clients/${envelope.orgSlug}/signup.md for project ${envelope.projectSlug} and booking ${envelope.bookingId}.\n`
+      + `Verified signup ${envelope.signupSha256} is at clients/${envelope.orgSlug}/projects/${envelope.projectSlug}/signup.md for project ${envelope.projectSlug} and booking ${envelope.bookingId}.\n`
       + priorAttempts(options.stateFile, envelope)
       + `Prepare and push the project artifacts, then run gp-rev intake result goodplumb@<40-hex-commit>; the supervisor delivers a staged result even after this ticket closes.\n`
       + publishStep(options.origin, envelope)
@@ -222,7 +222,26 @@ export function buildIntakeResult(checkout: string, stateFile: string, artifactR
   const active = JSON.parse(readFileSync(stateFile, 'utf8')) as Active;
   if (!/^goodplumb@([0-9a-f]{40})$/.test(artifactRef)) throw new Error('artifact ref must be goodplumb@ plus a full lowercase commit');
   const commit = artifactRef.slice('goodplumb@'.length);
-  const signupPath = `clients/${active.orgSlug}/signup.md`;
+  if (!SLUG.test(active.orgSlug) || !SLUG.test(active.projectSlug)) throw new Error('invalid project slug');
+  const localSignup = `clients/${active.orgSlug}/projects/${active.projectSlug}/signup.md`;
+  // Walk tree entries, rather than treating any rev-parse failure as absence:
+  // malformed objects, symlinks and missing object data never select legacy input.
+  const present = (path: string) => {
+    let tree = `${commit}^{tree}`;
+    const parts = path.split('/');
+    for (const [i, part] of parts.entries()) {
+      const entry = String(git(checkout, ['ls-tree', tree, '--', part])).trim();
+      if (!entry) return false;
+      const match = /^(040000|100644) (tree|blob) ([0-9a-f]{40})\t([^\n]+)$/.exec(entry);
+      if (!match || match[4] !== part || match[1] !== (i === parts.length - 1 ? '100644' : '040000')) {
+        throw new Error('invalid signup path in committed tree');
+      }
+      tree = match[3]!;
+    }
+    return true;
+  };
+  const signupPath = present(localSignup) ? localSignup : `clients/${active.orgSlug}/signup.md`;
+  if (signupPath !== localSignup && !present(signupPath)) throw new Error('committed signup is missing');
   const promptPath = `docs/voice/agent/prompts/${active.orgSlug}/${active.projectSlug}.md`;
   const blob = (path: string) => {
     const oid = String(git(checkout, ['rev-parse', `${commit}:${path}`])).trim();
@@ -243,6 +262,7 @@ export function buildIntakeResult(checkout: string, stateFile: string, artifactR
   return {
     artifactRef, signupSha256: active.signupSha256, promptSha256: sha256(prompt),
     artifactProof: {
+      ...(signupPath === localSignup ? { signupPath } : {}),
       commit: (git(checkout, ['cat-file', 'commit', commit], true) as Buffer).toString('base64'),
       signup: signup.toString('base64'), prompt: prompt.toString('base64'), trees,
     },

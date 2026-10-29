@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -45,17 +45,39 @@ describe('intake preparation executor', () => {
     const h = harness([[200, envelope()], [200, { leaseExpiresAt: 'later' }]]);
     const o = options(h.request);
     expect(await intakePreparationPass(o)).toBe('claimed');
-    expect(readFileSync(join(o.checkout, 'clients/test-org/signup.md'), 'utf8')).toBe('# Synthetic signup\n');
+    expect(readFileSync(join(o.checkout, 'clients/test-org/projects/test-project/signup.md'), 'utf8')).toBe('# Synthetic signup\n');
     expect(await intakePreparationPass(o)).toBe('heartbeat');
     expect(h.calls.map((c) => c.action)).toEqual(['claim', 'heartbeat']);
     expect(h.calls[1]!.body).toMatchObject({ identity: envelope().identity, attemptId: 'attempt_1' });
     expect(h.calls.every((c) => c.headers.get('x-gp-signature')?.match(/^[0-9a-f]{64}$/))).toBe(true);
   });
 
+  it('preserves the first project and shared legacy input while another project prepares and replays', async () => {
+    const second = { ...envelope(), projectId: 'project_2', projectSlug: 'second-project', signupDocument: '# Second project\n' };
+    second.identity = hash([second.orgId, second.projectId, second.bookingId, second.scheduledStart].join('\0'));
+    second.signupSha256 = hash(second.signupDocument);
+    const h = harness([[200, envelope()], [200, { state: 'ready' }], [200, second], [200, {}]]);
+    const o = options(h.request);
+    mkdirSync(join(o.checkout, 'clients/test-org'), { recursive: true });
+    const shared = join(o.checkout, 'clients/test-org/signup.md');
+    writeFileSync(shared, '# Legacy input\n');
+    await intakePreparationPass(o);
+    const firstPath = join(o.checkout, 'clients/test-org/projects/test-project/signup.md');
+    const before = hash(readFileSync(firstPath, 'utf8'));
+    writeFileSync(o.resultFile, JSON.stringify(staged()));
+    expect(await intakePreparationPass(o)).toBe('completed');
+    expect(await intakePreparationPass(o)).toBe('claimed');
+    expect(await intakePreparationPass(o)).toBe('heartbeat');
+    expect(hash(readFileSync(firstPath, 'utf8'))).toBe(before);
+    expect(readFileSync(shared, 'utf8')).toBe('# Legacy input\n');
+    expect(readFileSync(join(o.checkout, 'clients/test-org/projects/second-project/signup.md'), 'utf8')).toBe(second.signupDocument);
+  });
+
   it('tells the assignment to publish the agent at the reported commit against the claimed origin (H-2046)', async () => {
     const bodies: string[] = [];
     const h = harness([[200, envelope()]]);
     expect(await intakePreparationPass(options(h.request, (body) => { bodies.push(body); return 'H-1'; }))).toBe('claimed');
+    expect(bodies[0]).toContain('clients/test-org/projects/test-project/signup.md');
     expect(bodies[0]).toContain('PLUMB_URL=https://example.test node booking/scripts/publish-intake-agent.mjs test-org test-project');
     expect(bodies[0]).toMatch(/do not close this ticket done/);
     expect(bodies[0]!.indexOf('gp-rev intake result')).toBeLessThan(bodies[0]!.indexOf('publish-intake-agent'));
@@ -168,22 +190,39 @@ describe('intake preparation executor', () => {
     expect(h.calls[1]!.body.promptSha256).toBe(hash(current));
   });
 
-  it('builds freshness evidence from the exact committed signup and prompt objects', () => {
+  it.each([false, true])('builds freshness evidence from exact committed objects (project-local=%s)', (local) => {
     const root = mkdtempSync(join(tmpdir(), 'rev-intake-git-'));
-    mkdirSync(join(root, 'clients/test-org'), { recursive: true });
+    mkdirSync(join(root, local ? 'clients/test-org/projects/test-project' : 'clients/test-org'), { recursive: true });
     mkdirSync(join(root, 'docs/voice/agent/prompts/test-org'), { recursive: true });
-    writeFileSync(join(root, 'clients/test-org/signup.md'), envelope().signupDocument);
+    const signupPath = local ? 'clients/test-org/projects/test-project/signup.md' : 'clients/test-org/signup.md';
+    writeFileSync(join(root, signupPath), envelope().signupDocument);
     const prompt = '# Fresh generated prompt\n';
     writeFileSync(join(root, 'docs/voice/agent/prompts/test-org/test-project.md'), prompt);
-    for (const args of [['init'], ['add', 'clients/test-org/signup.md', 'docs/voice/agent/prompts/test-org/test-project.md'],
+    for (const args of [['init'], ['add', signupPath, 'docs/voice/agent/prompts/test-org/test-project.md'],
       ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'fixture']]) execFileSync('git', ['-C', root, ...args]);
     const commit = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     const state = join(root, '.state.json');
     const { signupDocument: _private, ...active } = envelope();
     writeFileSync(state, JSON.stringify({ ...active, ticketId: 'H-test' }));
     const result = buildIntakeResult(root, state, `goodplumb@${commit}`);
+    expect(result.artifactProof.signupPath).toBe(local ? signupPath : undefined);
     expect(result.promptSha256).toBe(hash(prompt));
     expect(Object.keys(result.artifactProof.trees).length).toBeGreaterThan(4);
     expect(Buffer.from(result.artifactProof.prompt, 'base64').toString()).toBe(prompt);
+    if (local) {
+      // A valid legacy source must never rescue a present invalid local source.
+      const shared = join(root, 'clients/test-org/signup.md');
+      writeFileSync(shared, envelope().signupDocument);
+      writeFileSync(join(root, signupPath), '# Wrong local request\n');
+      const commitChange = () => {
+        execFileSync('git', ['-C', root, 'add', 'clients/test-org']);
+        execFileSync('git', ['-C', root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'changed synthetic input']);
+        return execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+      };
+      expect(() => buildIntakeResult(root, state, `goodplumb@${commitChange()}`)).toThrow('claimed signup bytes');
+      rmSync(join(root, signupPath));
+      symlinkSync('../../signup.md', join(root, signupPath));
+      expect(() => buildIntakeResult(root, state, `goodplumb@${commitChange()}`)).toThrow('invalid signup path');
+    }
   });
 });

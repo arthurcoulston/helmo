@@ -168,6 +168,20 @@ export function createIntakeAssignment(g: GlobalConfig, body: string): string {
   ], revActor()) as { id: string }).id;
 }
 
+/** One Builder assignment for a client's request for building help
+ *  (H-2343, company-only carry), filed like the intake assignment above and
+ *  returned installation-qualified, as the product keeps it. */
+export function createBuildingRequestAssignment(g: GlobalConfig, body: string): string {
+  const project = clientWorkProject(g);
+  const created = run(g, [
+    'create', '--title', 'Respond to a client\'s request for building help', '--body', body,
+    '--workstream', 'goodplumb', '--type', 'ops', '--priority', '1',
+    '--assignee', 'builder',
+    ...(project ? ['--project', project] : []),
+  ], revActor()) as { id: string; installation?: { label?: string } };
+  return created.installation?.label ? `${created.id}@${created.installation.label}` : created.id;
+}
+
 /** The seat client research handoffs file to (H-2178, H-2184), or null when
  *  this installation has not named one. There is no default seat: an unset
  *  `research_handoff_assignee` leaves both handoff passes off. */

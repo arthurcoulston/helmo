@@ -22,7 +22,7 @@ import { pruneRetainedContent } from './startup-context.js';
 import { logEvent, occupiedPid, pidAlive, runningStamp, sClear, sGet, sHas, sSet, streakReset } from './sentinels.js';
 import { endSessionGroup, sessionGroupsOf } from './shim.js';
 import { REDEPLOY_EXIT, RedeployRequest, armRedeployWatch, readRedeploy, reportRedeployLanded } from './redeploy.js';
-import { agentFalseAlarmDisposition, answeredResumeEscalation, completeAnsweredResume, createFeedbackAssignment, createIntakeAssignment, createResearchAssignment, failAnsweredResume, recordAgentResumeFailure, recordRelapse, researchHandoffSeat, releaseSetMoved, cliError, ticketStatus } from './helm.js';
+import { agentFalseAlarmDisposition, answeredResumeEscalation, completeAnsweredResume, createBuildingRequestAssignment, createFeedbackAssignment, createIntakeAssignment, createResearchAssignment, failAnsweredResume, recordAgentResumeFailure, recordRelapse, researchHandoffSeat, releaseSetMoved, cliError, ticketStatus } from './helm.js';
 import { GlobalConfig, LoopConfig } from './types.js';
 import { completeActivation, deploymentFile, recordRestart, refuseStart } from './deployment.js';
 import { readSelection, releasePinProblems, selectionFile } from './release.js';
@@ -36,6 +36,7 @@ import { refinementPreparationPass } from './refinement-preparation.js';
 import { isolatedRefinementCallbacks } from './refinement-artifact.js';
 import { eventDetail, refinementPreparationPass as gpRefinementExecutorPass } from './gp-refinement-executor.js';
 import { consumeRuntimeRecovery } from './runtime-recovery.js';
+import { buildingRequestPass } from './gp-building-request.js';
 
 const SUP = 'supervisor';
 
@@ -508,6 +509,17 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
           if (result !== 'idle') logEvent(SUP, 'research-feedback', `result=${result}`);
         }).catch((error) => logEvent(SUP, 'research-feedback-error', String(error).replace(/\s+/g, ' ').slice(0, 200)));
       }
+      // A client's request for building help (H-2343, company-only carry)
+      // rides the same opt-in and files to Builder, the accountable first
+      // recipient, as the intake assignment does.
+      void buildingRequestPass({
+        origin: g.intake_preparation_origin,
+        stateFile: join(dir, 'building-request.json'),
+        lastRunFile: join(dir, 'building-request-last.json'),
+        assign: (body) => createBuildingRequestAssignment(g, body),
+      }).then((result) => {
+        if (result !== 'idle') logEvent(SUP, 'building-request', `result=${result}`);
+      }).catch((error) => logEvent(SUP, 'building-request-error', String(error).replace(/\s+/g, ' ').slice(0, 200)));
       // The same opt-in carries the refinement commit pull: mechanical,
       // so it runs here rather than as a Builder assignment.
       void refinementCommitPass({

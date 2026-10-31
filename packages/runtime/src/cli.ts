@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { buildLine, compare, parseMarker, runningLine, snapshot } from './build.js';
 import { controlTargets, loadRoster, resolveRef, stateDir } from './config.js';
 import { sessionSpec } from './shim.js';
+import { instructionDeliveryReport } from './required-instructions.js';
 import { LoopConfig } from './types.js';
 import { pollUsage, readCodexUsage, readUsage, refreshCodexUsage, usageLine, usagePath } from './usage.js';
 import { selectRun } from './routing.js';
@@ -1251,6 +1252,16 @@ switch (cmd) {
       model,
       version: flag('version') ?? base?.version ?? '0.1',
     } as LoopConfig;
+    // And the same rule for what the constitution says it starts with (H-3896):
+    // a spec that describes a composition missing a required body is a
+    // description of a launch runSession would refuse, so it refuses here too
+    // rather than handing a meeting a half-instructed session.
+    const delivery = instructionDeliveryReport(l);
+    delivery.advisories.forEach((a) => console.error(`advisory (H-3896) ${a}`));
+    if (delivery.failures.length) {
+      delivery.failures.forEach((f) => console.error(f));
+      process.exit(1);
+    }
     console.log(JSON.stringify(sessionSpec(g, l, { model, session, in_roster: Boolean(base), choice: specChoice }), null, 2));
     break;
   }

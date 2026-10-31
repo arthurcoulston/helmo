@@ -11,6 +11,7 @@ import { claudeApiConfig, claudeApiSettings, usesClaudeApi } from './claude-api.
 import { reserveApiRun, settleApiRun } from './api-allocation.js';
 import { recordCodexUsage } from './usage.js';
 import { loopActor } from './helm.js';
+import { instructionDeliveryReport } from './required-instructions.js';
 import { GlobalConfig, LoopConfig, ModelPrice, RunChoice, Runtime, SessionResult } from './types.js';
 
 // Loop sessions get a clean environment: ambient agent-session variables
@@ -75,6 +76,21 @@ export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt
     }
     for (const s of l.skills ?? []) {
       if (!existsSync(s) || statSync(s).size === 0) return { rc: 78, cls: 'apparatus', outputTail: `skill missing or empty: ${s}` };
+    }
+    // The files existing is not the question (H-3896): the question is whether
+    // what the constitution says the session starts with is in what gets
+    // composed. For every launch before 2026-10-31 it was not, and nothing
+    // refused — the requirement was prose in the profile and the delivery was
+    // a roster field, so a missing body read exactly like a seat that needed
+    // nothing. Derived from the constitution the launcher already reads, so a
+    // profile's own wording is what binds.
+    const delivery = instructionDeliveryReport(l);
+    // A directive nobody can classify is reported, never silently obeyed and
+    // never launched over: the profile has to say which form it is, and crew's
+    // delivery check fails red on it at rest.
+    delivery.advisories.forEach((a) => console.error(`rev: required-instruction advisory (H-3896) ${a}`));
+    if (delivery.failures.length) {
+      return { rc: 78, cls: 'apparatus', outputTail: `required instructions not delivered (H-3896):\n${delivery.failures.join('\n')}` };
     }
   }
   const startedAt = Date.now();

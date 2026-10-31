@@ -398,6 +398,42 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   load on the first measurement, so no command that never asks for context pays
   for them. `view.ts` adds `state()` to the document, rather than team.ts
   deriving loop state a second time and letting two surfaces disagree.
+- `required-instructions.ts` — whether what a seat's constitution says the
+  session STARTS WITH is in what gets composed (R-56 H-3896). The incident: a
+  profile sentence like "When you start, load crew `doctrine/leadership.md`
+  and the chapters it lists" is a requirement written in prose, while delivery
+  is a roster `skills` entry written somewhere else, and for every launch
+  before 2026-10-31 the two disagreed with nothing going red. A pointer
+  delivers no bytes, and the seat that needed two doctrine bodies and got none
+  read exactly like a seat that needed nothing. `context-coverage.ts` could
+  not catch it either — it proves what WAS composed arrived, and has no notion
+  of what was REQUIRED.
+  So the requirement is derived from the same bytes the launcher already
+  reads. Each backticked `doctrine/*.md` in the constitution is classified by
+  its own SENTENCE, not its paragraph: "When you start, load …" is required at
+  launch, "At an assignment, read …" is a legitimate on-demand read.
+  "And the chapters it lists" closes the set over the named file's own
+  `## Chapters` index, so a chapter added there becomes required without
+  anyone editing a profile. A profile-relative path is resolved against the
+  nearest ancestor of the constitution that holds it, which finds the repo
+  without the launcher hard-coding an estate layout; finding nothing is a
+  refusal, never a guess.
+  `runSession`'s apparatus pre-flight and `rev session-spec` both apply it,
+  beside the fail-closed checks for a missing constitution or skill: rc 78
+  `apparatus`, with the exact roster line that fixes it in the message.
+  A sentence matching NEITHER anchor is reported and does not refuse, and the
+  reason is scope rather than leniency: it claims nothing about launch, so
+  there is nothing for the launcher to breach, while refusing it would stop
+  every seat in every installation whose profiles are worded differently —
+  the GP roster has five, none of them a seat this incident is about. The
+  wording defect is caught where it can be fixed without a fleet going down:
+  crew's check fails red on the same sentence at rest.
+  Detection already existed at rest — `crew:tools/context-check/delivery.mjs`
+  asks the same question of the configuration, so estate CI goes red before a
+  seat's next launch does — and the two derivations are deliberately the same
+  semantics in two runtimes, because a launcher that trusted an external
+  checker would be delivery-by-prose again. Change one, change both; the cases
+  on each side are the same cases.
 - `context-coverage.ts` — whether that configured account is still TRUE
   (R-45 H-3581). team.ts says what the roster would supply; it cannot say
   whether that still matches what a session was handed, and the audit behind

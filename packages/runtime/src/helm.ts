@@ -194,15 +194,18 @@ export function researchHandoffSeat(g: GlobalConfig): string | null {
   return seat;
 }
 
-/** Files one research ticket for the configured seat and returns the
- *  installation-qualified ref the product keeps. */
+/** Files one research ticket for the configured seat, under the live
+ *  client-work project so the seat's ready queue holds it (H-2445), and
+ *  returns the installation-qualified ref the product keeps. */
 function createResearchTicket(g: GlobalConfig, title: string, priority: string, body: string): string {
   const seat = researchHandoffSeat(g);
   if (!seat) throw new Error('no research_handoff_assignee is configured');
+  const project = clientWorkProject(g);
   const created = run(g, [
     'create', '--title', title, '--body', body,
     '--workstream', g.research_handoff_workstream || 'goodplumb', '--type', 'research', '--priority', priority,
     '--assignee', seat,
+    ...(project ? ['--project', project] : []),
   ], revActor()) as { id: string; installation?: { label?: string } };
   return created.installation?.label ? `${created.id}@${created.installation.label}` : created.id;
 }

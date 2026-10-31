@@ -47,7 +47,9 @@ describe('research-feedback handoff', () => {
     expect(h.calls.map((c) => c.path)).toEqual(['/api/research-feedback/claim', '/api/research-feedback/assigned']);
     expect(h.calls[1]!.body).toMatchObject({ batchId: 'feedback-batch:b1', assignmentRef: 'H-9@dev.test', executorId: 'goodplumb-rev' });
     expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toContain('npm run research-feedback -- list example-org example-project');
+    expect(bodies[0]).toContain('`research_feedback` tool');
+    expect(bodies[0]).toContain('`record_feedback_disposition` tool');
+    expect(bodies[0]).not.toContain('npm run research-feedback');
     expect(bodies[0]).toContain('whole library at revision 1: remark 00000000-0000-4000-8000-000000000001');
     expect(bodies[0]).toContain('entry example/entry-a at revision 1');
     expect(bodies[0]).toContain('--library');

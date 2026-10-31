@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { clientWorkProject, createIntakeAssignment } from '../src/helm.js';
+import { clientWorkProject, createFeedbackAssignment, createIntakeAssignment, createResearchAssignment } from '../src/helm.js';
 import { GlobalConfig } from '../src/types.js';
 
 // H-2219. Client intake assignments were filed under a hand-set roster
@@ -51,6 +51,23 @@ beforeEach(async () => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('client work follows Ship Next (H-2219)', () => {
+  // H-2445: both research handoffs were filed with no project, so the seat
+  // never saw them.
+  it.each([
+    ['project start', createResearchAssignment],
+    ['research feedback', createFeedbackAssignment],
+  ])('files a %s in Ship Next, ready for the research seat', (_kind, assign) => {
+    const first = initiative('Client research');
+    shipNext(first);
+    cli(['delivery-scope', '--roadmap-db', join(dir, 'roadmap.db')], operator);
+    g.research_handoff_assignee = 'example-seat';
+
+    const ref = assign(g, 'ids only');
+    const id = ref.split('@')[0];
+    expect(cli(['get', '--ticket', id], operator).project).toBe(first);
+    expect(readyFor('example-seat')).toContain(id);
+  });
+
   it('files intake under the live Ship Next, so moving it strands nothing', () => {
     const first = initiative('Client entry');
     const second = initiative('Client steering');

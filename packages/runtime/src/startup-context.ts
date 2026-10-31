@@ -43,7 +43,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, type Dirent, type Stats } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { revHome, stateDir, type Roster } from './config.js';
-import { claudeHome, readClaudeHostRecord, readSource, sourceRepos, type SourceReading } from './context-coverage.js';
+import { claudeHome, codexHome, readClaudeHostRecord, readCodexHostRecord, readSource, sourceRepos, type SourceReading } from './context-coverage.js';
 import { readLaunch, type LaunchJournalEntry } from './launch-journal.js';
 import { loaded } from './build.js';
 import { serviceLabel } from './service.js';
@@ -627,20 +627,19 @@ export function attachSettlement(
   if (receipt.settled) return receipt;
 
   const sessionId = session.provider_session_id ?? null;
-  // Capture is adapter-agnostic — every launch gets a receipt. CONFIRMATION is
-  // not: it reads one host's own store, and only the Claude reader exists this
-  // release. Asking it about a codex or mock launch would report that store's
-  // record as missing, which is a true sentence about the wrong store.
-  const claudePath = receipt.runtime === 'claude';
-  const host = claudePath && sessionId ? readClaudeHostRecord(sessionId, l.cwd) : null;
+  const supportedPath = receipt.runtime === 'claude' || receipt.runtime === 'codex';
+  const host = supportedPath && sessionId
+    ? receipt.runtime === 'claude' ? readClaudeHostRecord(sessionId, l.cwd) : readCodexHostRecord(sessionId)
+    : null;
   let supplied_confirmed: boolean | null = null;
   let confirmation: string;
-  if (!claudePath) {
+  if (!supportedPath) {
     confirmation = `This launch ran on the ${receipt.runtime} adapter, whose own retained record this release does not read, so the recorded bytes stand unconfirmed. They are still the bytes this installation read at launch; what is missing is a second witness. The Codex rollout retains a launch's prompt too, so that reader is a later increment rather than an impossibility.`;
   } else if (!sessionId) {
     confirmation = `The launch settled with no observed provider session id (${session.provider_session_id_state}), so the host's own record cannot be located and the recorded bytes stand unconfirmed. They are still the bytes this installation read at launch; what is missing is the host's agreement.`;
   } else if (!host) {
-    confirmation = `No host record named that session id is under ${join(claudeHome(), 'projects')}, so the recorded bytes stand unconfirmed. This is the case the retained copy exists for: the content is here even though the host's record is not.`;
+    const store = receipt.runtime === 'claude' ? join(claudeHome(), 'projects') : join(codexHome(), 'sessions');
+    confirmation = `No host record named that session id is under ${store}, so the recorded bytes stand unconfirmed. This is the case the retained copy exists for: the content is here even though the host's record is not.`;
   } else if (host.prompt === null) {
     confirmation = host.adapter ?? 'The host record retains no readable prompt, so the recorded bytes stand unconfirmed.';
   } else if (receipt.composed.sha256 === null) {

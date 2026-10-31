@@ -28,7 +28,7 @@
 // launch journal, and the host CLI's own transcript.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, renameSync, unlinkSync, writeFileSync, type Dirent } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { stateDir, type Roster } from './config.js';
@@ -266,6 +266,66 @@ interface HostRecord {
   adapter?: string;
 }
 
+export function codexHome(): string {
+  const configured = process.env['CODEX_HOME'];
+  return configured && configured.trim() ? configured : join(homedir(), '.codex');
+}
+
+/** Read the opening input from the rollout segment that created this Codex
+ * thread. Rev's stdin is the second user message: the first is the host's
+ * own AGENTS/environment envelope. A resumed segment is not accepted as an
+ * opening witness. */
+export function readCodexHostRecord(sessionId: string): HostRecord | null {
+  if (!HOST_SESSION_ID.test(sessionId)) return null;
+  const root = join(codexHome(), 'sessions');
+  let file: string | null = null;
+  const walk = (dir: string, depth: number): void => {
+    let entries: Dirent[];
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    if (depth === 3) {
+      const hit = entries.filter((e) => e.isFile() && e.name.endsWith('.jsonl') && e.name.includes(sessionId)).sort((a, b) => a.name.localeCompare(b.name))[0];
+      if (hit && !file) file = join(dir, hit.name);
+      return;
+    }
+    for (const entry of entries.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) walk(join(dir, entry.name), depth + 1);
+  };
+  walk(root, 0);
+  if (!file) return null;
+  const read = readBounded(file, HOST_RECORD_BYTE_CEILING);
+  if (!read.ok) return { path: file, cli_version: null, cwd: null, prompt: null, adapter: `The rollout exists and cannot be read: ${read.error}` };
+  const lines = read.text.split('\n');
+  if (read.truncated) lines.pop();
+  let version: string | null = null;
+  let cwd: string | null = null;
+  let users = 0;
+  for (const line of lines) {
+    if (!line) continue;
+    let entry: Record<string, unknown>;
+    try { entry = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
+    if (entry['type'] === 'session_meta') {
+      const payload = entry['payload'];
+      if (payload && typeof payload === 'object') {
+        const p = payload as Record<string, unknown>;
+        version = typeof p['cli_version'] === 'string' ? p['cli_version'] : null;
+        cwd = typeof p['cwd'] === 'string' ? p['cwd'] : null;
+      }
+      continue;
+    }
+    const payload = entry['payload'];
+    if (entry['type'] !== 'response_item' || !payload || typeof payload !== 'object') continue;
+    const p = payload as Record<string, unknown>;
+    if (p['type'] !== 'message' || p['role'] !== 'user') continue;
+    users += 1;
+    if (users !== 2) continue;
+    const content = p['content'];
+    if (!Array.isArray(content)) break;
+    const texts = content.map((part) => part && typeof part === 'object' && (part as Record<string, unknown>)['type'] === 'input_text' ? (part as Record<string, unknown>)['text'] : null);
+    if (!texts.every((text) => typeof text === 'string')) break;
+    return { path: file, cli_version: version, cwd, prompt: (texts as string[]).join('') };
+  }
+  return { path: file, cli_version: version, cwd, prompt: null, adapter: `The rollout does not retain a second user message made wholly of input_text parts in its first ${HOST_RECORD_BYTE_CEILING.toLocaleString('en-US')} bytes.` };
+}
+
 /** Locate and read back the host CLI's own record of one session.
  *
  *  Looked up by the session id rather than by a reconstructed directory name:
@@ -445,7 +505,7 @@ export function summonPath(installation: string): PathCoverage {
  *  At launch settlement it must be cheap, so it skips the tokenizer entirely;
  *  on the operator's surface and the periodic sweep the measured inventory is
  *  the point, and team.ts supplies it. */
-export function checkClaudePath(l: LoopConfig, opts: { installation?: string; inventory?: SeatContext; now?: Date; launch?: LaunchJournalEntry | null } = {}): PathCoverage {
+function checkHostPath(l: LoopConfig, runtime: 'claude' | 'codex', opts: { installation?: string; inventory?: SeatContext; now?: Date; launch?: LaunchJournalEntry | null } = {}): PathCoverage {
   const installation = opts.installation ?? serviceLabel();
   const checked_at = (opts.now ?? new Date()).toISOString();
   // Composed once: the containment test below compares the SAME bytes this
@@ -453,17 +513,17 @@ export function checkClaudePath(l: LoopConfig, opts: { installation?: string; in
   const composition = composeToday(l);
   const current = currentSources(l, opts.inventory, composition);
   const base = {
-    id: `${installation}:${l.name}:claude`, installation, seat: l.name, runtime: 'claude',
-    route: ROUTE_CLAUDE,
-    channels: ['--append-system-prompt-file', '-p', '--mcp-config', 'discovered by the CLI'],
+    id: `${installation}:${l.name}:${runtime}`, installation, seat: l.name, runtime,
+    route: runtime === 'claude' ? ROUTE_CLAUDE : ROUTE_CODEX,
+    channels: runtime === 'claude' ? ['--append-system-prompt-file', '-p', '--mcp-config', 'discovered by the CLI'] : ['stdin'],
     supported: true, checked_at,
-    last_verified_at: readCoverageState(l.name).paths['claude']?.last_verified_at ?? null,
+    last_verified_at: readCoverageState(l.name).paths[runtime]?.last_verified_at ?? null,
     unmeasured: UNMEASURED,
   };
   // A named launch is the one the caller is checking — the settle trigger
   // knows exactly which, and scanning the seat's whole journal to rediscover
   // it costs a read per entry it has ever written.
-  const launch = opts.launch !== undefined ? opts.launch : latestSettledLaunch(l.name, pathProviders(l, 'claude'));
+  const launch = opts.launch !== undefined ? opts.launch : latestSettledLaunch(l.name, pathProviders(l, runtime));
   if (!launch?.session) {
     return {
       ...base, state: 'stale', current, historical: null,
@@ -512,11 +572,11 @@ export function checkClaudePath(l: LoopConfig, opts: { installation?: string; in
   historical.provider_session_id = session.provider_session_id;
   assertions.push({ id: 'provider_session_id', held: true, detail: `Observed: ${session.provider_session_id}.` });
 
-  const host = readClaudeHostRecord(session.provider_session_id, l.cwd);
+  const host = runtime === 'claude' ? readClaudeHostRecord(session.provider_session_id, l.cwd) : readCodexHostRecord(session.provider_session_id);
   if (!host) {
     assertions.push({
       id: 'host_record', held: false,
-      detail: `No host record named ${session.provider_session_id} is under ${join(claudeHome(), 'projects')}.`,
+      detail: `No host record named ${session.provider_session_id} is under ${runtime === 'claude' ? join(claudeHome(), 'projects') : join(codexHome(), 'sessions')}.`,
       repair: 'The host pruned its transcript, or its store moved. The bytes that launch received are gone and cannot be recovered from here — this is the standing limit of relying on the host\'s own record, and it is what a retained snapshot of our own (R-55) would answer.',
     });
     return done('stale', 'The join key is present and the host record it names is not there.');
@@ -572,7 +632,7 @@ export function checkClaudePath(l: LoopConfig, opts: { installation?: string; in
     // every assertion held, or it reads as a clean bill over a check that was
     // partly skipped.
     if (unresolved.length) return done('stale', `${unresolved.length} assertion(s) did not hold or could not be made; see each one's repair.`);
-    recordVerified(l.name, 'claude', launch.launch_id, current.composed_sha256, checked_at);
+    recordVerified(l.name, runtime, launch.launch_id, current.composed_sha256, checked_at);
     // `last_verified_at` is the last SUCCESSFUL check, so on a check that
     // succeeds it is this one. Reporting the previous success here would make
     // a freshly verified path look as though it had not been checked today.
@@ -588,6 +648,14 @@ export function checkClaudePath(l: LoopConfig, opts: { installation?: string; in
   const others = assertions.filter((a) => a.id !== 'composition' && a.held !== true);
   if (others.length) return done('stale', `The sources changed, and ${others.length} other assertion(s) did not hold; see each one's repair.`);
   return done('changed', 'The sources changed since the launch this was checked against. Both readings are intact and they differ.');
+}
+
+export function checkClaudePath(l: LoopConfig, opts: { installation?: string; inventory?: SeatContext; now?: Date; launch?: LaunchJournalEntry | null } = {}): PathCoverage {
+  return checkHostPath(l, 'claude', opts);
+}
+
+export function checkCodexPath(l: LoopConfig, opts: { installation?: string; inventory?: SeatContext; now?: Date; launch?: LaunchJournalEntry | null } = {}): PathCoverage {
+  return checkHostPath(l, 'codex', opts);
 }
 
 export interface CoverageReading {
@@ -613,14 +681,14 @@ export async function coverageReading(roster: Roster, opts: { inventory?: boolea
   const seats = Object.values(roster.loops).filter((l) => !opts.seats || opts.seats.includes(l.name));
   for (const l of seats) {
     for (const runtime of pathRuntimes(l)) {
-      if (runtime !== 'claude') {
+      if (runtime !== 'claude' && runtime !== 'codex') {
         paths.push(unsupportedPath(l, runtime, installation,
           runtime === 'codex'
             ? 'The Codex rollout retains a launch\'s prompt too, so this path is checkable; this release implements the Claude adapter only. The path is real and unchecked.'
             : `No coverage check is implemented for the ${runtime} adapter.`));
         continue;
       }
-      paths.push(checkClaudePath(l, { installation, ...(opts.inventory ? { inventory: await seatContext(l, pass) } : {}) }));
+      paths.push(checkHostPath(l, runtime, { installation, ...(opts.inventory ? { inventory: await seatContext(l, pass) } : {}) }));
     }
   }
   // Keyed on whether a filter was ASKED for, not on whether the filtered set
@@ -643,9 +711,9 @@ export async function coverageReading(roster: Roster, opts: { inventory?: boolea
  *  Returns the state so a caller can log it. Never throws: a coverage check
  *  that failed must not be able to affect the run whose settlement invoked it. */
 export function checkOnSettle(l: LoopConfig, runtime: string, launchId: string): { state: CoverageState; line: string } | null {
-  if (runtime !== 'claude') return null;
+  if (runtime !== 'claude' && runtime !== 'codex') return null;
   try {
-    const coverage = checkClaudePath(l, { launch: readLaunch(l.name, launchId) });
+    const coverage = checkHostPath(l, runtime, { launch: readLaunch(l.name, launchId) });
     const failed = coverage.assertions.filter((a) => a.held === false).map((a) => a.id);
     return { state: coverage.state, line: `${coverage.state}${failed.length ? ` ${failed.join(',')}` : ''} ${coverage.historical?.launch_id ?? 'no-launch'}` };
   } catch (e) {

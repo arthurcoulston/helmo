@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  checkClaudePath, checkOnSettle, claudeProjectSlug, coverageReading, currentSources,
+  checkClaudePath, checkCodexPath, checkOnSettle, claudeProjectSlug, coverageReading, currentSources,
   latestSettledLaunch, pathProviders, pathRuntimes, readClaudeHostRecord, summonPath,
 } from '../src/context-coverage.js';
 import { seatContext } from '../src/team.js';
@@ -23,15 +23,18 @@ import type { LoopConfig } from '../src/types.js';
 let home: string;
 let tree: string;
 let claude: string;
+let codex: string;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(() => {
-  for (const k of ['REV_HOME', 'CLAUDE_CONFIG_DIR', 'HELMO_INSTALLATION']) saved[k] = process.env[k];
+  for (const k of ['REV_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'HELMO_INSTALLATION']) saved[k] = process.env[k];
   home = mkdtempSync(join(tmpdir(), 'rev-coverage-'));
   tree = mkdtempSync(join(tmpdir(), 'rev-coverage-tree-'));
   claude = mkdtempSync(join(tmpdir(), 'rev-coverage-claude-'));
+  codex = mkdtempSync(join(tmpdir(), 'rev-coverage-codex-'));
   process.env['REV_HOME'] = home;
   process.env['CLAUDE_CONFIG_DIR'] = claude;
+  process.env['CODEX_HOME'] = codex;
   delete process.env['HELMO_INSTALLATION'];
   writeFileSync(join(tree, 'PROFILE.md'), '---\ncap_tokens: 500\n---\nThe seat itself, as the roster composes it.\n');
 });
@@ -86,6 +89,19 @@ function hostRecord(sessionId: string, opts: { cwd?: string; prompt?: string; sy
   ];
   const file = join(dir, `${sessionId}.jsonl`);
   writeFileSync(file, `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
+  return file;
+}
+
+function codexRecord(sessionId: string, prompt: string, malformed = false): string {
+  const dir = join(codex, 'sessions', '2026', '10', '31');
+  mkdirSync(dir, { recursive: true });
+  const entries = [
+    { type: 'session_meta', payload: { session_id: sessionId, cwd: tree, cli_version: '0.150.1' } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'host envelope' }] } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: malformed ? [{ type: 'image', url: 'fixture' }] : [{ type: 'input_text', text: prompt }] } },
+  ];
+  const file = join(dir, `rollout-2026-10-31T01-18-00-${sessionId}.jsonl`);
+  writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`);
   return file;
 }
 
@@ -386,8 +402,7 @@ describe('the settle-time trigger', () => {
       state: 'verified', line: 'verified rev:mason:1:1:1793000000000',
     });
     expect(checkOnSettle(l, 'claude', 'rev:mason:1:2:1793900000000')?.state).toBe('stale');
-    // And it does nothing at all on a path it does not implement.
-    expect(checkOnSettle(l, 'codex', 'rev:mason:1:1:1793000000000')).toBeNull();
+    expect(checkOnSettle(l, 'mock', 'rev:mason:1:1:1793000000000')).toBeNull();
   });
 
   it('reports rather than throws when the launch it is handed does not exist', () => {
@@ -418,7 +433,7 @@ describe('installations that share a seat name', () => {
 });
 
 describe('the whole reading', () => {
-  it('keeps every unsupported path visible, with the reason and no invented verdict', async () => {
+  it('checks Codex and keeps the unsupported summon path visible', async () => {
     const l = loop();
     settled('mason', 'rev:mason:1:1:1793000000000');
     hostRecord('aaaaaaaa-1111-2222-3333-444444444444', { prompt: systemPrompt(l) });
@@ -426,6 +441,8 @@ describe('the whole reading', () => {
       name: 'rolo', seat: 'rolo', runtime: 'codex',
       choices: [{ provider: 'codex', runtime: 'codex', model: 'gpt-6' }],
     });
+    settled('rolo', 'rev:rolo:1:1:1793000000000', { provider: 'codex' });
+    codexRecord('aaaaaaaa-1111-2222-3333-444444444444', systemPrompt(codexSeat));
     const reading = await coverageReading({ global: {} as never, loops: { mason: l, rolo: codexSeat }, providers: {} });
 
     const ids = reading.paths.map((p) => `${p.seat}:${p.runtime}`);
@@ -433,13 +450,21 @@ describe('the whole reading', () => {
     expect(ids).toContain('rolo:codex');
     expect(ids).toContain('*:summon');
     const codex = reading.paths.find((p) => p.runtime === 'codex')!;
-    expect(codex.state).toBe('unsupported');
-    expect(codex.assertions).toEqual([]);
-    expect(codex.note).toContain('real and unchecked');
-    expect(reading.summary.verified).toBe(1);
-    expect(reading.summary.unsupported).toBe(2);
+    expect(codex.state).toBe('verified');
+    expect(codex.assertions.every((a) => a.held === true)).toBe(true);
+    expect(reading.summary.verified).toBe(2);
+    expect(reading.summary.unsupported).toBe(1);
     expect(reading.scope).toContain('~/.claude/CLAUDE.md');
     expect(reading.schema).toBe('helmo.context-coverage.v1');
+  });
+
+  it('refuses a partial Codex opening instead of treating it as delivered', () => {
+    const l = loop({ runtime: 'codex', choices: [{ provider: 'codex', runtime: 'codex', model: 'gpt-6' }] });
+    settled('mason', 'rev:mason:1:1:1793000000000', { provider: 'codex' });
+    codexRecord('aaaaaaaa-1111-2222-3333-444444444444', systemPrompt(l), true);
+    const coverage = checkCodexPath(l);
+    expect(coverage.state).toBe('stale');
+    expect(coverage.assertions.find((a) => a.id === 'adapter_shape')?.held).toBe(false);
   });
 
   // The summon row belongs to no seat, so a reading narrowed to a seat must

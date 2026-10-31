@@ -23,15 +23,18 @@ import type { GlobalConfig, LoopConfig, Roster } from '../src/types.js';
 let home: string;
 let tree: string;
 let claude: string;
+let codex: string;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(() => {
-  for (const k of ['REV_HOME', 'CLAUDE_CONFIG_DIR', 'HELMO_INSTALLATION', 'INSTALLATION_RELEASE']) saved[k] = process.env[k];
+  for (const k of ['REV_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'HELMO_INSTALLATION', 'INSTALLATION_RELEASE']) saved[k] = process.env[k];
   home = mkdtempSync(join(tmpdir(), 'rev-startup-'));
   tree = mkdtempSync(join(tmpdir(), 'rev-startup-tree-'));
   claude = mkdtempSync(join(tmpdir(), 'rev-startup-claude-'));
+  codex = mkdtempSync(join(tmpdir(), 'rev-startup-codex-'));
   process.env['REV_HOME'] = home;
   process.env['CLAUDE_CONFIG_DIR'] = claude;
+  process.env['CODEX_HOME'] = codex;
   delete process.env['HELMO_INSTALLATION'];
   process.env['INSTALLATION_RELEASE'] = '2026.10-29';
   writeFileSync(join(tree, 'PROFILE.md'), 'The seat itself, as the roster composes it.\n');
@@ -102,6 +105,19 @@ function hostRecord(sessionId: string, opts: { cwd?: string; prompt?: string; sy
   ];
   const file = join(dir, `${sessionId}.jsonl`);
   writeFileSync(file, `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
+  return file;
+}
+
+function codexRecord(sessionId: string, prompt: string): string {
+  const dir = join(codex, 'sessions', '2026', '10', '31');
+  mkdirSync(dir, { recursive: true });
+  const entries = [
+    { type: 'session_meta', payload: { session_id: sessionId, cwd: tree, cli_version: '0.150.1' } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'host envelope' }] } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] } },
+  ];
+  const file = join(dir, `rollout-2026-10-31T01-18-00-${sessionId}.jsonl`);
+  writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join('\n')}\n`);
   return file;
 }
 
@@ -315,10 +331,7 @@ describe('the host record at settlement', () => {
     expect(receipt.settled!.confirmation).toContain('host CLI changed the shape');
   });
 
-  // Capture is adapter-agnostic; confirmation is not. Asking the Claude store
-  // about a codex launch would report that store's record as missing, which is
-  // a true sentence about the wrong store.
-  it('does not claim a missing Claude record for a launch that ran on another adapter', () => {
+  it('names the Codex store when its rollout is absent', () => {
     const l = loop({ runtime: 'codex' });
     capture(l, 'launch-1', { runtime: 'codex', provider: 'codex' });
     hostRecord('aaaaaaaa-1111-2222-3333-444444444444', { prompt: systemPrompt(l) });
@@ -326,10 +339,19 @@ describe('the host record at settlement', () => {
     const receipt = attachSettlement(l, 'launch-1', session({ provider: 'codex' }))!;
     expect(receipt.settled!.supplied_confirmed).toBeNull();
     expect(receipt.settled!.host.record).toBeNull();
-    expect(receipt.settled!.confirmation).toContain('codex adapter');
-    expect(receipt.settled!.confirmation).not.toContain('No host record named');
+    expect(receipt.settled!.confirmation).toContain('No host record named');
+    expect(receipt.settled!.confirmation).toContain(join(codex, 'sessions'));
     // The capture itself is unaffected: the bytes are retained either way.
     expect(reconstructComposed(receipt).ok).toBe(true);
+  });
+
+  it('confirms the exact composition in the Codex opening input', () => {
+    const l = loop({ runtime: 'codex' });
+    capture(l, 'launch-1', { runtime: 'codex', provider: 'codex' });
+    codexRecord('aaaaaaaa-1111-2222-3333-444444444444', `${systemPrompt(l)}\n\n--- Iteration prompt ---\n\niteration`);
+    const receipt = attachSettlement(l, 'launch-1', session({ provider: 'codex' }))!;
+    expect(receipt.settled!.supplied_confirmed).toBe(true);
+    expect(receipt.settled!.host.cli_version).toBe('0.150.1');
   });
 
   it('writes the settlement once and does not let a replay overwrite it', () => {

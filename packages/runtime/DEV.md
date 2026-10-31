@@ -422,10 +422,10 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   Four distinctions, for the same reason team.ts has three. CURRENT against
   HISTORICAL: `current` is composed from today's files and `historical` is one
   launch's own records, as separate blocks never averaged into a verdict.
-  SUPPORTED against UNSUPPORTED: a codex loop and a named summon stay in the
-  reading as `unsupported` with the reason, because a gap that is absent reads
-  as a gap that is covered. CHANGED against STALE: sources that moved on are a
-  normal event, not a broken check — only an assertion that could not be MADE
+  SUPPORTED against UNSUPPORTED: Claude and Codex loops are checked; a named
+  summon stays in the reading as `unsupported` with the reason, because a gap
+  that is absent reads as a gap that is covered. CHANGED against STALE:
+  sources that moved on are a normal event, not a broken check — only an assertion that could not be MADE
   is stale. And a path's runtimes come from its rotation and fallbacks, not its
   primary: a seat configured `runtime: codex` with a claude choice runs on
   both, and reporting only the primary is how the inventory came to omit a file
@@ -458,6 +458,10 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   id has been observed AND held to its shape, because building `historical`
   from the journal entry first put the raw string one field away from an
   assertion carefully reporting nothing but a character count (H-3612).
+  Codex is looked up under `~/.codex/sessions` (`CODEX_HOME` when set). Its
+  opening rollout has the host's own envelope as the first user message and
+  Rev's stdin as the second; only a second message made wholly of `input_text`
+  parts is evidence. A missing, truncated or changed shape stays stale.
 - `startup-context.ts` — what one launch ACTUALLY received, written at the
   moment it was handed over (R-55 H-3573). context-coverage.ts names its own
   two limits in its code, and both are this module's contract: the host's

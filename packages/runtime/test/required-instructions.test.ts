@@ -203,6 +203,65 @@ describe('the refusal', () => {
   });
 });
 
+// H-3912: the refusal above was designed against the roster route and proved
+// there, and `rev session-spec --cwd --constitution` reached the same function
+// with no roster entry to add a line to and no --skills flag to pass one. The
+// refusal fired, its remedy was uncreatable, and herald and walker could not
+// compose a meeting at all. On that route the derivation already knows each
+// body's absolute path, so it hands it over instead of refusing.
+describe('a session described ad hoc (H-3912)', () => {
+  const adHoc = (
+    seat: string,
+    skills: string[],
+    tree: Record<string, string> = CREW,
+    constitution = `/repo/agents/${seat}/PROFILE.md`,
+  ) => instructionDeliveryReport({ name: seat, constitution, skills }, io(tree, constitution), 'ad_hoc');
+
+  it('composes what the roster route would refuse, in derivation order', () => {
+    const { failures: f, compose } = adHoc('mason', []);
+
+    expect(f).toEqual([]);
+    expect(compose).toEqual(['/repo/doctrine/leadership.md', '/repo/doctrine/agent-context.md']);
+  });
+
+  it('composes only what is still missing when the caller already carries some', () => {
+    const { failures: f, compose } = adHoc('mason', ['/repo/doctrine/leadership.md']);
+
+    expect(f).toEqual([]);
+    expect(compose).toEqual(['/repo/doctrine/agent-context.md']);
+  });
+
+  // The route composing instead of refusing must not become a route that
+  // cannot refuse: a body nothing can deliver is still a stopped launch, and
+  // the message has to name what is fixable from here rather than a roster
+  // section this seat does not have.
+  it('still refuses a required file no ancestor of the profile holds', () => {
+    const tree = { ...CREW, '/repo/agents/walker/PROFILE.md': 'When you start, load crew `doctrine/ghost.md`.\n' };
+    const { failures: f, compose } = adHoc('walker', [], tree);
+
+    expect(f).toEqual([
+      expect.stringContaining('required instruction doctrine/ghost.md is named by the profile and no file answers to it'),
+    ]);
+    expect(compose).toEqual([]);
+  });
+
+  it('refuses an empty required body rather than composing nothing under its name', () => {
+    const tree = { ...CREW, '/repo/doctrine/agent-context.md': '' };
+    const { failures: f, compose } = adHoc('mason', [], tree);
+
+    expect(f).toEqual([
+      'mason: required instruction doctrine/agent-context.md resolves to /repo/doctrine/agent-context.md, which is empty — this session is described ad hoc, so there is no other body it could be given. Write that file.',
+    ]);
+    expect(compose).toEqual(['/repo/doctrine/leadership.md']);
+  });
+
+  it('leaves the roster route refusing, with its own remedy', () => {
+    expect(failures('mason', [])).toHaveLength(2);
+    expect(report('mason', []).compose).toEqual([]);
+    expect(failures('mason', [])[0]).toContain('[loops.mason] skills in the roster');
+  });
+});
+
 // The unit cases above are the contract; this one proves the launcher applies
 // it, on the same path the pre-flight for a missing constitution takes.
 describe('runSession refuses the launch (H-3896)', () => {

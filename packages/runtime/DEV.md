@@ -421,6 +421,24 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   `runSession`'s apparatus pre-flight and `rev session-spec` both apply it,
   beside the fail-closed checks for a missing constitution or skill: rc 78
   `apparatus`, with the exact roster line that fixes it in the message.
+  What an undelivered body MEANS depends on WHO described the launch, and the
+  first cut missed that (H-3912). On the ROSTER route a `[loops.<seat>]` entry
+  is the declaration of what arrives, so an omission in it is a defect in the
+  declaration: refuse, naming the line. `rev session-spec` is also reached a
+  second way — `--cwd --constitution`, for a seat with no roster loop, which
+  is how the meetings room starts herald, walker, kron and moxie — and that
+  route has no roster section to add a line to and no `--skills` flag either.
+  The refusal arrived there with its remedy uncreatable, so the route could
+  only fail, and herald and walker could not be composed for a meeting at all.
+  So the route is now a parameter. On the AD-HOC route the launcher composes
+  the derived bodies into `skills` instead of refusing: the derivation already
+  resolved each absolute path from the constitution it was handed, and there is
+  no declaration to override. It still refuses what no route can deliver — a
+  body nothing answers to, or one that resolves and is empty — and those
+  messages name what is fixable from there rather than a roster section the
+  seat does not have. `runSession` pins `'roster'` explicitly: every launch
+  reaching it is one the supervisor drives from a roster entry, and a new
+  caller has to say which route it is.
   A sentence matching NEITHER anchor is reported and does not refuse, and the
   reason is scope rather than leniency: it claims nothing about launch, so
   there is nothing for the launcher to breach, while refusing it would stop

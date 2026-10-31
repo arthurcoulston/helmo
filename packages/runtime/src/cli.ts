@@ -1256,13 +1256,25 @@ switch (cmd) {
     // a spec that describes a composition missing a required body is a
     // description of a launch runSession would refuse, so it refuses here too
     // rather than handing a meeting a half-instructed session.
-    const delivery = instructionDeliveryReport(l);
+    //
+    // Which it does depends on who described the session (H-3912). A roster
+    // seat has a `[loops.<seat>]` entry that is the authority on what arrives,
+    // so an omission there refuses and names the line that fixes it. A seat
+    // with no roster loop was described HERE, from --cwd and --constitution,
+    // and this command has no --skills: the roster remedy is uncreatable on
+    // that route, so refusing made it unsatisfiable and the meetings room
+    // could not compose herald or walker at all. The derivation resolved each
+    // required body's absolute path from the constitution it was handed, and
+    // there is no declaration to override, so compose them — the consumer
+    // reads `skills` and `system_prompt`, which is the delivery itself.
+    const delivery = instructionDeliveryReport(l, undefined, base ? 'roster' : 'ad_hoc');
     delivery.advisories.forEach((a) => console.error(`advisory (H-3896) ${a}`));
     if (delivery.failures.length) {
       delivery.failures.forEach((f) => console.error(f));
       process.exit(1);
     }
-    console.log(JSON.stringify(sessionSpec(g, l, { model, session, in_roster: Boolean(base), choice: specChoice }), null, 2));
+    const composed = delivery.compose.length ? { ...l, skills: [...(l.skills ?? []), ...delivery.compose] } : l;
+    console.log(JSON.stringify(sessionSpec(g, composed, { model, session, in_roster: Boolean(base), choice: specChoice }), null, 2));
     break;
   }
   default:

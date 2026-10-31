@@ -84,7 +84,12 @@ export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt
     // a roster field, so a missing body read exactly like a seat that needed
     // nothing. Derived from the constitution the launcher already reads, so a
     // profile's own wording is what binds.
-    const delivery = instructionDeliveryReport(l);
+    // On the roster route, deliberately: every launch reaching here is one the
+    // supervisor drives from a `[loops.<seat>]` entry, so the declaration
+    // exists and an omission in it is a defect to refuse. session-spec is the
+    // caller that also describes sessions ad hoc, and it passes that route
+    // (H-3912).
+    const delivery = instructionDeliveryReport(l, undefined, 'roster');
     // A directive nobody can classify is reported, never silently obeyed and
     // never launched over: the profile has to say which form it is, and crew's
     // delivery check fails red on it at rest.

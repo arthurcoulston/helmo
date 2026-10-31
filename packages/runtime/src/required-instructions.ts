@@ -16,6 +16,13 @@
 // launch is refused with the exact line that fixes it, rather than running a
 // half-instructed agent and leaving the gap to be counted afterwards.
 //
+// What an undelivered body MEANS depends on who described the launch, and
+// getting that wrong once already broke a route (H-3912): a roster entry is a
+// declaration that must be right, while a session described ad hoc from a
+// constitution has no declaration and no flag to add one, so the roster's
+// remedy sentence is uncreatable there. `DeliveryRoute` below is that
+// distinction; a new caller must say which it is.
+//
 // crew:tools/context-check/delivery.mjs asks the same question of the
 // configuration at rest, so estate CI goes red before a seat's next launch
 // does. The two derivations are deliberately the same semantics in two
@@ -166,11 +173,32 @@ export function requiredFor(constitutionText: string, readNamed: InstructionIO['
   return { required, problems, unclassified };
 }
 
+/** How the launch under examination was described, which decides what an
+ *  undelivered body means (H-3912).
+ *
+ *  'roster' — a `[loops.<seat>]` entry describes it. The declaration exists,
+ *  it is the authority on what arrives, and a body it omits is a defect in it:
+ *  refuse, naming the line that fixes it.
+ *
+ *  'ad_hoc' — the caller described the session itself: `rev session-spec
+ *  --cwd --constitution`, the route the meetings room takes for a seat with no
+ *  roster loop. There is no declaration to respect and no flag that could
+ *  supply one, so the roster refusal arrives here with its remedy
+ *  uncreatable and this route can only fail. The derivation has already
+ *  resolved each required body's absolute path, so deliver it instead: the
+ *  caller composes what `compose` returns. */
+export type DeliveryRoute = 'roster' | 'ad_hoc';
+
 /** What the constitution claims against what the launch composes.
  *
  *  `failures` refuse the launch. They are the claims the launcher cannot
  *  honour: a sentence that says unconditionally what the session starts with,
- *  and a composition that does not carry it.
+ *  and a composition that does not carry it — or, on the ad-hoc route, a
+ *  required body that cannot be resolved or read at all, which no route can
+ *  deliver.
+ *
+ *  `compose` is only ever non-empty on the ad-hoc route: the absolute paths
+ *  the caller must add to its composition, in derivation order.
  *
  *  `advisories` do not. An unclassifiable directive makes no claim about
  *  launch, so there is nothing for the launcher to honour or breach — the
@@ -184,21 +212,33 @@ export function requiredFor(constitutionText: string, readNamed: InstructionIO['
 export function instructionDeliveryReport(
   l: { name: string; constitution: string; skills?: string[] },
   io: InstructionIO = instructionIO(l.constitution),
-): { failures: string[]; advisories: string[] } {
+  route: DeliveryRoute = 'roster',
+): { failures: string[]; advisories: string[]; compose: string[] } {
   const text = io.readText(resolve(l.constitution));
   if (text === null) {
     // The caller's own pre-flight owns a missing constitution and says so
     // more precisely; nothing is derivable here, and claiming "delivered" is
     // the one answer this file must never give.
-    return { failures: [`constitution unreadable, so what ${l.name} is required to start with cannot be derived: ${l.constitution}`], advisories: [] };
+    return { failures: [`constitution unreadable, so what ${l.name} is required to start with cannot be derived: ${l.constitution}`], advisories: [], compose: [] };
   }
   const { required, problems, unclassified } = requiredFor(text, io.readNamed);
   const failures = problems.map((p) => `${l.name}: ${p}`);
   const advisories = unclassified.map((u) => `${l.name}: ${u}`);
   const supplied = new Set([resolve(l.constitution), ...(l.skills ?? []).map((s) => resolve(s))]);
+  const compose: string[] = [];
   for (const { rel, path } of required) {
     if (supplied.has(resolve(path))) {
-      if (!io.delivered(path)) failures.push(`${l.name}: required instruction ${rel} is named in the roster and is missing or empty: ${path}`);
+      if (!io.delivered(path)) {
+        failures.push(`${l.name}: required instruction ${rel} is ${route === 'roster' ? 'named in the roster' : 'composed for this session'} and is missing or empty: ${path}`);
+      }
+      continue;
+    }
+    if (route === 'ad_hoc') {
+      // An empty body is the one thing this route cannot fix for itself: the
+      // ancestor walk reads it as present, so composing it would deliver
+      // nothing under a name that says it delivered something.
+      if (io.delivered(path)) compose.push(path);
+      else failures.push(`${l.name}: required instruction ${rel} resolves to ${path}, which is empty — this session is described ad hoc, so there is no other body it could be given. Write that file.`);
       continue;
     }
     failures.push(
@@ -206,5 +246,5 @@ export function instructionDeliveryReport(
       `Add "${path}" to [loops.${l.name}] skills in the roster.`,
     );
   }
-  return { failures, advisories };
+  return { failures, advisories, compose };
 }

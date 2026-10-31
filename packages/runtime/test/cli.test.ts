@@ -464,6 +464,54 @@ version = "0.4"
     expect(JSON.parse(spec.mcp_servers.helmo.env.HELMO_ACTOR).name).toBe('herald');
   });
 
+  // H-3912: the required-instruction refusal (H-3896) is satisfiable on the
+  // roster route by adding a skills line, and on THIS route by nothing at all
+  // — there is no [loops.herald] and no --skills flag — so it stopped the
+  // meetings room from composing herald or walker. The command derives the
+  // bodies from the constitution it was handed and composes them.
+  it('composes a loopless seat\'s required instructions instead of refusing them', () => {
+    const { home } = seatRoster();
+    const crew = join(home, 'crew');
+    mkdirSync(join(crew, 'agents', 'herald'), { recursive: true });
+    mkdirSync(join(crew, 'doctrine'), { recursive: true });
+    const profile = join(crew, 'agents', 'herald', 'PROFILE.md');
+    const doctrine = join(crew, 'doctrine', 'leadership.md');
+    const chapter = join(crew, 'doctrine', 'agent-context.md');
+    writeFileSync(profile, 'When you start, load crew `doctrine/leadership.md` and the chapters it lists.\n');
+    writeFileSync(doctrine, '# Leadership\n\n## Chapters\n\n- [agent-context.md](agent-context.md) — sizing.\n');
+    writeFileSync(chapter, '# Agent context\n\nThe cap is a ceiling.\n');
+
+    const result = rev(home, [
+      'session-spec', 'herald', '--tier', 'high', '--session', 'meeting:t10',
+      '--cwd', '/tmp', '--constitution', profile,
+    ]);
+
+    expect(result.status, result.stderr).toBe(0);
+    const spec = JSON.parse(result.stdout);
+    expect(spec.skills).toEqual([doctrine, chapter]);
+    // The bytes, not the paths: the consumer composes `system_prompt`, and a
+    // named-but-absent body is the whole shape of H-3896.
+    expect(spec.system_prompt).toContain('The cap is a ceiling.');
+  });
+
+  // And it is still a gate: a body nothing can deliver stops the spec, with a
+  // message that names what is fixable from this route.
+  it('refuses a loopless seat whose required instruction nothing provides', () => {
+    const { home } = seatRoster();
+    const profile = join(home, 'ghost-profile.md');
+    writeFileSync(profile, 'When you start, load crew `doctrine/ghost.md`.\n');
+
+    const result = rev(home, [
+      'session-spec', 'herald', '--tier', 'high', '--session', 'meeting:t11',
+      '--cwd', '/tmp', '--constitution', profile,
+    ]);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('no file answers to it');
+    expect(result.stderr).not.toContain('[loops.herald]');
+    expect(result.stdout).toBe('');
+  });
+
   it('refuses a seat with no loop and no cwd/constitution, naming both', () => {
     const { home } = seatRoster();
     const result = rev(home, ['session-spec', 'herald', '--tier', 'high', '--session', 'meeting:t9']);

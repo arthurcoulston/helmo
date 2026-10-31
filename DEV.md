@@ -461,6 +461,13 @@ stage and starts no installation migration or activation.
   the floor is no higher than the smallest one anyone declared on purpose;
   `scripts/test-env.test.mjs` fails if the floor is unset or if a declaration
   falls below it, which would read as extra room while granting less.
+  Where a whole FILE is slow by construction, every case in it declares the
+  budget and a case added without one is the defect — the floor can never be
+  right for any of them. `packages/work/test/api-floor.test.ts` builds two
+  multi-megabyte stores and measures bytes, never milliseconds; three of its
+  cases were left on the floor, and the heaviest timed out at 15,005ms under
+  fleet load and took the whole `work` workspace red in a release gate
+  (H-3913). A gate that fails on box load teaches a reader to discount a red.
 - **One version.** Every package carries the root version and depends on
   `@helmo/core` at exactly that version — in `devDependencies` for the shell,
   which reads core at build time and bundles none of it;

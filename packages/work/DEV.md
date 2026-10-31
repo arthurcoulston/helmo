@@ -888,6 +888,10 @@ Pinned releases accept both the historical three-component layout and C1's one
   Nothing in that file opens a browser, so it cannot measure real geometry or
   paint; `packages/shell/scripts/verify-ui.mjs` and `scripts/live-floor.mjs`
   do, the latter against a deployed service. See Commands.
+  Budget three minutes for the file and expect no case under a second: one
+  read of the 10,000-ticket store costs ~2.5s because every read of the
+  archive route is a whole-store query, which is why each case declares
+  `600_000` rather than sitting on the repo's 15s floor (H-3913).
 - Evidence ref form (H-95): commit = `repo@sha` (`crew@24e8003`), one commit
   per item; file = absolute or `repo:relative/path`, never bare-relative; url
   as-is; other/draft free text. Prose belongs in the item's `note`. The point

@@ -17,6 +17,14 @@
  * It is slow by construction — two stores, tens of megabytes of real-sized
  * bodies and evidence each — and that is the price of a budget measured on a
  * record bigger than the one it protects.
+ *
+ * So EVERY case here declares 600_000, and a case added without one is the
+ * defect: what this file budgets is bytes, and a wall-clock cap over it can
+ * only ever go red about box load. One read of the deep store costs ~2.5s on a
+ * quiet box, so the three cases left on the runner's 15s default sat at 5.2s,
+ * 5.3s and 13.3s at load 4.4/8 — and the last of them timed out at 15,005ms
+ * under the Rev fleet and took the whole workspace red in a release gate
+ * (H-3913). A real hang still fails inside the runner's 600s step cap.
  */
 
 import { ChildProcess } from 'node:child_process';
@@ -105,7 +113,7 @@ describe.each(DEPTHS)('the served Work document on a store of %i closed tickets'
     expect(data.record.archive).toBeNull();
     console.log(`default ${depth}`, JSON.stringify({ bytes, rows, perRow: Math.round(bytes / rows) }));
     expect(overApiBudget({ route: '/api/v1/work', bytes, rows })).toEqual([]);
-  });
+  }, 600_000);
 
   it('serves the archive one page at a time, and says where the page sits', async () => {
     const { data, bytes, rows } = await fixture().read('/api/v1/work?whole=1');
@@ -118,7 +126,7 @@ describe.each(DEPTHS)('the served Work document on a store of %i closed tickets'
     expect(archive.next_cursor).toBe(ARCHIVE_PAGE);
     console.log(`archive ${depth}`, JSON.stringify({ bytes, rows, perRow: Math.round(bytes / rows), archive }));
     expect(overApiBudget({ route: '/api/v1/work?whole=1', bytes, rows })).toEqual([]);
-  });
+  }, 600_000);
 
   /* Walked in full on the smaller store only. Every read of this route costs
      a whole-store query — which is the cost the next improvement is about —
@@ -156,17 +164,21 @@ describe.each(DEPTHS)('the served Work document on a store of %i closed tickets'
     expect(seen.has(fixture().buried)).toBe(true);
   }, 600_000);
 
+  /* Unwarmed, both reads: this case asks which rows a document carries, not
+     what it weighs, so the warming fetch the byte cases need is a second whole
+     document on the wire for nothing — half this case's cost on the deep
+     store. */
   it('does not inflate the list with text on a row nobody draws', async () => {
     const buried = fixture().buried;
-    const { data: byDefault } = await fixture().read('/api/v1/work');
+    const { data: byDefault } = await fixture().read('/api/v1/work', false);
     // The heaviest closed ticket in the store: four times the longest body the
     // deployed record holds, and its longest evidence list.
     expect(byDefault.record.rows.some((row) => row.id === buried)).toBe(false);
     // Still reachable the supported way, which is what makes bounding the
     // list honest rather than lossy.
-    const { data: pinned } = await fixture().read(`/api/v1/work?ticket=${buried}`);
+    const { data: pinned } = await fixture().read(`/api/v1/work?ticket=${buried}`, false);
     expect(pinned.record.rows.some((row) => row.id === buried)).toBe(true);
-  });
+  }, 600_000);
 });
 
 it('costs the same on a store ten times the size', async () => {

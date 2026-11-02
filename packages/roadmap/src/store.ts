@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { boundNote, LatestProgress } from '@helmo/core';
 import {
   ACTOR_KINDS, Actor, ActorKind, AUTHORIZED, Bet, Citation, Claim, Dep, DepType, EFFORT_SIZES, Horizon, LEGACY_STATUSES, Objective,
-  Health, Project, ProjectSnapshot, Ranked, Readiness, ReadinessReview, ReadinessVerdict, RoadmapError, RoadmapEvent, SHIPPED, Status, STATUSES, statusReading, StoredStatus, TERMINAL, VALUE_LEVELS,
+  Health, OperatorDirection, Project, ProjectSnapshot, Ranked, Readiness, ReadinessBasis, ReadinessReview, ReadinessVerdict, RoadmapError, RoadmapEvent, SHIPPED, Status, STATUSES, statusReading, StoredStatus, TERMINAL, VALUE_LEVELS,
 } from './types.js';
 import { Installation, namesInstallation } from './install.js';
 import { planR46, R46Facts, R46Judgments, R46Plan } from './migrate-lib.js';
@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS projects (
   body             TEXT NOT NULL DEFAULT '',
   status           TEXT NOT NULL DEFAULT 'Proposed',
   readiness        TEXT NOT NULL DEFAULT 'raw idea',
+  readiness_basis  TEXT,
   health           TEXT,
   health_reason    TEXT,
   archived         INTEGER NOT NULL DEFAULT 0,
@@ -217,6 +218,7 @@ export class Store {
     );
     const additions = [
       ['readiness', "TEXT NOT NULL DEFAULT 'raw idea'"],
+      ['readiness_basis', 'TEXT'],
       ['health', 'TEXT'],
       ['health_reason', 'TEXT'],
       ['archived', 'INTEGER NOT NULL DEFAULT 0'],
@@ -329,13 +331,29 @@ export class Store {
     const latest = new Map<string, ReadinessVerdict>();
     for (const row of rows) {
       const actor = JSON.parse(row.actor) as Actor;
-      const payload = JSON.parse(row.payload) as { verdict: 'pass' | 'fail'; note: string; reviewed_revision: number };
-      latest.set(actor.name, { ...payload, reviewer: actor.name, ts: row.ts });
+      const payload = JSON.parse(row.payload) as {
+        verdict: 'pass' | 'fail'; note: string; reviewed_revision: number;
+        operator_direction?: OperatorDirection;
+      };
+      // A verdict written before the operator-directed route existed carried
+      // no basis, and every one of those was independent — the gate allowed
+      // nothing else. So the basis is read off the direction, not defaulted.
+      const basis: ReadinessBasis = payload.operator_direction ? 'operator_directed' : 'independent';
+      latest.set(actor.name, {
+        verdict: payload.verdict, note: payload.note, reviewed_revision: payload.reviewed_revision,
+        reviewer: actor.name, ts: row.ts, basis,
+        ...(payload.operator_direction ? { direction: payload.operator_direction } : {}),
+      });
     }
     const verdicts = [...latest.values()];
     const fails = verdicts.filter((v) => v.verdict === 'fail').length;
     const passes = verdicts.filter((v) => v.verdict === 'pass').length;
-    return { reviewed_revision, state: fails ? (passes ? 'contested' : 'failed') : 'ready', verdicts };
+    return {
+      reviewed_revision,
+      state: fails ? (passes ? 'contested' : 'failed') : 'ready',
+      independent: verdicts.every((v) => v.basis === 'independent'),
+      verdicts,
+    };
   }
 
   /** The latest authored progress note per project, in the shape Work's store
@@ -522,7 +540,9 @@ export class Store {
         reading === 'Active' ? 'ACTIVE' :
         e.blocked.length ? `${e.p.status}, waits on ${e.blocked.join(', ')}` :
         reading === 'Planned' ? `${e.p.status}, nothing underway` :
-        readinessOf(e.p) === 'shaped' ? `${e.p.status}, shaped, no blockers` : e.p.status;
+        readinessOf(e.p) === 'shaped'
+          ? `${e.p.status}, shaped${e.p.readiness_basis === 'operator_directed' ? ' (operator-directed, not independently reviewed)' : ''}, no blockers`
+          : e.p.status;
       const parts = [tierWord];
       const topCite = e.citations.length
         ? e.citations.reduce((best, c) => {
@@ -641,6 +661,9 @@ export class Store {
       // reset that projection too, unless this write sets the status itself.
       if (p.status === 'ready' && diffs['status'] === undefined) diffs['status'] = { from: 'ready', to: 'shaping' };
       diffs['readiness'] = { from: p.readiness, to: 'raw idea' };
+      // The basis qualifies that word; left standing it would describe a
+      // verdict this write has just retired.
+      if (p.readiness_basis !== null) diffs['readiness_basis'] = { from: p.readiness_basis, to: null };
     }
 
     return this.db.transaction(() => {
@@ -657,14 +680,38 @@ export class Store {
     }).immediate();
   }
 
+  /** The shaper-cannot-judge rule protects ONE thing: the human committing on
+   *  the strength of text only its author read. When the human has already
+   *  given the go himself, that protection has nothing left to protect — he
+   *  is not being informed by the judgment, he made the decision the judgment
+   *  exists to support. So the owner may record the verdict, on one condition:
+   *  the direction is recorded with its provenance, and the verdict is stored
+   *  as `operator_directed` rather than passed off as a review it was not.
+   *  Independence is never invented here; it is declared absent. */
   recordReadinessVerdict(
     actor: Actor,
-    input: { project_id: string; reviewed_revision: number; verdict: 'pass' | 'fail'; note: string },
+    input: {
+      project_id: string; reviewed_revision: number; verdict: 'pass' | 'fail'; note: string;
+      operator_direction?: OperatorDirection;
+    },
   ): { project: Project; readiness: ReadinessReview } {
     validateActor(actor);
     if (!input.note?.trim()) throw new RoadmapError('note is required: say what made the project ready or what remains unresolved.');
     if (!(Number.isInteger(input.reviewed_revision) && input.reviewed_revision >= 1)) {
       throw new RoadmapError('reviewed_revision must be the readiness revision returned by roadmap_get_project.');
+    }
+    const direction = input.operator_direction;
+    if (direction !== undefined) {
+      // An incomplete direction is worse than none: it lifts the gate while
+      // leaving a reader nothing to check the lift against.
+      for (const field of ['decided_by', 'source', 'quote'] as const) {
+        if (!direction[field]?.trim()) {
+          throw new RoadmapError(
+            `operator_direction.${field} is required: recording your own readiness verdict rests entirely on the human's direction, so a reader needs who decided, where it is recorded, and their own words. Nothing was written.`,
+          );
+        }
+      }
+      rejectSwallowedMarkup({ decided_by: direction.decided_by, source: direction.source, quote: direction.quote });
     }
     rejectSwallowedMarkup({ note: input.note });
     const p = this.getProject(input.project_id);
@@ -672,8 +719,10 @@ export class Store {
     if (was !== 'Proposed' && was !== 'Paused') {
       throw new RoadmapError(`${p.id} is ${p.status} — readiness is judged before the human declares work, not after it ships.`);
     }
-    if (actor.kind === 'agent' && !this.isLeader(actor) && this.lastShaper(p.id) === actor.name) {
-      throw new RoadmapError(`${p.id} was last shaped by you — its readiness verdict needs a reviewer other than the description's shaper.`);
+    if (actor.kind === 'agent' && !this.isLeader(actor) && !direction && this.lastShaper(p.id) === actor.name) {
+      throw new RoadmapError(
+        `${p.id} was last shaped by you — its readiness verdict needs a reviewer other than the description's shaper, or, where the human has already given the go himself, your own verdict recorded with operator_direction (who decided, where it is recorded, their words).`,
+      );
     }
     return this.db.transaction(() => {
       const current = this.readinessRevision(p.id);
@@ -683,9 +732,10 @@ export class Store {
       const ts = now();
       this.append(ts, p.id, 'readiness_verdict_recorded', actor, {
         verdict: input.verdict, note: input.note, reviewed_revision: input.reviewed_revision,
+        ...(direction ? { operator_direction: direction } : {}),
       });
       const readiness = this.readinessReview(p.id)!;
-      this.applyReadinessVerdict(ts, p.id, readiness.state === 'ready' ? 'shaped' : 'raw idea');
+      this.applyReadinessVerdict(ts, p.id, readiness);
       return { project: this.getProject(p.id), readiness };
     }).immediate();
   }
@@ -852,7 +902,7 @@ export class Store {
     const was = statusReading(p.status);
     if ((p.status as string) !== 'shipping' && !(was === 'Proposed' && readinessOf(p) === 'shaped')) {
       throw new RoadmapError(
-        `${p.id} is ${p.status}, readiness ${readinessOf(p)} — only a shaped project can be declared Planned. Shaped means an independent reviewer judged that enough is known for the human to make an informed commitment (roadmap_record_readiness_verdict).`,
+        `${p.id} is ${p.status}, readiness ${readinessOf(p)} — only a shaped project can be declared Planned. Shaped means a reviewer other than the description's shaper judged that enough is known for the human to make an informed commitment, or — where the human has already given the go himself — the owner's own verdict recorded with that direction's provenance (roadmap_record_readiness_verdict).`,
       );
     }
     rejectSwallowedMarkup({ reason: input.reason });
@@ -861,7 +911,16 @@ export class Store {
       // The status rides in the payload so replay stays faithful on both
       // sides of the rename: a pre-R-46 event has no `status` and still
       // materializes `ship_next`, exactly as it did when it was written.
-      const payload: Record<string, unknown> = { decided_by: input.decided_by, reason: input.reason, status: 'Planned' };
+      // What the commitment stood on belongs in the go's own event: read back
+      // months later, 'shaped' alone cannot say whether anyone but the shaper
+      // ever read the description. A row whose refinement predates the basis
+      // column — a pre-R-46 'shaping'/'ready' status word, set by a status
+      // write rather than a verdict — records none, because nothing here knows
+      // what it stood on, and 'independent' would be this code's invention.
+      const payload: Record<string, unknown> = {
+        decided_by: input.decided_by, reason: input.reason, status: 'Planned',
+        ...(p.readiness_basis ? { readiness_basis: p.readiness_basis } : {}),
+      };
       this.append(ts, p.id, 'ship_next_set', actor, payload);
       this.applyShipNext(ts, p.id, payload);
       return { project: this.getProject(p.id), ship_next_count: this.authorizedProjects().length };
@@ -1040,7 +1099,7 @@ export class Store {
           case 'bet_set': this.applyCharterItem(ev.ts, 'bet', ev.payload); break;
           case 'readiness_verdict_recorded': {
             const readiness = this.readinessReview(ev.subject_id, ev.seq);
-            if (readiness) this.applyReadinessVerdict(ev.ts, ev.subject_id, readiness.state === 'ready' ? 'shaped' : 'raw idea');
+            if (readiness) this.applyReadinessVerdict(ev.ts, ev.subject_id, readiness);
             break;
           }
         }
@@ -1115,7 +1174,7 @@ export class Store {
     const sets: string[] = ['updated_at = ?'];
     const params: unknown[] = [ts];
     for (const [field, d] of Object.entries(diffs)) {
-      if (!['title', 'body', 'status', 'readiness', 'archived', 'parked_reason', 'unpark_condition'].includes(field)) continue;
+      if (!['title', 'body', 'status', 'readiness', 'readiness_basis', 'archived', 'parked_reason', 'unpark_condition'].includes(field)) continue;
       sets.push(`${field} = ?`);
       params.push(d.to as never);
     }
@@ -1133,8 +1192,15 @@ export class Store {
     this.db.prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = ?`).run(...params);
   }
 
-  private applyReadinessVerdict(ts: string, id: string, readiness: 'raw idea' | 'shaped'): void {
-    this.db.prepare('UPDATE projects SET readiness = ?, updated_at = ? WHERE id = ?').run(readiness, ts, id);
+  /** `readiness` answers how refined the description is; `readiness_basis`
+   *  answers what that reading stands on, and only a shaped row has one. Every
+   *  surface reads the word off the row, so the row has to carry the caveat
+   *  with it — otherwise 'shaped' reads as independently judged everywhere. */
+  private applyReadinessVerdict(ts: string, id: string, review: ReadinessReview): void {
+    const shaped = review.state === 'ready';
+    this.db
+      .prepare('UPDATE projects SET readiness = ?, readiness_basis = ?, updated_at = ? WHERE id = ?')
+      .run(shaped ? 'shaped' : 'raw idea', shaped ? (review.independent ? 'independent' : 'operator_directed') : null, ts, id);
   }
 
   private applyHealth(ts: string, id: string, health: Health | null, reason: string): void {

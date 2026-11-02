@@ -46,7 +46,8 @@ append-only event log, materialized state, `.immediate()` write transactions
   or a blocker floats a raw idea above the prerequisite it waits on (H-441).
   Rules the store enforces, not just the docs: judgments never land without a
   reason; shaped readiness needs an agent other than the last description
-  shaper (the human is never gated; retitling is not shaping); Planned — the
+  shaper, or that shaper's own verdict carrying the human's recorded direction
+  (the human is never gated; retitling is not shaping); Planned — the
   go — only via `setShipNext` with `decided_by`, several may hold the work
   phase and the returned count is the resistance signal; Active is reachable
   only from a recorded go or a pause of one, and Monitoring/Completed only
@@ -69,12 +70,21 @@ append-only event log, materialized state, `.immediate()` write transactions
   `updateProject` takes an optional `if_revision` and compares it inside its
   own write transaction; `projectSnapshot` is the read that token comes from,
   and is one transaction for the same reason — see below.
-  `recordReadinessVerdict` is the independent path to shaped readiness; it
+  `recordReadinessVerdict` is the path to shaped readiness; it
   materializes the readiness field rather than changing project status. Its
   append-only verdict set is anchored to the latest non-verdict project event,
   so several reviewers can judge identical state without staling one another;
   any other write starts a new round. Each reviewer's latest verdict is their
   own correction, any FAIL governs, and PASS+FAIL is surfaced as contested.
+  Optional `operator_direction` ({decided_by, source, quote}, every field
+  required once the key is present) lets the last shaper record their own
+  verdict under a go the human already gave — see "An owner verdict" below.
+  The basis rides in the verdict payload, so a pre-existing verdict reads
+  `independent` because the gate allowed nothing else when it was written;
+  `readiness_basis` on the row is the same fact projected for every surface
+  that reads the word off the row, and `setShipNext` copies it into the go
+  payload (absent on a row whose refinement predates the column — nothing
+  knows what that stood on, and inventing `independent` would be a claim).
   `recordHealth` is the separate explained judgment path for On track, At risk,
   or Off track; the event log and rebuild own both the value and its reason.
   Explicit objective and bet ids accept only safe integer `OBJ-n` / `BET-n`
@@ -357,6 +367,32 @@ identifies). That is structural: exactly one function draws a mark and it takes
 the name it prints, the test asserts `view.ts` holds a single `#crew-`
 reference beside `esc(name)`, and `.actor { white-space: nowrap }` keeps the two
 on the same line.
+
+## An owner verdict, under a go the human already gave
+
+The shaper-cannot-judge rule exists for one failure: the human commits on the
+strength of a description only its author ever read. Where he has already given
+the go himself — as Arthur did for R-57 and R-58 (H-3932@dev.rev) — that failure
+is not available. He is not being informed by the judgment; he made the decision
+the judgment exists to support, and the store was refusing to record a decision
+that had already happened.
+
+So `operator_direction` lifts the same-shaper refusal, and nothing else. It does
+not lift the Proposed/Paused window, the stale-revision precondition, the
+FAIL-governs rule, or the human-only go. Its price is provenance and honesty:
+
+- Every field — `decided_by`, `source`, `quote` — is required once the key is
+  present. An incomplete direction is worse than none, because it lifts the gate
+  while leaving a reader nothing to check the lift against, so it is refused with
+  nothing written.
+- The verdict is stored as `operator_directed` and `ReadinessReview.independent`
+  reads false. The row's `readiness_basis`, the go event's payload and The List's
+  rank line all carry it, because `shaped` is read in all three places and by
+  doctrine it means independently judged. The caveat travels with the word or
+  the word lies.
+- It is not a review substitute. The trust model is exactly `setShipNext`'s
+  `decided_by`: an agent records a human decision with attribution, and
+  attributing a decision he did not state is the same offense in both.
 
 ## The update precondition
 

@@ -141,6 +141,7 @@ export interface Project {
   body: string;
   status: StoredStatus; // the stored word; read its meaning with statusReading
   readiness: Readiness;
+  readiness_basis: ReadinessBasis | null; // how shaped was reached; null while raw
   health: Health | null;
   health_reason: string | null;
   archived: number; // a hide flag, not a status: the row is Completed or Canceled
@@ -180,17 +181,34 @@ export interface ProjectSnapshot {
   readiness: ReadinessReview | null;
 }
 
+/** What a readiness verdict stands on. 'independent' is the ordinary route: a
+ *  reviewer other than the description's shaper judged it. 'operator_directed'
+ *  is the owner's own verdict recorded under a human go the human already gave
+ *  — admissible, and never counted as independence it did not have. */
+export type ReadinessBasis = 'independent' | 'operator_directed';
+
+/** The human direction an operator_directed verdict rests on: who decided,
+ *  where that decision is recorded, and what they actually said. */
+export interface OperatorDirection {
+  decided_by: string; // the human who gave the go
+  source: string; // where the direction is recorded (a ticket ref, a meeting note)
+  quote: string; // their own words, so a reader can judge the direction, not a claim about it
+}
+
 export interface ReadinessVerdict {
   verdict: 'pass' | 'fail';
   note: string;
   reviewer: string;
   reviewed_revision: number;
   ts: string;
+  basis: ReadinessBasis;
+  direction?: OperatorDirection; // operator_directed verdicts only
 }
 
 export interface ReadinessReview {
   reviewed_revision: number;
   state: 'ready' | 'failed' | 'contested';
+  independent: boolean; // false when any governing verdict is the owner's own under direction
   verdicts: ReadinessVerdict[];
 }
 

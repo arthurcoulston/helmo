@@ -52,7 +52,7 @@ function fail(e: unknown): { content: { type: 'text'; text: string }[]; isError:
 
 function compact(p: Project) {
   return {
-    id: p.id, title: p.title, status: p.status, readiness: p.readiness, actual_usd: p.actual_usd, updated_at: p.updated_at,
+    id: p.id, title: p.title, status: p.status, readiness: p.readiness, readiness_basis: p.readiness_basis, actual_usd: p.actual_usd, updated_at: p.updated_at,
     ...(p.health ? { health: p.health, health_reason: p.health_reason } : {}),
     ...(p.archived ? { archived: true } : {}),
     usage_disclosure: {
@@ -193,7 +193,7 @@ export function buildServer(
     {
       description:
         `Record a change to a project: shaping the description, moving it through the seven statuses (Proposed · Planned · Active · Monitoring · Completed · Paused · Canceled), pausing it with an exit condition, hiding a finished record. Every call requires a 'note' — one or two lines, human terms; notes are the story the human reads.\n\n` +
-        `One status answers one question. 'Proposed' is an idea on the list; how refined it is, is readiness (raw idea / shaped), set by an independent review (roadmap_record_readiness_verdict) and NOT by a status write. 'Planned' is the human's recorded go and is NEVER set here (roadmap_set_ship_next records it). 'Active' means work is in flight, and is reachable only from a recorded go — nothing ships that the human never declared go on. 'Monitoring' means newly delivered: feedback, bug fixes, loose ends; reachable only from Active or from within the shipped family. 'Completed' records that the outcome is verified and the maintenance is a standing human decision — move a project there only when that decision has been stated. 'Paused' is a delivery deliberately on hold; record unpark_condition ("revisit when Helmo has one external user") so a sweep can retest the condition instead of the pause rotting silently. 'Canceled' is terminal and permanent — ran its course, or killed before shipping; a revived idea is a new project with a 'relates' link.\n\n` +
+        `One status answers one question. 'Proposed' is an idea on the list; how refined it is, is readiness (raw idea / shaped), set by a readiness review (roadmap_record_readiness_verdict) and NOT by a status write. 'Planned' is the human's recorded go and is NEVER set here (roadmap_set_ship_next records it). 'Active' means work is in flight, and is reachable only from a recorded go — nothing ships that the human never declared go on. 'Monitoring' means newly delivered: feedback, bug fixes, loose ends; reachable only from Active or from within the shipped family. 'Completed' records that the outcome is verified and the maintenance is a standing human decision — move a project there only when that decision has been stated. 'Paused' is a delivery deliberately on hold; record unpark_condition ("revisit when Helmo has one external user") so a sweep can retest the condition instead of the pause rotting silently. 'Canceled' is terminal and permanent — ran its course, or killed before shipping; a revived idea is a new project with a 'relates' link.\n\n` +
         `Whether a project is in trouble is 'health', a separate judgment with its own reason (roadmap_record_health): a Paused delivery can be Off track and a Monitoring one At risk. 'archived' hides a finished row from the surfaces — it is the one field a Canceled project still accepts, and only a Completed or Canceled row can be hidden.\n\n` +
         `Every one of those rules is decided against the project as it is when the write lands, and a project has more than one writer. If this update depends on what you read first — you reshaped the body you just read, you judged that description ready, you are reversing a status — pass 'if_revision' with the 'revision' that read gave you: the write is then refused, with nothing stored, if anyone moved the project in between, instead of silently landing on top of their change. Omit it for a write that turns on nothing you read. The response carries the new revision either way.`,
       inputSchema: strict({
@@ -253,12 +253,21 @@ export function buildServer(
     'roadmap_record_readiness_verdict',
     {
       description:
-        `Record an independent review of a project's commitment-readiness. Read the project first and pass its readiness revision: verdicts on identical state form one append-only set, each reviewer's latest verdict is their own correction, and any FAIL governs. A mixed set is contested. A passing set makes the project's readiness 'shaped' — the field, not its status; a failed or contested set leaves it 'raw idea'. Any non-verdict project change makes the old revision stale, and a refused write stores nothing. The description's last shaper cannot review their own work.`,
+        `Record a review of a project's commitment-readiness. Read the project first and pass its readiness revision: verdicts on identical state form one append-only set, each reviewer's latest verdict is their own correction, and any FAIL governs. A mixed set is contested. A passing set makes the project's readiness 'shaped' — the field, not its status; a failed or contested set leaves it 'raw idea'. Any non-verdict project change makes the old revision stale, and a refused write stores nothing.\n\n` +
+        `The description's last shaper cannot review their own work — the rule exists so the human never commits on text only its author read. Where the human has ALREADY given the go himself, that protection has nothing left to protect, and the shaper may record their own verdict by passing 'operator_direction': who decided, where that decision is recorded, and their own words. The verdict is then stored and shown as operator-directed, never as the independent review it was not, and the go event carries the same basis. Do not pass it to stand in for a review nobody asked for, and never to attribute a decision the human did not state.`,
       inputSchema: strict({
         project_id: z.string(),
         reviewed_revision: z.number().int().positive().describe('The readiness_revision from roadmap_get_project'),
         verdict: z.enum(['pass', 'fail']),
         note: z.string().describe('Why it is ready, or the concrete issue that remains'),
+        operator_direction: z
+          .object({
+            decided_by: z.string().describe('The human who gave the go'),
+            source: z.string().describe('Where that direction is recorded — a ticket ref, a meeting note'),
+            quote: z.string().describe("Their own words, so a reader judges the direction rather than your account of it"),
+          })
+          .optional()
+          .describe('Only for recording your OWN verdict on a description you shaped, under a go the human has already given'),
         actor: actorSchema,
       }),
     },

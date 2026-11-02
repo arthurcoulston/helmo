@@ -116,6 +116,15 @@ this is an agile threshold, not a promise that a builder will have no
 questions. An agent other than the one who shaped the description must make
 that readiness judgment, while retitling alone does not count as shaping.
 
+The rule protects one thing: the human committing on the strength of text only
+its author read. Where the human has already given the go himself, there is
+nothing left for it to protect, so the shaper may record their own verdict by
+recording his direction with it — who decided, where it is recorded, and his
+own words. That verdict is stored and shown as **operator-directed**, never as
+the independent review it was not: the go event carries the same basis, and The
+List prints the caveat beside the word it qualifies. Lifting the gate without
+the provenance is refused, because a reader would have nothing to check.
+
 **Planned is the go, and only the human gives it.** Nothing is ever started or
 shipped that the human did not declare go on — the store rejects any other door
 in. Several projects may hold the work phase at once, but with resistance: the

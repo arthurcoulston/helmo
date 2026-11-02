@@ -117,6 +117,106 @@ describe('the readiness gate', () => {
   });
 });
 
+describe('the owner verdict, under a go the human already gave', () => {
+  const direction = {
+    decided_by: 'arthur',
+    source: 'H-3932@dev.rev',
+    quote: "Lets start R-57 and R-58 in the loop today. I'd like you to own this outright with limited review.",
+  };
+
+  it('lets the shaper record their own verdict, and says it was not independent', () => {
+    const p = store.createProject(mason, { title: 'T', body: 'the full plan' });
+    const { project, readiness } = store.recordReadinessVerdict(mason, {
+      project_id: p.id, reviewed_revision: store.readinessRevision(p.id), verdict: 'pass',
+      note: 'Arthur gave the go on this scope himself; recording my own readiness under his direction.',
+      operator_direction: direction,
+    });
+    expect(project.readiness).toBe('shaped');
+    expect(project.readiness_basis).toBe('operator_directed');
+    expect(readiness.independent).toBe(false);
+    expect(readiness.verdicts[0]).toMatchObject({ basis: 'operator_directed', direction });
+  });
+
+  it('an ordinary independent verdict still reads as independent', () => {
+    const p = store.createProject(mason, { title: 'T', body: 'the full plan' });
+    const { project, readiness } = store.recordReadinessVerdict(bosun, {
+      project_id: p.id, reviewed_revision: store.readinessRevision(p.id), verdict: 'pass', note: 'enough is known',
+    });
+    expect(project.readiness_basis).toBe('independent');
+    expect(readiness.independent).toBe(true);
+    expect(readiness.verdicts[0]?.basis).toBe('independent');
+    expect(readiness.verdicts[0]?.direction).toBeUndefined();
+  });
+
+  it('refuses an incomplete direction without lifting the gate or writing anything', () => {
+    const p = store.createProject(mason, { title: 'T', body: 'the full plan' });
+    const revision = store.readinessRevision(p.id);
+    const before = JSON.stringify(store.dumpState());
+    for (const missing of ['decided_by', 'source', 'quote'] as const) {
+      expect(() => store.recordReadinessVerdict(mason, {
+        project_id: p.id, reviewed_revision: revision, verdict: 'pass', note: 'ready',
+        operator_direction: { ...direction, [missing]: '  ' },
+      })).toThrow(new RegExp(`operator_direction.${missing} is required`));
+    }
+    expect(store.getProject(p.id).readiness).toBe('raw idea');
+    expect(store.getProject(p.id).readiness_basis).toBeNull();
+    expect(JSON.stringify(store.dumpState())).toBe(before);
+  });
+
+  it('the refusal to self-judge names the route, so nobody has to guess it', () => {
+    const p = store.createProject(mason, { title: 'T', body: 'the full plan' });
+    expect(() => store.recordReadinessVerdict(mason, {
+      project_id: p.id, reviewed_revision: store.readinessRevision(p.id), verdict: 'pass', note: 'ready',
+    })).toThrow(/operator_direction/);
+  });
+
+  it('a go on an operator-directed project records what it stood on', () => {
+    const p = store.createProject(mason, { title: 'T', body: 'the full plan' });
+    store.recordReadinessVerdict(mason, {
+      project_id: p.id, reviewed_revision: store.readinessRevision(p.id), verdict: 'pass',
+      note: 'his own go, recorded', operator_direction: direction,
+    });
+    store.setShipNext(mason, { project_id: p.id, decided_by: 'arthur', reason: 'start both in the loop today' });
+    const go = store.getEvents(p.id).find((e) => e.event_type === 'ship_next_set')!;
+    expect(go.payload['readiness_basis']).toBe('operator_directed');
+    expect(store.getProject(p.id).status).toBe('Planned');
+  });
+
+  it('The List shows the caveat beside the word it qualifies', () => {
+    const owned = store.createProject(mason, { title: 'Owned', body: 'the full plan' });
+    store.recordReadinessVerdict(mason, {
+      project_id: owned.id, reviewed_revision: store.readinessRevision(owned.id), verdict: 'pass',
+      note: 'his own go, recorded', operator_direction: direction,
+    });
+    const reviewed = store.createProject(mason, { title: 'Reviewed', body: 'the full plan' });
+    store.recordReadinessVerdict(bosun, {
+      project_id: reviewed.id, reviewed_revision: store.readinessRevision(reviewed.id), verdict: 'pass', note: 'enough is known',
+    });
+    const line = (id: string) => store.rankProjects().find((r) => r.project.id === id)!.explanation;
+    expect(line(owned.id)).toContain('shaped (operator-directed, not independently reviewed)');
+    expect(line(reviewed.id)).toContain('shaped, no blockers');
+    expect(line(reviewed.id)).not.toContain('operator-directed');
+  });
+
+  it('rebuild and a later reshape both keep the basis honest', () => {
+    const p = store.createProject(mason, { title: 'T', body: 'the full plan' });
+    store.recordReadinessVerdict(mason, {
+      project_id: p.id, reviewed_revision: store.readinessRevision(p.id), verdict: 'pass',
+      note: 'his own go, recorded', operator_direction: direction,
+    });
+    const before = JSON.stringify(store.dumpState());
+    store.rebuild();
+    expect(JSON.stringify(store.dumpState())).toBe(before);
+    expect(store.getProject(p.id).readiness_basis).toBe('operator_directed');
+
+    // A new round retires the verdict, so the caveat goes with the word.
+    store.updateProject(mason, { project_id: p.id, note: 'changed the scope', body: 'a different plan' });
+    expect(store.getProject(p.id)).toMatchObject({ readiness: 'raw idea', readiness_basis: null });
+    store.rebuild();
+    expect(store.getProject(p.id)).toMatchObject({ readiness: 'raw idea', readiness_basis: null });
+  });
+});
+
 describe('readiness verdicts', () => {
   it('preserves every reviewer verdict and the strictest verdict governs', () => {
     const p = store.createProject(mason, { title: 'T', body: 'complete plan', status: 'shaping' });

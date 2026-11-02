@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { buildLine, compare, parseMarker, runningLine, snapshot } from './build.js';
 import { controlTargets, loadRoster, resolveRef, stateDir } from './config.js';
 import { sessionSpec } from './shim.js';
-import { instructionDeliveryReport } from './required-instructions.js';
+import { instructionDeliveryReport } from './required-context.js';
 import { LoopConfig } from './types.js';
 import { pollUsage, readCodexUsage, readUsage, refreshCodexUsage, usageLine, usagePath } from './usage.js';
 import { selectRun } from './routing.js';

@@ -11,7 +11,7 @@ import { claudeApiConfig, claudeApiSettings, usesClaudeApi } from './claude-api.
 import { reserveApiRun, settleApiRun } from './api-allocation.js';
 import { recordCodexUsage } from './usage.js';
 import { loopActor } from './helm.js';
-import { instructionDeliveryReport } from './required-instructions.js';
+import { instructionDeliveryReport } from './required-context.js';
 import { GlobalConfig, LoopConfig, ModelPrice, RunChoice, Runtime, SessionResult } from './types.js';
 
 // Loop sessions get a clean environment: ambient agent-session variables

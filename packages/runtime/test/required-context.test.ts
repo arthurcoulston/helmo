@@ -1,5 +1,6 @@
 // The launcher's own answer to H-3896: a session never starts missing an
-// instruction its constitution says it starts with.
+// instruction its constitution says it starts with — and, since R-57, the
+// contract it answers from is the one an operator is shown.
 //
 // Every case here is a shape the refusal must catch or must leave alone. The
 // quiet failures aimed at: a required body nothing delivers reading as a seat
@@ -8,12 +9,17 @@
 // classifier does not recognise passing instead of failing; a body named in
 // the roster but empty; and the ancestor walk resolving a file in the wrong
 // repo because some outer directory happens to have the same layout.
+//
+// The contract cases at the foot add the ones a record can get wrong that a
+// refusal cannot: a version that does not move when a source does, an
+// unreadable constitution reading as an agent that requires nothing, and a
+// route whose coverage a reader would otherwise have to assume.
 import { describe, expect, it } from 'vitest';
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chaptersOf, instructionDeliveryReport, pointers, requiredFor, type InstructionIO } from '../src/required-instructions.js';
+import { chaptersOf, contract, enforce, instructionDeliveryReport, pointers, requiredFor, type InstructionIO } from '../src/required-context.js';
 import { runSession } from '../src/shim.js';
 import type { GlobalConfig, LoopConfig } from '../src/types.js';
 
@@ -39,7 +45,6 @@ function io(tree: Record<string, string>, constitution: string): InstructionIO {
         dir = parent;
       }
     },
-    delivered: (path) => (tree[path] ?? '').length > 0,
   };
 }
 
@@ -71,6 +76,19 @@ describe('what a constitution says the session starts with', () => {
       ['doctrine/research-team.md', 'on_demand'],
     ]);
     expect(found[0].chapters).toBe(false);
+  });
+
+  // A classifier that cannot see a line boundary cannot classify prose written
+  // in lines. Before R-57 the second bullet inherited the first one's anchor,
+  // which turned a conditional read into a launch obligation and would have
+  // refused the seat (rc 78) over a body nothing required it to carry.
+  it('classifies two bullets separately, not as one sentence', () => {
+    const bullets = '- When you start, load crew `doctrine/leadership.md`.\n- At an assignment, read crew `doctrine/research-team.md`.\n';
+
+    expect(pointers(bullets).map((p) => [p.path, p.kind])).toEqual([
+      ['doctrine/leadership.md', 'required'],
+      ['doctrine/research-team.md', 'on_demand'],
+    ]);
   });
 
   it('reads a doctrine index as the transitive half of "and the chapters it lists"', () => {
@@ -321,5 +339,90 @@ describe('runSession refuses the launch (H-3896)', () => {
       if (before === undefined) delete process.env['REV_HOME']; else process.env['REV_HOME'] = before;
       execFileSync('rm', ['-rf', home]);
     }
+  });
+});
+
+// R-57: one record behind both the refusal and the operator surface. These are
+// the failures a list can have that a refusal cannot — a version that does not
+// move, an unknown that reads as "nothing required", and a route whose
+// coverage nothing states.
+describe('the contract an operator is shown', () => {
+  const of = (seat: string, tree: Record<string, string> = CREW, constitution = `/repo/agents/${seat}/PROFILE.md`) =>
+    contract({ name: seat, constitution }, io(tree, constitution));
+
+  it('records every declared kind, with the source version behind each', () => {
+    const tree = { ...CREW, '/repo/agents/mixed/PROFILE.md': `${LEADER}${RESEARCHER}Consult crew \`doctrine/dev-team.md\` when it helps.\n` };
+    const c = of('mixed', tree);
+
+    expect(c.items.map((i) => [i.rel, i.kind, i.via])).toEqual([
+      ['doctrine/leadership.md', 'required', 'directive'],
+      ['doctrine/agent-context.md', 'required', 'chapter_index'],
+      ['doctrine/research-team.md', 'conditional', 'directive'],
+      ['doctrine/dev-team.md', 'advisory', 'directive'],
+    ]);
+    // A chapter says which index claimed it, so a reader can see the contract
+    // changed because an index did and not because a profile was edited.
+    expect(c.items[1].of).toBe('doctrine/leadership.md');
+    for (const item of c.items) {
+      expect(item.source.state).toBe('present');
+      expect(item.source.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(item.source.bytes).toBe(Buffer.byteLength(tree[item.source.path!], 'utf8'));
+    }
+  });
+
+  it('resolves a conditional read nothing answers to, and does not enforce it', () => {
+    const tree = { ...CREW, '/repo/agents/scout/PROFILE.md': 'At an assignment, read crew `doctrine/ghost.md`.\n' };
+    const c = of('scout', tree);
+
+    expect(c.items.map((i) => [i.kind, i.source.state])).toEqual([['conditional', 'unresolvable']]);
+    // Visible on the surface, silent at launch: the profile made the read
+    // conditional, so no launch claim is breached — but a read aimed at
+    // nothing is exactly what went uncounted for hundreds of attempts (H-3915).
+    expect(enforce(c, 'roster', ['/repo/agents/scout/PROFILE.md']).failures).toEqual([]);
+  });
+
+  it('moves the version when a source moves, and only then', () => {
+    const first = of('mason').version;
+
+    expect(of('mason').version).toBe(first);
+    expect(of('mason', { ...CREW, '/repo/doctrine/agent-context.md': '# Agent context\n\nOne more line.\n' }).version).not.toBe(first);
+    // A profile edit that changes no pointer still moves it: the constitution
+    // is the authority, and a receipt against the old wording is not evidence
+    // about the new one.
+    expect(of('mason', { ...CREW, '/repo/agents/mason/PROFILE.md': `${LEADER}\nAn unrelated paragraph.\n` }).version).not.toBe(first);
+    // Two agents required to carry the same bodies by the same words do share
+    // a version: the contract is what is required, not who carries it.
+    expect(of('twin', { ...CREW, '/repo/agents/twin/PROFILE.md': CREW['/repo/agents/mason/PROFILE.md'] }).version).toBe(first);
+  });
+
+  it('says what it could not derive rather than reporting nothing required', () => {
+    const c = of('gone');
+
+    expect(c.unknown).toBe('constitution unreadable, so what gone is required to start with cannot be derived: /repo/agents/gone/PROFILE.md');
+    expect(c.items).toEqual([]);
+    expect(c.authority.state).toBe('unresolvable');
+    // The refusal is the same string, so the launcher and the surface agree
+    // about an agent whose contract is unknown.
+    expect(enforce(c, 'roster', []).failures).toEqual([c.unknown]);
+  });
+
+  it('declares every route, including the one it does not serve', () => {
+    const c = of('mason');
+
+    expect(c.routes.map((r) => [r.route, r.configured, r.rule])).toEqual([
+      ['roster', true, 'refuse'],
+      ['ad_hoc', true, 'compose'],
+      ['summon', false, 'unsupported'],
+    ]);
+    expect(c.routes[2].note).toContain('Helmo does not serve the summon route');
+  });
+
+  it('is the record the launcher refuses from, not a list beside it', () => {
+    const c = of('mason');
+    const shown = c.items.filter((i) => i.kind === 'required').map((i) => i.source.path);
+
+    expect(enforce(c, 'roster', ['/repo/agents/mason/PROFILE.md']).failures)
+      .toEqual(instructionDeliveryReport({ name: 'mason', constitution: '/repo/agents/mason/PROFILE.md', skills: [] }, io(CREW, '/repo/agents/mason/PROFILE.md')).failures);
+    for (const path of shown) expect(enforce(c, 'roster', ['/repo/agents/mason/PROFILE.md']).failures.join('\n')).toContain(path!);
   });
 });

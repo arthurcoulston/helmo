@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  seatContext, seatSpend, spendBasis, workingTreeInstructions, isPeriod, readBounded,
+  seatContext, seatRequiredContext, seatSpend, spendBasis, workingTreeInstructions, isPeriod, readBounded,
   teamDocument, tokenizeWork, chunkPattern, MEASURE_BYTE_CEILING, TOKENIZE_WORK_CEILING, WORKING_LEVEL,
 } from '../src/team.js';
 import { systemPrompt } from '../src/shim.js';
@@ -472,5 +472,71 @@ describe('teamDocument: the configured selection', () => {
       expect(row.models.length).toBeGreaterThan(0);
       expect(row.models).not.toContain('');
     }
+  });
+});
+
+// R-57: the contract beside the inventory. The inventory says what a seat is
+// configured to carry; this says what its constitution demands, and only the
+// second can catch the gap H-3896 was.
+describe('seatRequiredContext', () => {
+  const LEADER = 'When you start, load crew `doctrine/leadership.md` and the chapters it lists.\n';
+  const INDEX = '# Leadership\n\n## Chapters\n\n- [agent-context.md](agent-context.md) — sizing.\n';
+
+  function profiles(doctrine: Record<string, string> = { 'leadership.md': INDEX, 'agent-context.md': '# Agent context\n' }) {
+    mkdirSync(join(tree, 'doctrine'), { recursive: true });
+    writeFileSync(join(tree, 'PROFILE.md'), LEADER);
+    for (const [name, body] of Object.entries(doctrine)) writeFileSync(join(tree, 'doctrine', name), body);
+    return (name: string) => join(tree, 'doctrine', name);
+  }
+
+  it("is the launcher's own record, and reports both routes from it", () => {
+    const at = profiles();
+    const required = seatRequiredContext(loop({ skills: [at('leadership.md'), at('agent-context.md')] }));
+
+    expect(required.contract.items.map((i) => [i.rel, i.kind, i.source.state]))
+      .toEqual([['doctrine/leadership.md', 'required', 'present'], ['doctrine/agent-context.md', 'required', 'present']]);
+    expect(required.roster.failures).toEqual([]);
+    expect(required.ad_hoc.composes).toEqual([]);
+    expect(required.contract.version).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('refuses the roster route the launcher would refuse, and composes what the ad-hoc route would', () => {
+    profiles();
+    const required = seatRequiredContext(loop({ skills: [] }));
+
+    expect(required.roster.failures).toHaveLength(2);
+    expect(required.roster.failures[0]).toContain('[loops.mason] skills in the roster');
+    // Same contract, different route: one refuses, the other hands the bodies
+    // over itself (H-3912). Reporting only the first was how that route's
+    // breakage went unseen.
+    expect(required.ad_hoc.failures).toEqual([]);
+    expect(required.ad_hoc.composes).toEqual([join(tree, 'doctrine', 'leadership.md'), join(tree, 'doctrine', 'agent-context.md')]);
+  });
+
+  // The reason this surface does not reuse the launcher's whole-file read: the
+  // dashboard polls this route, and `readFileSync` on a fifo would hold every
+  // other request behind it (H-3004, H-3011).
+  it('names a required path it must not read rather than stalling the route', () => {
+    const at = profiles();
+    const required = seatRequiredContext(loop({ skills: [at('leadership.md'), at('agent-context.md')], constitution: join(tree, 'nothing', 'PROFILE.md') }));
+
+    expect(required.contract.unknown).toContain('constitution unreadable');
+    expect(required.contract.items).toEqual([]);
+    expect(required.roster.failures).toEqual([required.contract.unknown]);
+  });
+
+  it('reports a symlinked body as undeliverable rather than following it off the surface', () => {
+    const at = profiles();
+    symlinkSync(at('agent-context.md'), join(tree, 'doctrine', 'linked.md'));
+    writeFileSync(join(tree, 'doctrine', 'leadership.md'), '# Leadership\n\n## Chapters\n\n- [linked.md](linked.md) — behind a link.\n');
+    const required = seatRequiredContext(loop({ skills: [at('leadership.md'), at('linked.md')] }));
+
+    // O_NOFOLLOW is this whole surface's rule (a symlink's target is not what
+    // the dashboard names), so the contract says nothing answers to the name
+    // rather than reporting a body under a path that is not it. Red in the safe
+    // direction: this installation will not read it, so it cannot vouch for it.
+    expect(required.contract.items.map((i) => [i.rel, i.source.state]))
+      .toEqual([['doctrine/leadership.md', 'present'], ['doctrine/linked.md', 'unresolvable']]);
+    expect(required.roster.failures).toHaveLength(1);
   });
 });

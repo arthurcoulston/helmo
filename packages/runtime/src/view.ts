@@ -10,7 +10,7 @@ import { buildReport, compare, loaded, parseMarker, snapshot } from './build.js'
 import { revHome, loadRoster, stateDir, tokenLogPath } from './config.js';
 import { target } from './install.js';
 import { processObservation, sGet, sHas, sOwner, sValue } from './sentinels.js';
-import { isPeriod, readBounded, seatContext, teamDocument, type Period } from './team.js';
+import { isPeriod, readBounded, seatContext, seatRequiredContext, teamDocument, type Period } from './team.js';
 import { teamNow, type HeldWork, type TeamNowData } from './team-now.js';
 
 const port = Number(process.env['REV_VIEW_PORT'] ?? 4500);
@@ -302,6 +302,7 @@ export async function teamMember(name: string) {
     runtime: loop.runtime,
     model: loop.model,
     context: await seatContext(loop),
+    required_context: seatRequiredContext(loop),
     body: profile === null ? 'No profile is configured.'
       : profile.ok ? profile.text + (profile.truncated ? '\n\n…bounded here; the file continues.' : '')
       : `This profile cannot be read: ${profile.error}`,

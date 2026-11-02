@@ -130,7 +130,7 @@ test('the stylesheet is actually imported by the application entry', () => {
 
 /* ---------- what the colours mean ---------- */
 
-const { acceptanceRole, loopStateRole, projectHealthRole, projectStatusRole, ticketStateRole, usageSeverityRole, inkRole, tintRole, StatusBadge, StatusAlert } = await import('../src/Status.tsx');
+const { acceptanceRole, loopStateRole, projectHealthRole, projectStatusRole, requiredContextRole, requiredItemRole, ticketStateRole, usageSeverityRole, inkRole, tintRole, StatusBadge, StatusAlert } = await import('../src/Status.tsx');
 
 test('a deliberate or ordinary state takes no colour', () => {
   /* The restraint Arthur asked for, as a list: queued work, a capacity hold,
@@ -149,6 +149,11 @@ test('a deliberate or ordinary state takes no colour', () => {
   for (const severity of ['normal', 'unknown']) assert.equal(usageSeverityRole(severity), null, severity);
   assert.equal(acceptanceRole('not_requested', 'no_completion'), null);
   assert.equal(acceptanceRole('pending', 'awaiting_verdict'), null);
+  /* A contract this configuration delivers is the system working, and so is a
+     conditional read whose body is right there. */
+  assert.equal(requiredContextRole('honoured'), null);
+  assert.equal(requiredItemRole('required', 'present'), null);
+  assert.equal(requiredItemRole('conditional', 'present'), null);
 });
 
 test('what needs Arthur is amber and what has failed is red', () => {
@@ -169,6 +174,14 @@ test('what needs Arthur is amber and what has failed is red', () => {
      review: nobody else resolves it. */
   assert.equal(acceptanceRole('accepted', 'contested'), 'failure');
   assert.equal(acceptanceRole('accepted', 'independently_accepted'), 'success');
+  /* A seat the launcher turns away is already down, which is the reading
+     `unreadable` gets for a file; a profile sentence nobody can classify is
+     Arthur's to settle and stops no launch. */
+  assert.equal(requiredContextRole('refused'), 'failure');
+  assert.equal(requiredContextRole('advisory'), 'attention');
+  for (const state of ['empty', 'unresolvable']) assert.equal(requiredItemRole('required', state), 'failure', state);
+  for (const state of ['empty', 'unresolvable']) assert.equal(requiredItemRole('conditional', state), 'attention', state);
+  assert.equal(requiredItemRole('advisory', 'present'), 'attention');
 });
 
 test('failure stands further off the page than any other role, in both themes', () => {

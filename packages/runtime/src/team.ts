@@ -25,6 +25,7 @@ import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import type { Tiktoken } from 'js-tiktoken';
 import { loadRoster, tokenLogPath, type Roster } from './config.js';
+import { contract, enforce, namedReader, type InstructionIO, type RequiredContextContract } from './required-context.js';
 import { skillHeader } from './shim.js';
 import type { LoopConfig } from './types.js';
 
@@ -459,6 +460,80 @@ export async function seatContext(l: LoopConfig, pass: MeasurePass = measurePass
 }
 
 // ---------------------------------------------------------------------------
+// Required context
+// ---------------------------------------------------------------------------
+
+/** What a seat is REQUIRED to start with, beside what it is configured to
+ *  carry — and the two are different questions (R-57, H-3896).
+ *
+ *  Everything above this line is an inventory of configuration: these are the
+ *  files the roster names, measured. It cannot say whether the roster names
+ *  what the constitution demands, which is the gap the incident was: four
+ *  seats carried a directive, no roster entry named the body, and this page
+ *  showed a complete-looking composition the whole time.
+ *
+ *  So this is the same record the launcher refuses from — `required-context.ts`
+ *  `contract()`, projected, never re-derived — plus what each enforced route
+ *  does with it as the roster stands now. A surface showing a list the
+ *  enforcement does not use is how an operator reads an obligation that is not
+ *  one, and that is exactly the second derivation R-57 exists to remove.
+ *
+ *  It is POLICY, not a receipt. `roster`/`ad_hoc` say what a launch from this
+ *  configuration would do; neither claims a session received anything. Run
+ *  evidence belongs to `context-coverage.ts` and names `contract.version` to
+ *  say which reading of the policy it is evidence about. */
+export interface SeatRequiredContext {
+  contract: RequiredContextContract;
+  /** The roster route as configured: what the launcher would refuse today. */
+  roster: { failures: string[]; advisories: string[] };
+  /** The ad-hoc route (`rev session-spec`, the meetings room): what the
+   *  launcher would compose for itself, and the only failures it cannot fix. */
+  ad_hoc: { failures: string[]; composes: string[] };
+}
+
+/** The contract resolver's reader, under this surface's bounds rather than the
+ *  launcher's (H-3004, H-3011).
+ *
+ *  The launcher reads a required body whole, because it is about to compose it.
+ *  This runs on a route the dashboard polls, where `readFileSync` on a fifo
+ *  stalls every other request behind it and a megabyte read is work nobody
+ *  asked for — the two failures the rest of this file is built around. So
+ *  `readBounded` does the open: O_NOFOLLOW and O_NONBLOCK, a fifo or a device
+ *  refused by its own stat, and nothing past the byte ceiling.
+ *
+ *  A refused path reads as nothing answering to that name, so the walk carries
+ *  on to an ancestor and the contract ends up `unresolvable` — a refusal, which
+ *  is the safe direction: a body this installation cannot read is one it cannot
+ *  deliver. The one inaccuracy it can produce is naming an ancestor's copy of
+ *  the same relative path, which is the case `required-context`'s own
+ *  nearest-repo test covers and which no estate layout has. A truncated read is
+ *  refused outright rather than hashed: a digest over part of a file, under a
+ *  name that says it is the file, is worse than no digest. */
+function boundedInstructionIO(constitution: string): InstructionIO {
+  const readText = (path: string): string | null => {
+    const read = readBounded(path, MEASURE_BYTE_CEILING);
+    return read.ok && !read.truncated ? read.text : null;
+  };
+  return { readText, readNamed: namedReader(constitution, readText) };
+}
+
+export function seatRequiredContext(l: LoopConfig): SeatRequiredContext {
+  const io = boundedInstructionIO(l.constitution);
+  // One contract, both readings. Both routes are configured for a roster seat:
+  // it launches from the roster and can still be described ad hoc for a
+  // meeting, and reporting only the first was how H-3912's route went unseen.
+  const c = contract(l, io, ['roster', 'ad_hoc']);
+  const supplied = [l.constitution, ...(l.skills ?? [])];
+  const roster = enforce(c, 'roster', supplied);
+  const adHoc = enforce(c, 'ad_hoc', supplied);
+  return {
+    contract: c,
+    roster: { failures: roster.failures, advisories: roster.advisories },
+    ad_hoc: { failures: adHoc.failures, composes: adHoc.compose },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Spend
 // ---------------------------------------------------------------------------
 
@@ -579,6 +654,11 @@ export interface TeamMemberRow {
   routing: 'rotation' | 'headroom';
   profile: string;
   context: SeatContext;
+  /** What the constitution says the seat starts with, against what this
+   *  configuration delivers. Beside `context`, never inside it: one is an
+   *  inventory of what is carried, the other the contract that says what must
+   *  be. */
+  required_context: SeatRequiredContext;
   spend: SeatSpend;
 }
 
@@ -614,6 +694,7 @@ export async function teamDocument(period: Period, state: (name: string) => stri
     routing: l.routing ?? 'rotation',
     profile: `/api/v1/team/members/${encodeURIComponent(l.name)}`,
     context: await seatContext(l, pass),
+    required_context: seatRequiredContext(l),
     spend: seatSpend(l.name, period),
   })));
   return {

@@ -281,6 +281,22 @@ model. It is the rotation rather than every model a seat could run — quota
 fallbacks and probe models are configured too and are not in it — and
 `by_model` in the same response is the only part of the document taken from
 what sessions really ran (H-3001).
+Beside that inventory and never inside it, each seat carries
+`required_context`: the versioned contract `required-context.ts` derives from
+the constitution, and what each entry route does with it as the roster stands.
+The two answer different questions — the inventory says what a session is
+configured to CARRY, the contract what it must — and only the second can catch
+the gap H-3896 was, where four seats held a directive, no roster entry named
+the body, and this page showed a complete-looking composition the whole time.
+`seatRequiredContext` projects `contract()` and `enforce()`, the same record the
+launcher refuses from, because a surface showing a list the enforcement does not
+use is the second derivation R-57 exists to remove. It is policy: neither route
+reading claims a session received anything, `contract.version` is what run
+evidence names to say which reading it is evidence about, and the `summon` route
+is listed as unsupported rather than left silent. `required-context.ts` shares
+its semantics with `crew:tools/context-check/required-set.mjs` deliberately —
+one runtime cannot import the other — so change one and change both; each
+side's cases are the other's.
 No file's CONTENTS enter the app document: a body is served only by
 `/api/v1/team/members/<seat>/files/<path>`, and only for a path that seat's own
 inventory names, so there is no arbitrary-path reader and no way to reach a file

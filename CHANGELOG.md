@@ -15,6 +15,33 @@ longer.
 
 ### Added
 
+- **Team shows what each seat is REQUIRED to start with**, beside what it is
+  configured to carry, from one versioned contract per agent. The inventory
+  Team already drew says which files the roster names; it could not say whether
+  the roster names what the constitution demands, and that gap is the incident
+  it was built after (H-3896): four seats carried the directive, no roster
+  entry named the body, and the page showed a complete-looking composition the
+  whole time. `required-context.ts` now owns one record — every declared item
+  with its kind (required, conditional or advisory), the file that answered to
+  its name with that file's bytes and sha256, which index claimed a chapter,
+  and a `version` over the lot — and the launcher's refusal is a projection of
+  that same record rather than a second derivation beside it. Each route is
+  stated: the roster route refuses and names the line that fixes it, the ad-hoc
+  route composes what it resolves, and `summon` is declared unsupported rather
+  than left silent. A refused seat shows on its row and in a page alert, so a
+  refusal no longer needs every member opened to find. It is policy, not a
+  receipt: nothing here claims a session received anything, and run evidence
+  names `version` to say which reading of the policy it is evidence about.
+  A conditional read whose path nothing answers to is now visible too — amber,
+  not a refusal, because the profile made that read conditional (H-3915).
+- **Fixed** in the same derivation: a sentence classifier that could not see a
+  line boundary. Two directives in consecutive bullets read as one sentence, so
+  the second inherited the first's anchor — which would make a conditional read
+  a launch obligation and refuse the seat (rc 78) over a body nothing required
+  it to carry. No profile in either roster is worded that way today, which is
+  why nothing caught it; both runtimes now break on sentence punctuation
+  followed by any whitespace and on a list item's own start.
+
 - Every launch on the Claude path now leaves a **startup receipt**: what that
   run actually received, recorded at the moment it was handed over rather than
   reconstructed later from whatever the files say now. Each receipt carries the

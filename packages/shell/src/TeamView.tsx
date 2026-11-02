@@ -30,7 +30,7 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { RecordTable, expandColumn, recordColumn, type RecordColumn } from "./RecordTable"
-import { StatusAlert, StatusBadge, contextFileRole, loopStateRole } from "./Status"
+import { StatusAlert, StatusBadge, contextFileRole, loopStateRole, requiredContextRole, requiredItemRole } from "./Status"
 
 export type FileState = "ok" | "tight" | "over" | "uncapped" | "unreadable"
 export type MeasuredFile = { path: string; name: string; bytes: number; tokens: number; cap: number | null; state: FileState; error?: string }
@@ -42,6 +42,18 @@ export type SeatContext = {
   session_cap: null
   unmeasured: string[]
   tokenizer: string
+}
+/* The contract half of the view: what the constitution says the seat starts
+   with, mirrored from packages/runtime `required-context.ts`. Beside the
+   inventory above, never inside it — `context` is what a session carries and
+   this is what it must. */
+export type ContextSource = { path: string | null; bytes: number | null; sha256: string | null; state: "present" | "empty" | "unresolvable" }
+export type ContractItem = { rel: string; kind: "required" | "conditional" | "advisory"; via: "directive" | "chapter_index"; of: string | null; sentence: string; source: ContextSource }
+export type RouteRule = { route: string; configured: boolean; rule: "refuse" | "compose" | "unsupported"; note: string }
+export type SeatRequiredContext = {
+  contract: { agent: string; authority: ContextSource; derivation: string; version: string; items: ContractItem[]; routes: RouteRule[]; unknown: string | null }
+  roster: { failures: string[]; advisories: string[] }
+  ad_hoc: { failures: string[]; composes: string[] }
 }
 export type SeatSpend = {
   period: string
@@ -56,7 +68,7 @@ export type SeatSpend = {
 export type Member = {
   id: string; name: string; state: string; workstream: string; runtime: string; model: string
   models: string[]; routing: string
-  context: SeatContext; spend: SeatSpend
+  context: SeatContext; required_context: SeatRequiredContext; spend: SeatSpend
 }
 export type TeamData = {
   period: string
@@ -205,6 +217,105 @@ function FileLine({ file, role, member }: { file: MeasuredFile; role: string; me
   </div>
 }
 
+/* How a seat's required-context contract stands: one word for the whole of it,
+   derived here and coloured in Status.tsx. `refused` first, because a refusal
+   is a loop that is already down and an advisory is a sentence Arthur settles
+   when he next looks. */
+export function contractState(required: SeatRequiredContext): "refused" | "advisory" | "honoured" {
+  if (required.contract.unknown || required.roster.failures.length) return "refused"
+  if (required.roster.advisories.length || required.contract.items.some((item) => item.kind !== "required" && item.source.state !== "present")) return "advisory"
+  return "honoured"
+}
+
+const CONTRACT_WORD: Record<string, string> = {
+  refused: "launch refused",
+  advisory: "needs your wording",
+  honoured: "delivered as declared",
+}
+
+const KIND_NOTE: Record<ContractItem["kind"], string> = {
+  required: "the profile says the session starts with it",
+  conditional: "the profile makes this read conditional — not a launch obligation",
+  advisory: "no load anchor classifies this sentence, so nothing says whether the launch must carry it",
+}
+
+/* One declared item: what is owed, what answered to its name, and the bytes
+   that answered. The digest is here because it is what a receipt names — the
+   only way a later reading can say it is evidence about THIS contract and not
+   a since-edited one. */
+function ContractLine({ item }: { item: ContractItem }) {
+  return <div className="flex flex-col gap-1 border-l pl-3" data-contract-item={item.rel}>
+    <div className="flex flex-wrap items-baseline gap-2">
+      <span className="text-sm font-medium [overflow-wrap:anywhere]">{item.rel}</span>
+      <Badge variant="outline">{item.kind}</Badge>
+      {item.via === "chapter_index" ? <Badge variant="outline">listed in {item.of}</Badge> : null}
+      {requiredItemRole(item.kind, item.source.state) === null ? null
+        : <StatusBadge status={requiredItemRole(item.kind, item.source.state)}>{item.source.state === "unresolvable" ? "nothing answers to it" : item.source.state === "empty" ? "empty" : "wording"}</StatusBadge>}
+    </div>
+    <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+      {item.source.path === null ? "No file answers to this name above the repository the profile lives in."
+        : `${item.source.path} · ${count(item.source.bytes ?? 0)} bytes · sha256 ${item.source.sha256!.slice(0, 12)}`}
+    </p>
+    <p className="text-muted-foreground text-xs">{KIND_NOTE[item.kind]}.</p>
+  </div>
+}
+
+/* Required context, beside the inventory and never inside it.
+
+   The inventory above says what a session is configured to carry. It cannot
+   say whether that is what the constitution demands, and that gap IS the
+   incident (H-3896): four seats carried the directive, no roster entry named
+   the body, and this page showed a complete-looking composition the whole
+   time. What is drawn here is the same record the launcher refuses from — one
+   contract, one resolver — so a reader is never shown an obligation the
+   enforcement does not hold, which is the second list R-57 removed.
+
+   It is policy, not a receipt. Nothing here claims a session received
+   anything; the contract version is printed so run evidence can say which
+   reading of the policy it is evidence about. */
+export function RequiredContext({ required }: { required: SeatRequiredContext }) {
+  const { contract } = required
+  const state = contractState(required)
+  return <section className="flex flex-col gap-3" aria-label="Required context">
+    <div className="flex flex-wrap items-baseline gap-2">
+      <h3 className="text-xs font-medium tracking-wide uppercase">What the profile says it starts with</h3>
+      <StatusBadge status={requiredContextRole(state)}>{CONTRACT_WORD[state]}</StatusBadge>
+    </div>
+
+    {contract.unknown ? <StatusAlert status="failure">
+      <AlertTitle>This contract could not be derived</AlertTitle>
+      <AlertDescription>{contract.unknown}</AlertDescription>
+    </StatusAlert> : null}
+
+    {required.roster.failures.length ? <StatusAlert status="failure">
+      <AlertTitle>The launcher refuses this seat</AlertTitle>
+      <AlertDescription><ul className="list-disc pl-5">{required.roster.failures.map((failure) => <li key={failure}>{failure}</li>)}</ul></AlertDescription>
+    </StatusAlert> : null}
+
+    {required.roster.advisories.length ? <StatusAlert status="attention">
+      <AlertTitle>A directive nothing can classify</AlertTitle>
+      <AlertDescription><ul className="list-disc pl-5">{required.roster.advisories.map((advisory) => <li key={advisory}>{advisory}</li>)}</ul></AlertDescription>
+    </StatusAlert> : null}
+
+    {contract.items.length ? contract.items.map((item) => <ContractLine key={item.rel} item={item} />)
+      : contract.unknown ? null : <p className="text-muted-foreground text-xs">This profile names no estate instruction file, so the contract is empty — which is not the same as unknown.</p>}
+
+    <h4 className="text-xs font-medium tracking-wide uppercase">By the route it arrives on</h4>
+    {contract.routes.map((route) => <p key={route.route} className="text-muted-foreground text-xs">
+      <span className="text-foreground font-medium">{route.route}</span> — {route.configured ? "configured" : "not configured here"} · {route.rule}. {route.note}
+    </p>)}
+    {required.ad_hoc.composes.length ? <p className="text-muted-foreground text-xs">
+      On the ad-hoc route the launcher composes {required.ad_hoc.composes.length} {required.ad_hoc.composes.length === 1 ? "body" : "bodies"} itself: {required.ad_hoc.composes.join(", ")}.
+    </p> : null}
+
+    <p className="text-muted-foreground text-xs">
+      Contract {contract.version} · derivation {contract.derivation} · from {contract.authority.path}. This is the policy the launcher
+      enforces, not evidence that any session received it — a delivery receipt names this version to say which reading it is about.
+      A body this configuration composes is also under what a session loads below, where it can be read.
+    </p>
+  </section>
+}
+
 function MemberRecord({ member, basis }: { member: Member; basis: TeamData["basis"] }) {
   const { context, spend } = member
   const peak = Math.max(1, ...spend.by_day.map((day) => day.tokens))
@@ -232,6 +343,8 @@ function MemberRecord({ member, basis }: { member: Member; basis: TeamData["basi
           anywhere, so none is shown — and a model's context window is not one. Measured with {context.tokenizer}.
         </p>
       </section>
+
+      <RequiredContext required={member.required_context} />
 
       <section className="flex flex-col gap-3" aria-label="Files">
         <h3 className="text-xs font-medium tracking-wide uppercase">What a session loads</h3>
@@ -305,6 +418,11 @@ function columnsFor(open: (id: string, from?: HTMLElement) => void): RecordColum
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="link" className="h-auto p-0 text-sm font-medium" onClick={(event) => open(member.id, event.currentTarget)}>{member.name}</Button>
             <StatusBadge status={loopStateRole(member.state)}>{member.state}</StatusBadge>
+            {/* A refusal belongs on the row, not only behind an expander: a
+                seat the launcher turns away is down now, and reading every
+                sheet to find it is how it stayed invisible for a month. */}
+            {contractState(member.required_context) === "honoured" ? null
+              : <StatusBadge status={requiredContextRole(contractState(member.required_context))}>{CONTRACT_WORD[contractState(member.required_context)]}</StatusBadge>}
           </div>
           <span className="text-muted-foreground text-xs [overflow-wrap:anywhere]">{member.workstream} · {configured(member)}</span>
         </div>
@@ -334,6 +452,7 @@ export function TeamView({ data, period, onPeriodChange }: { data: TeamData; per
     ...(member.context.composed.profile ? [member.context.composed.profile] : []),
     ...member.context.composed.skills, ...member.context.discovered.files,
   ]).filter((file) => file.state === "over" || file.state === "unreadable")
+  const refused = data.loops.filter((member) => contractState(member.required_context) === "refused")
 
   return <>
     {/* The alert's role is the strongest of the roles its own files carry, read
@@ -343,6 +462,15 @@ export function TeamView({ data, period, onPeriodChange }: { data: TeamData; per
     {over.length ? <StatusAlert status={over.map((file) => contextFileRole(file.state)).includes("failure") ? "failure" : "attention"}>
       <AlertTitle>{over.length} configured {over.length === 1 ? "file needs" : "files need"} your attention</AlertTitle>
       <AlertDescription>{over.map((file) => `${file.name} (${file.state === "unreadable" ? "cannot be read" : `${count(file.tokens)} over a cap of ${count(file.cap!)}`})`).join("; ")}</AlertDescription>
+    </StatusAlert> : null}
+
+    {/* The contract's own alert, kept apart from the file alert above it: one
+        is a cap or an unreadable file, the other a seat whose constitution
+        claims a body this configuration does not hand over. Collapsing them
+        would put the incident's own failure mode under a heading about caps. */}
+    {refused.length ? <StatusAlert status="failure">
+      <AlertTitle>{refused.length} {refused.length === 1 ? "seat is" : "seats are"} refused for missing required context</AlertTitle>
+      <AlertDescription>{refused.map((member) => member.name).join("; ")} — open a member for the exact line that fixes it.</AlertDescription>
     </StatusAlert> : null}
 
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -393,6 +521,16 @@ export function TeamView({ data, period, onPeriodChange }: { data: TeamData; per
     <p className="text-muted-foreground text-xs">
       Configured context is what a session is set up to load, not an observed live window; token figures are measured
       with {data.tokenizer} and exclude what no one here can count. {data.basis.dollars} {data.basis.coverage}
+    </p>
+    {/* The boundary of "every configured agent", said rather than left to be
+        inferred from the count. A seat with no Rev loop is not configured here
+        at all, so its contract is derived from its constitution at the launch
+        that describes it — there is nothing for this page to be wrong about,
+        and claiming coverage of it would be. */}
+    <p className="text-muted-foreground text-xs">
+      Every seat the roster gives a Rev loop. A session described ad hoc — a meeting with a seat that has no loop — carries no
+      roster record here; its required-context contract is derived from its constitution at that launch, and the summon route
+      is served outside Helmo entirely.
     </p>
 
     <Sheet open={!!open} onOpenChange={(next) => { if (!next) setOpenId("") }}>

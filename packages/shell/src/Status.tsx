@@ -222,6 +222,33 @@ export function contextFileRole(state: string): StatusRole | null {
   return null
 }
 
+/** A seat's required-context contract against what this configuration
+ *  delivers (packages/runtime `required-context.ts`).
+ *
+ *  `refused` is red because it is not a warning about a future launch: the
+ *  launcher turns this one away (rc 78, apparatus) rather than start a
+ *  half-instructed session, so the loop is already down — the same reading
+ *  `unreadable` gets for a file. `advisory` is amber because the defect is a
+ *  profile sentence and only Arthur settles a profile; no launch is stopped.
+ *  `honoured` takes no colour: a contract this configuration delivers is the
+ *  system working. */
+export function requiredContextRole(state: string): StatusRole | null {
+  if (state === "refused") return "failure"
+  if (state === "advisory") return "attention"
+  return null
+}
+
+/** One declared item, by what the contract owes it and what answered to its
+ *  name. A `required` body nothing can deliver is the refusal above. A
+ *  `conditional` one is amber rather than red: the profile made that read
+ *  conditional so no launch is stopped, but a read aimed at a path nothing
+ *  answers to returns nothing and says nothing, which is what went uncounted
+ *  for hundreds of attempts (H-3915). */
+export function requiredItemRole(kind: string, source: string): StatusRole | null {
+  if (source === "present") return kind === "advisory" ? "attention" : null
+  return kind === "required" ? "failure" : "attention"
+}
+
 /** A usage window's severity, in the provider's own escalation words
  *  (packages/runtime `usage.ts`) — never a threshold of ours. "unknown" is a
  *  reading we could not take, which is worth seeing but is not a limit. */

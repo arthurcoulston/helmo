@@ -52,7 +52,12 @@ function fail(e: unknown): { content: { type: 'text'; text: string }[]; isError:
 
 function compact(p: Project) {
   return {
-    id: p.id, title: p.title, status: p.status, readiness: p.readiness, readiness_basis: p.readiness_basis, actual_usd: p.actual_usd, updated_at: p.updated_at,
+    id: p.id, title: p.title, status: p.status, readiness: p.readiness, actual_usd: p.actual_usd, updated_at: p.updated_at,
+    // The basis qualifies 'shaped' and means nothing beside 'raw idea'. A row
+    // reshaped while an older build was selected keeps its last basis in the
+    // column (that build's update path does not clear it), so reading the
+    // column unconditionally would surface that leftover as a current fact.
+    ...(p.readiness === 'shaped' && p.readiness_basis ? { readiness_basis: p.readiness_basis } : {}),
     ...(p.health ? { health: p.health, health_reason: p.health_reason } : {}),
     ...(p.archived ? { archived: true } : {}),
     usage_disclosure: {

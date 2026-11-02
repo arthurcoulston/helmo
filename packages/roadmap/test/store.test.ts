@@ -198,6 +198,27 @@ describe('the owner verdict, under a go the human already gave', () => {
     expect(line(reviewed.id)).not.toContain('operator-directed');
   });
 
+  it('a basis left in the column by an older build is not read beside raw idea', () => {
+    // A build without the basis column's update path — the one selected before
+    // this lands, and the one a rollback returns to — retires the verdict
+    // without clearing the basis. Measured on release 2026.10-32's own dist:
+    // readiness 'raw idea' with readiness_basis still 'operator_directed'.
+    const p = store.createProject(mason, { title: 'T', body: 'the full plan' });
+    store.recordReadinessVerdict(mason, {
+      project_id: p.id, reviewed_revision: store.readinessRevision(p.id), verdict: 'pass',
+      note: 'his own go, recorded', operator_direction: direction,
+    });
+    const direct = new Database(join(dir, 'test.db'));
+    direct.prepare("UPDATE projects SET readiness = 'raw idea' WHERE id = ?").run(p.id);
+    direct.close();
+
+    expect(store.getProject(p.id)).toMatchObject({ readiness: 'raw idea', readiness_basis: 'operator_directed' });
+    // The rank line reads the word, never the leftover qualifier.
+    const line = store.rankProjects().find((r) => r.project.id === p.id)!.explanation;
+    expect(line).not.toContain('operator-directed');
+    expect(line).not.toContain('shaped');
+  });
+
   it('rebuild and a later reshape both keep the basis honest', () => {
     const p = store.createProject(mason, { title: 'T', body: 'the full plan' });
     store.recordReadinessVerdict(mason, {

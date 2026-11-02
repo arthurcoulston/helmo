@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import Database from 'better-sqlite3';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Store } from '../src/store.js';
@@ -14,6 +18,55 @@ async function connect(store: Store) {
   await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
   return client;
 }
+
+describe('the readiness basis on the tool surface', () => {
+  it('publishes the qualifier with shaped, and not beside raw idea', async () => {
+    const store = new Store(':memory:');
+    const p = store.createProject(actor, { title: 'Owner-directed', body: 'a description this agent shaped' });
+    store.recordReadinessVerdict(actor, {
+      project_id: p.id, reviewed_revision: store.readinessRevision(p.id), verdict: 'pass',
+      note: 'the human gave the go himself',
+      operator_direction: { decided_by: 'arthur', source: 'H-3932@dev.rev', quote: 'start them today' },
+    });
+    const client = await connect(store);
+    const read = async () => {
+      const response = await client.callTool({ name: 'roadmap_list_projects', arguments: {} });
+      return JSON.parse((response.content as { text: string }[])[0]!.text).result.projects[0];
+    };
+    expect(await read()).toMatchObject({ readiness: 'shaped', readiness_basis: 'operator_directed' });
+
+    await client.close();
+    store.close();
+  });
+
+  it('withholds a qualifier an older build left behind on a raw row', async () => {
+    // Measured on release 2026.10-32's own dist: that build retires the verdict
+    // and leaves readiness_basis set, so the pairing below is a state this
+    // surface will really be asked to publish after a rollback and back.
+    const dir = mkdtempSync(join(tmpdir(), 'roadmap-tools-'));
+    const dbPath = join(dir, 'test.db');
+    const store = new Store(dbPath);
+    const p = store.createProject(actor, { title: 'Owner-directed', body: 'a description this agent shaped' });
+    store.recordReadinessVerdict(actor, {
+      project_id: p.id, reviewed_revision: store.readinessRevision(p.id), verdict: 'pass',
+      note: 'the human gave the go himself',
+      operator_direction: { decided_by: 'arthur', source: 'H-3932@dev.rev', quote: 'start them today' },
+    });
+    const direct = new Database(dbPath);
+    direct.prepare("UPDATE projects SET readiness = 'raw idea' WHERE id = ?").run(p.id);
+    direct.close();
+
+    const client = await connect(store);
+    const response = await client.callTool({ name: 'roadmap_list_projects', arguments: {} });
+    const project = JSON.parse((response.content as { text: string }[])[0]!.text).result.projects[0];
+    expect(project.readiness).toBe('raw idea');
+    expect(project).not.toHaveProperty('readiness_basis');
+
+    await client.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
 
 describe('undeclared MCP arguments (R-41)', () => {
   it('labels project dollars as a partial mixed-basis rollup', async () => {

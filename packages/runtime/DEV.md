@@ -2891,11 +2891,69 @@ follow a module imported dynamically much later.
   puts `GIT_COMMITTER_NAME=<loop>` / `GIT_COMMITTER_EMAIL=<loop>@crew.local`
   into every spawned session's environment, so `git log --committer=mason`
   answers "what did that seat commit" in any repo without depending on an
-  agent having read an instruction. Author is left to the machine's git config
+  agent having read an instruction. Author is the machine's own git identity
   — Arthur stays responsible for the work, and blame keeps naming him — and
   the harness's own `Co-Authored-By: Claude <model>` trailer is deliberately
   left alone: it is the vendors' standard channel for tool provenance and it
   is true. Use `sessionEnv(l)`, not `cleanEnv()`, at any new spawn site.
+- **Both identity fields are PINNED, and the author one had to become a pin**
+  (H-3898, R-57). `GIT_COMMITTER_*` outranks `git -c user.name=`, which is
+  exactly why a session writing `git -c user.name=mason commit` landed on the
+  AUTHOR instead and silently replaced Arthur — in the one field nothing
+  queries, so `git log --committer=mason` went on answering correctly. 70 such
+  commits across nine repos, three seats and two months went unremarked until
+  an unrelated audit read two of them, and the crew memory file written to
+  stop it saw the rate go UP (5 before, 31 after, 23 more from seats that
+  never carried it). `execution-policy.ts` owns the resolution and
+  `sessionEnvOverrides` projects it; an explicit `--author=` still wins,
+  correctly, because `git am` and `git cherry-pick` have to preserve an
+  outside contributor's author, so an audit over the resulting field is this
+  pin's pair rather than its substitute.
+- **`execution-policy.ts` — what the machine DOES when a session acts.** The
+  other half of R-57 from `required-context.ts`: that one is the contract for
+  what a launch must DELIVER to a session, this one is the policy in force
+  when the session commits, and a seat can satisfy either while failing the
+  other. One axis so far, authorship; the memory-destination (H-3899) and
+  capability write-scope (H-3900) axes land beside it under
+  `SeatExecutionPolicy`, which is why that wrapper exists rather than the bare
+  policy.
+  - Resolved at the seat's REAL cwd via `writableDestination` — never a second
+    answer to "where does this seat write". A cwd that is a symlink into
+    another checkout commits through that checkout's config, and asking the
+    spelled path is how a reader concludes the wrong repository's identity
+    governs.
+  - Per-field states, because they fail for unrelated reasons: `resolved`,
+    `overridden` (several origins; git's answer stands and every origin is
+    shown, because "whose config said this" is the first question asked of an
+    attribution nobody expected), `seat_identity` (a `@crew.local` address in
+    the AUTHOR field — this runtime's own convention written into git config,
+    the incident at rest), `unset` and `unresolvable`.
+  - `unset` and `unresolvable` are kept apart off git's own **exit status**:
+    `--get-regexp` exits 1 for no match and 128 when it could not read a
+    configuration at all. Treating every throw as "git could not answer" turns
+    a machine with no identity configured into a question nobody asked, and
+    the two have different remedies.
+  - `unknown` is deliberately NOT keyed on `git_dir`. A cwd outside any
+    repository is reported, in `git_dir` — but git still resolves the
+    machine's identity there and a session that commits elsewhere carries it,
+    so calling that unknown would alert on a policy that is in force.
+  - The pin is set only when BOTH halves resolve. A half-pin leaves the other
+    field to whatever the session does while reading on the surface as
+    enforcement, which is worse than an honest unpinned state. And nothing is
+    ever invented: eight of the 70 commits read "Arthur Coulston" with an
+    address every name-based check reads as correct.
+  - `gitConfigReader()` is one spawn per directory for both fields, memoized
+    for the reader's own lifetime — the Team surface polls and the ten crew
+    seats share one repository. Per READER and never per module: a
+    process-lifetime cache on a long-running view is how a surface goes on
+    reporting a setting that changed hours ago. `team.ts` makes one reader per
+    document; the shim makes one per launch.
+  - **No refusal, deliberately.** A refusal in shared runtime code fires in
+    every installation that adopts the release, and `~/.rev-gp` carries nine
+    seats this estate neither owns nor may repair. Dry-run over every
+    `~/.rev*` roster before changing the predicate: all 19 seats across both
+    installations read `resolved`, one origin, pinned to Arthur, so the only
+    behaviour change is that `-c` no longer displaces it.
 - Liveness is identity, never a bare pid. A RUNNING marker records the command
   that owns it (`runningStamp()` — use it anywhere RUNNING is written), and
   `pidAlive` requires the live process to still be running that command. Pids

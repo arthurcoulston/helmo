@@ -337,20 +337,46 @@ describe('session process group (H-467)', () => {
 });
 
 // H-787: the seat is stamped into git's own identity fields by the spawn env,
-// not by asking an agent to write a trailer. Author stays the machine's git
+// not by asking an agent to write a trailer. Author is the machine's git
 // config (the operator is responsible for the work); the harness's model trailer is
 // left alone. Drop either var from sessionEnv and the commit below comes back
 // authored and committed by the same person, and the alarm rings.
+//
+// H-3898 changed the author half from a DEFAULT to a PIN, which is the one
+// assertion below that moved: `GIT_COMMITTER_*` outranks `git -c user.name=`,
+// so that command used to land on the author and silently replace the
+// operator. The states and the negative controls are
+// `test/execution-policy.test.ts`; what this file still owns is that the two
+// fields arrive in the spawn env together and that a real session's commit
+// carries both.
 describe('session git identity (H-787)', () => {
   const loop = { name: 'mason', runtime: 'mock', model: 'm', version: '0', cwd: '/tmp' } as LoopConfig;
 
-  it('sets committer to the seat and touches neither author nor the rest of the env', () => {
-    const env = sessionEnv(loop);
+  it('sets committer to the seat, pins the author from the cwd, and touches nothing else', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'rev-git-env-'));
+    execFileSync('git', ['-C', repo, 'init', '-q'], { stdio: 'ignore' });
+    execFileSync('git', ['-C', repo, 'config', 'user.name', 'Example Operator'], { stdio: 'ignore' });
+    execFileSync('git', ['-C', repo, 'config', 'user.email', 'operator@example.test'], { stdio: 'ignore' });
+    const env = sessionEnv({ ...loop, cwd: repo });
     expect(env['GIT_COMMITTER_NAME']).toBe('mason');
     expect(env['GIT_COMMITTER_EMAIL']).toBe('mason@crew.local');
+    // Resolved from the cwd, not hardcoded: the fixture repository states an
+    // identity the machine running this does not have.
+    expect(env['GIT_AUTHOR_NAME']).toBe('Example Operator');
+    expect(env['GIT_AUTHOR_EMAIL']).toBe('operator@example.test');
+    expect(env['PATH']).toBe(process.env['PATH']); // still the cleaned parent env
+  });
+
+  it('invents no author where git can resolve none', () => {
+    // A `.git` that is not a gitfile: git reads no configuration at all here,
+    // so there is nothing to pin and the launcher pins nothing. The states
+    // and their reasons are test/execution-policy.test.ts.
+    const dir = mkdtempSync(join(tmpdir(), 'rev-git-none-'));
+    writeFileSync(join(dir, '.git'), 'a boundary, not a repository\n');
+    const env = sessionEnv({ ...loop, cwd: dir });
+    expect(env['GIT_COMMITTER_NAME']).toBe('mason');
     expect(env['GIT_AUTHOR_NAME']).toBeUndefined();
     expect(env['GIT_AUTHOR_EMAIL']).toBeUndefined();
-    expect(env['PATH']).toBe(process.env['PATH']); // still the cleaned parent env
   });
 
   it('a real session commit carries the seat as committer and the human as author', async () => {

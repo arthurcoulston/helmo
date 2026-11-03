@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -46,7 +46,17 @@ writeFileSync(join(dir, 'runtime/state/example-worker/events.log'), '2026-10-06 
    documentation; these seats are appended to the copy. */
 const seatTree = join(dir, 'runtime/seat');
 mkdirSync(join(seatTree, 'memory'), { recursive: true });
-writeFileSync(join(seatTree, '.git'), 'a fixture repository boundary the instruction walk stops at');
+/* A real repository with a stated identity, not a `.git` file holding prose.
+   The instruction walk stops at either, but the execution-policy section reads
+   what git itself resolves at the seat's cwd, and against a boundary marker
+   git reads nothing — so the pinned-authorship reading this run exists to
+   prove would render as "git could not answer" and pass by being the wrong
+   state (H-3898). The identity is the fixture's own, never the machine's:
+   GIT_CONFIG_GLOBAL below keeps Arthur's own `.gitconfig` out of the answer,
+   so a green here is about this tree. */
+execFileSync('git', ['-C', seatTree, 'init', '-q'], { stdio: 'ignore' });
+execFileSync('git', ['-C', seatTree, 'config', 'user.name', 'Fixture Owner'], { stdio: 'ignore' });
+execFileSync('git', ['-C', seatTree, 'config', 'user.email', 'fixture-owner@example.com'], { stdio: 'ignore' });
 writeFileSync(join(seatTree, 'CLAUDE.md'), '---\ncap_tokens: 400\n---\nWhat the CLI finds for itself in the working tree.');
 writeFileSync(join(seatTree, 'memory/MEMORY.md'), '---\ncap_tokens: 1200\n---\nThe fixture memory index.');
 /* Large enough that counting the corpus as startup context would be obvious on
@@ -416,7 +426,16 @@ assert.equal(
 clock.close();
 
 const child = spawn(process.execPath, [join(root, 'packages/cli/bin/serve.js')], {
-  env: env({ HELMO_HOME: join(dir, 'work'), ROADMAP_HOME: join(dir, 'roadmap'), REV_HOME: join(dir, 'runtime'), HELMO_APP_PORT: '0', HELMO_OPERATOR: 'fixture-operator' }),
+  /* GIT_CONFIG_GLOBAL at a path with no file, and no system config: the
+     execution-policy reading must be about the fixture seat's own repository,
+     and on this machine Arthur's `~/.gitconfig` sets the same two keys — so
+     without this the section would render an `overridden` field naming his
+     config and a green would say nothing about the fixture. */
+  env: env({
+    HELMO_HOME: join(dir, 'work'), ROADMAP_HOME: join(dir, 'roadmap'), REV_HOME: join(dir, 'runtime'),
+    HELMO_APP_PORT: '0', HELMO_OPERATOR: 'fixture-operator',
+    GIT_CONFIG_GLOBAL: join(dir, 'no-such-gitconfig'), GIT_CONFIG_NOSYSTEM: '1',
+  }),
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let output = '';
@@ -978,6 +997,35 @@ try {
      "seats are refused" would send a reader looking for one that is. */
   assert.match(await unseatedAlert.innerText(), /no loop is stopped by this/);
   await page.getByRole('button', { name: "well-found", exact: true }).click();
+
+  /* The execution-policy half of R-57, on the rendered page: not what the
+     launch delivers to a session, but what the machine does when that session
+     commits. Asserted here because the section can only be proved by running
+     the surface — a resolver test green on five states says nothing about a
+     block that renders nowhere, which is how the loop-counting heading went
+     unseen for six increments (H-3933). */
+  await page.getByRole('button', { name: 'well-found', exact: true }).click();
+  const policy = teamSheet.getByRole('region', { name: 'Execution policy' });
+  /* The two fields, kept apart as git keeps them: the author is the machine's
+     own identity at the seat's cwd, the committer is the seat. Reading the
+     same name in both is the H-3898 defect. */
+  await policy.getByText('Fixture Owner').waitFor();
+  await policy.getByText('fixture-owner@example.com').waitFor();
+  await policy.getByText('well-found <well-found@crew.local>').waitFor();
+  await policy.getByText(/cannot displace it/).waitFor();
+  /* One origin, named, so the reader can check where the answer came from —
+     and that it is the fixture's config and not the machine's. */
+  assert.match(await policy.locator('[data-identity-field="user.name"]').innerText(), /one config file sets it — file:/);
+  /* Enforced takes no colour anywhere, and the row says nothing: a surface
+     that badged every correct seat would make the one finding invisible. */
+  assert.equal(await policy.locator('[data-status-role]').count(), 0, 'an enforced authorship policy takes no colour');
+  await page.keyboard.press('Escape');
+  assert.doesNotMatch(
+    await page.getByRole('table', { name: 'Team', exact: true }).innerText(),
+    /author not pinned|commits authored by an agent|no repository at its cwd/,
+    'no fixture seat is in an authorship failure state, so no row may claim one',
+  );
+  await page.getByRole('button', { name: 'well-found', exact: true }).click();
 
   /* The bounded file route, through the page: a file the inventory names reads,
      and the reading is the file rather than a summary of it. */

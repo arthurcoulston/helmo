@@ -11,6 +11,7 @@ import { claudeApiConfig, claudeApiSettings, usesClaudeApi } from './claude-api.
 import { reserveApiRun, settleApiRun } from './api-allocation.js';
 import { recordCodexUsage } from './usage.js';
 import { loopActor } from './helm.js';
+import { authorshipEnv, authorshipPolicy } from './execution-policy.js';
 import { instructionDeliveryReport } from './required-context.js';
 import { GlobalConfig, LoopConfig, ModelPrice, RunChoice, Runtime, SessionResult } from './types.js';
 
@@ -38,20 +39,25 @@ export function cleanEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-// Every session commits as its seat (H-787). Author is left to the machine's
-// git config — Arthur stays responsible for the work — and the harness's own
-// model trailer is left alone, because it is true and it is the vendors'
-// channel for tool provenance. Committer is git's own field for "who made
-// this commit", so `git log --committer=mason` answers that in any repo
-// without depending on an agent having read an instruction.
+// Every session commits as its seat (H-787). Author is the machine's own git
+// identity at the seat's real cwd — Arthur stays responsible for the work —
+// and the harness's own model trailer is left alone, because it is true and it
+// is the vendors' channel for tool provenance. Committer is git's own field
+// for "who made this commit", so `git log --committer=mason` answers that in
+// any repo without depending on an agent having read an instruction.
+// Both fields are PINNED, and the author one had to become a pin rather than
+// a default (H-3898): `GIT_COMMITTER_*` outranks `git -c user.name=`, so that
+// command lands on the author instead and replaces Arthur in the one field
+// nothing queries — 70 such commits across nine repos went unremarked, and
+// the memory file written to stop it saw the rate go up. `execution-policy.ts`
+// owns the resolution and its states; this is a projection of that record.
 // REV_LOOP and REV_CLI travel with every session, not just the mock's: a
 // session that has to reach the harness — asking for a redeploy of the fix it
 // just landed (H-1046) — needs to name itself and to find the CLI whether or
 // not `rev` is on its PATH.
 export function sessionEnvOverrides(l: LoopConfig): Record<string, string> {
   return {
-    GIT_COMMITTER_NAME: l.name,
-    GIT_COMMITTER_EMAIL: `${l.name}@crew.local`,
+    ...authorshipEnv(authorshipPolicy(l)),
     REV_LOOP: l.name,
     REV_CLI: process.argv[1] ?? '',
     ...installationEnv(),

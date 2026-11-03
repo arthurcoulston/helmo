@@ -317,6 +317,24 @@ settled from inside itself (H-3911), and no shared cache is read because a
 cache cannot say which writer filled it (H-3627). `view.ts` attaches it rather
 than `team.ts` deriving it, because `startup-context.ts` already imports
 `team.ts` and deriving it there would close an import cycle.
+Beside both, and never inside either, each seat carries `execution_policy`
+(`execution-policy.ts`): not what a launch delivers to a session, but what the
+machine DOES when that session acts, resolved at the cwd the seat really writes
+to. The contract and the receipt are about delivery; this is about effect, and a
+seat can satisfy either while failing the other. One axis so far — `authorship`
+— and the wrapper names the axis so R-57's memory-destination (H-3899) and
+capability write-scope (H-3900) halves land beside it rather than reshaping
+every consumer. AUTHOR is whose work the commit is and stays the machine's own
+identity (H-787); COMMITTER is who made it and is the seat. The author half is
+a PIN and not a default because `GIT_COMMITTER_*` outranks `git -c user.name=`,
+so that command landed on the author instead and replaced Arthur in the one
+field nothing queries — 70 commits across nine repos before anyone noticed
+(H-3898). Per-field states keep readings apart that fail for unrelated reasons,
+`seat_identity` being the incident written into git config rather than passed on
+a command line; `unset` and `unresolvable` are separated off git's own exit
+status; and nothing is invented where nothing resolves, because eight of those
+70 read "Arthur Coulston" with an address every name-based check accepts.
+
 Beside `loops` and never inside it, the document carries `agents`: every
 constitution this installation configures that no loop launches. The roster
 holds only loops, so for every launch before this "every configured agent" and

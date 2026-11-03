@@ -270,6 +270,27 @@ export function requiredItemRole(kind: string, source: string): StatusRole | nul
   return kind === "required" ? "failure" : "attention"
 }
 
+/** The authorship policy in force at a seat's real cwd (packages/runtime
+ *  `execution-policy.ts`) — what the machine will DO when the session commits,
+ *  which is a separate axis from what the launch delivered to it.
+ *
+ *  `seat_identity` is red: the effective AUTHOR at that cwd is a `@crew.local`
+ *  address, so this runtime's committer convention has been written into git
+ *  config and every commit from that seat attributes the work to an agent
+ *  rather than to Arthur — the H-3898 defect, at rest and unconditional.
+ *  `unset` and `unresolvable` are amber: nothing is broken for a session that
+ *  never commits, but the launcher has no identity to pin and will not invent
+ *  one, so the field is left to whatever the session does — the condition
+ *  under which the incident happened. `overridden` and `resolved` take no
+ *  colour: a repo-local override is a legitimate git configuration and the
+ *  surface shows both readings so it can be inspected rather than alarmed
+ *  about. */
+export function authorshipRole(state: string): StatusRole | null {
+  if (state === "seat_identity") return "failure"
+  if (state === "unset" || state === "unresolvable") return "attention"
+  return null
+}
+
 /** A usage window's severity, in the provider's own escalation words
  *  (packages/runtime `usage.ts`) — never a threshold of ours. "unknown" is a
  *  reading we could not take, which is worth seeing but is not a limit. */

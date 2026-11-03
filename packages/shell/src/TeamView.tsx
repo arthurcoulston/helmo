@@ -30,7 +30,7 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { RecordTable, expandColumn, recordColumn, type RecordColumn } from "./RecordTable"
-import { StatusAlert, StatusBadge, contextFileRole, contractEvidenceRole, loopStateRole, requiredContextRole, requiredItemRole } from "./Status"
+import { StatusAlert, StatusBadge, authorshipRole, contextFileRole, contractEvidenceRole, loopStateRole, requiredContextRole, requiredItemRole } from "./Status"
 
 export type FileState = "ok" | "tight" | "over" | "uncapped" | "unreadable"
 export type MeasuredFile = { path: string; name: string; bytes: number; tokens: number; cap: number | null; state: FileState; error?: string }
@@ -68,6 +68,20 @@ export type ContractEvidence = {
   items: ItemEvidence[]
   stale: string | null
 }
+/* The execution-policy half, mirrored from packages/runtime
+   `execution-policy.ts`: not what a launch delivers to a session, but what the
+   machine does when that session acts. One axis so far — authorship — and the
+   wrapper names the axis so the memory-destination and capability ones land
+   beside it rather than reshaping this type. */
+export type IdentityField = { value: string | null; origins: string[]; state: "resolved" | "overridden" | "seat_identity" | "unset" | "unresolvable" }
+export type AuthorshipPolicy = {
+  cwd: string; real: string; git_dir: string | null
+  author: { name: IdentityField; email: IdentityField; enforced: boolean }
+  committer: { name: string; email: string; enforced: boolean }
+  unknown: string | null
+  derivation: string
+}
+export type SeatExecutionPolicy = { authorship: AuthorshipPolicy }
 export type SeatSpend = {
   period: string
   since: string | null
@@ -81,7 +95,7 @@ export type SeatSpend = {
 export type Member = {
   id: string; name: string; state: string; workstream: string; runtime: string; model: string
   models: string[]; routing: string
-  context: SeatContext; required_context: SeatRequiredContext; required_context_evidence?: ContractEvidence; spend: SeatSpend
+  context: SeatContext; required_context: SeatRequiredContext; execution_policy: SeatExecutionPolicy; required_context_evidence?: ContractEvidence; spend: SeatSpend
 }
 /* A configured agent the roster gives no loop, mirrored from packages/runtime
    `team.ts`. Not a Member: everything a member row carries — a live state, a
@@ -538,6 +552,118 @@ export function ContractReceipt({ evidence }: { evidence: ContractEvidence | und
   </section>
 }
 
+/* One word for a seat's authorship policy, strongest first. `seat_identity`
+   outranks everything: it is unconditional and it is the incident. An unpinned
+   author is next, because that is the condition the incident happened under.
+   Written once and shared by the row badge and the sheet, so the two cannot
+   disagree about the same seat. */
+export function authorshipState(policy: SeatExecutionPolicy): "seat_identity" | "unset" | "unresolvable" | "enforced" {
+  const a = policy.authorship
+  if (a.author.name.state === "seat_identity" || a.author.email.state === "seat_identity") return "seat_identity"
+  if (a.author.enforced) return "enforced"
+  return a.author.name.state === "unresolvable" || a.author.email.state === "unresolvable" ? "unresolvable" : "unset"
+}
+
+const AUTHORSHIP_WORD: Record<string, string> = {
+  seat_identity: "commits authored by an agent",
+  unset: "author not pinned",
+  unresolvable: "no repository at its cwd",
+  enforced: "authorship pinned",
+}
+
+const IDENTITY_NOTE: Record<IdentityField["state"], string> = {
+  resolved: "one config file sets it",
+  overridden: "more than one config file sets it; git takes the last and both are listed",
+  seat_identity: "this runtime's own committer address, written into git config — every commit from here attributes the work to an agent",
+  unset: "git resolves nothing here, so there is no identity to pin",
+  unresolvable: "git could not answer at this directory",
+}
+
+/* One git identity field, with every config file that sets it. The origins are
+   shown and not just the effective value: a repo-local override is invisible
+   in the value alone, and "whose config said this" is the first question asked
+   of an attribution nobody expected. */
+function IdentityLine({ label, field }: { label: string; field: IdentityField }) {
+  return <div className="flex flex-col gap-1 border-l pl-3" data-identity-field={label}>
+    <div className="flex flex-wrap items-baseline gap-2">
+      <span className="text-muted-foreground text-xs">{label}</span>
+      <span className="text-sm font-medium [overflow-wrap:anywhere]">{field.value ?? "—"}</span>
+      {authorshipRole(field.state) === null && field.state === "resolved" ? null
+        : <StatusBadge status={authorshipRole(field.state)}>{field.state.replace(/_/g, " ")}</StatusBadge>}
+    </div>
+    <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+      {IDENTITY_NOTE[field.state]}{field.origins.length ? ` — ${field.origins.join(", ")}` : ""}
+    </p>
+  </div>
+}
+
+/* The execution-policy block: who a commit from this seat will be attributed
+   to, read where the seat actually writes.
+
+   Never merged into the contract block above. That one is what a launch owes a
+   session; this is what the machine does when the session acts, and a seat can
+   satisfy either while failing the other. The two fields are kept apart for
+   git's own reason: COMMITTER is who made the commit — the seat, so
+   `git log --committer=mason` answers in any repo — and AUTHOR is whose work
+   it is, which stays Arthur's (H-787). The author half had to become a pin
+   rather than a default because `GIT_COMMITTER_*` outranks `git -c user.name=`,
+   so that command lands on the author instead and replaces Arthur in the one
+   field nothing queries (H-3898: 70 such commits across nine repos). */
+export function ExecutionPolicy({ policy }: { policy: SeatExecutionPolicy }) {
+  const a = policy.authorship
+  return <section className="flex flex-col gap-3" aria-label="Execution policy">
+    <div className="flex flex-wrap items-baseline gap-2">
+      <h3 className="text-xs font-medium tracking-wide uppercase">What the machine does when this seat commits</h3>
+      {a.author.enforced ? null : <StatusBadge status="attention">author not pinned</StatusBadge>}
+    </div>
+
+    {a.unknown ? <StatusAlert status="attention">
+      <AlertTitle>No authorship policy could be resolved</AlertTitle>
+      <AlertDescription>{a.unknown}</AlertDescription>
+    </StatusAlert> : null}
+
+    {a.author.email.state === "seat_identity" || a.author.name.state === "seat_identity" ? <StatusAlert status="failure">
+      <AlertTitle>Commits from this seat are attributed to an agent, not to Arthur</AlertTitle>
+      <AlertDescription>
+        The effective author identity at this cwd is this runtime's own committer address. Every commit made here
+        records an agent as the author of Arthur's work, in the one field no audit query reads (H-3898).
+      </AlertDescription>
+    </StatusAlert> : null}
+
+    <div className="flex flex-col gap-2">
+      <p className="text-muted-foreground text-xs">
+        <span className="text-foreground font-medium">Author</span> — whose work the commit is.
+        {a.author.enforced
+          ? " Pinned by the launcher from the machine's own git config at the directory below, so a session's own `git -c user.name=` cannot displace it. An explicit `--author=` still wins, correctly: `git am` and `git cherry-pick` have to preserve an outside contributor's author."
+          : " Not pinned: the launcher has no identity to pin here and will not invent one, so this field is left to whatever the session does."}
+      </p>
+      <IdentityLine label="user.name" field={a.author.name} />
+      <IdentityLine label="user.email" field={a.author.email} />
+    </div>
+
+    <div className="flex flex-col gap-2">
+      <p className="text-muted-foreground text-xs">
+        <span className="text-foreground font-medium">Committer</span> — who made the commit. Always the seat, so
+        <code> git log --committer={a.committer.name}</code> answers in any repository without depending on an agent
+        having read an instruction.
+      </p>
+      <div className="flex flex-wrap items-baseline gap-2 border-l pl-3">
+        <span className="text-sm font-medium [overflow-wrap:anywhere]">{a.committer.name} &lt;{a.committer.email}&gt;</span>
+        <Badge variant="outline">pinned</Badge>
+      </div>
+    </div>
+
+    {/* The cwd actually read, and not the one the roster spells: a seat whose
+        cwd is a symlink into another checkout commits through that checkout's
+        config, and asking the spelled path is how a reader concludes the wrong
+        repository's identity governs. */}
+    <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+      Read at <code>{a.real}</code>{a.real === a.cwd ? "" : <> (configured as <code>{a.cwd}</code>)</>}
+      {a.git_dir ? <>, committing through <code>{a.git_dir}</code></> : ", which is not inside a git repository"}. Derived by <code>{a.derivation}</code>.
+    </p>
+  </section>
+}
+
 function MemberRecord({ member, basis }: { member: Member; basis: TeamData["basis"] }) {
   const { context, spend } = member
   const peak = Math.max(1, ...spend.by_day.map((day) => day.tokens))
@@ -569,6 +695,8 @@ function MemberRecord({ member, basis }: { member: Member; basis: TeamData["basi
       <RequiredContext required={member.required_context} />
 
       <ContractReceipt evidence={member.required_context_evidence} />
+
+      <ExecutionPolicy policy={member.execution_policy} />
 
       <section className="flex flex-col gap-3" aria-label="Files">
         <h3 className="text-xs font-medium tracking-wide uppercase">What a session loads</h3>
@@ -652,6 +780,12 @@ function columnsFor(open: (id: string, from?: HTMLElement) => void): RecordColum
                 demonstrates it, and that is the pair a reader needs. */}
             {evidenceState(member.required_context_evidence) === "contradicted"
               ? <StatusBadge status={contractEvidenceRole("contradicted")}>{EVIDENCE_WORD["contradicted"]}</StatusBadge> : null}
+            {/* The execution-policy word, on the same grounds: a seat whose
+                commits are attributed to an agent is doing it on every commit
+                now, and the finding that opened H-3898 came from an unrelated
+                audit stumbling on two of them. */}
+            {authorshipState(member.execution_policy) === "enforced" ? null
+              : <StatusBadge status={authorshipRole(authorshipState(member.execution_policy))}>{AUTHORSHIP_WORD[authorshipState(member.execution_policy)]}</StatusBadge>}
           </div>
           <span className="text-muted-foreground text-xs [overflow-wrap:anywhere]">{member.workstream} · {configured(member)}</span>
         </div>

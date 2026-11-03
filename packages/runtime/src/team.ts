@@ -29,6 +29,7 @@ import { contract, enforce, namedReader, type InstructionIO, type RequiredContex
 // Type-only: erased at compile time, so the receipt join can name its shape
 // here without this module importing it at runtime (see the field below).
 import type { ContractEvidence } from './contract-receipt.js';
+import { authorshipPolicy, gitConfigReader, type AuthorshipPolicy, type GitConfigReader } from './execution-policy.js';
 import { skillHeader } from './shim.js';
 import type { LoopConfig } from './types.js';
 
@@ -537,6 +538,20 @@ export function seatRequiredContext(l: LoopConfig): SeatRequiredContext {
   };
 }
 
+/** The execution-policy half for one seat, as the surface shows it.
+ *
+ *  A wrapper rather than the bare `AuthorshipPolicy`, because this is one axis
+ *  of a half that R-57 names three for — authorship, memory destinations
+ *  (H-3899) and capability write scope (H-3900). Naming the axis now means the
+ *  next one is a field beside it rather than a reshape of every consumer. */
+export interface SeatExecutionPolicy {
+  authorship: AuthorshipPolicy;
+}
+
+export function seatExecutionPolicy(l: LoopConfig, read: GitConfigReader): SeatExecutionPolicy {
+  return { authorship: authorshipPolicy(l, read) };
+}
+
 // ---------------------------------------------------------------------------
 // Spend
 // ---------------------------------------------------------------------------
@@ -787,6 +802,12 @@ export interface TeamMemberRow {
    *  inventory of what is carried, the other the contract that says what must
    *  be. */
   required_context: SeatRequiredContext;
+  /** What the machine will actually DO when this seat's session acts, resolved
+   *  at the cwd it really writes to. Beside `required_context` and never
+   *  inside it: one is the contract for what a launch must DELIVER to a
+   *  session, the other is the policy in force when that session commits, and
+   *  a seat can satisfy either while failing the other. */
+  execution_policy: SeatExecutionPolicy;
   /** Whether a real run of this seat received what the contract above
    *  demands. POLICY is `required_context`; this is the RECEIPT, and the two
    *  are never merged: a correct configuration whose last launch predates it
@@ -826,6 +847,9 @@ export async function teamDocument(period: Period, state: (name: string) => stri
   // One pass for the whole document: a path several seats' walks share is
   // measured once, and the tokenizer budget is spent across all of them.
   const pass = measurePass();
+  // One git reader for the whole document, so the ten seats sharing a
+  // repository cost one `git config` rather than ten (execution-policy.ts).
+  const git = gitConfigReader();
   const loops = await Promise.all(Object.values(roster.loops).map(async (l) => ({
     id: l.name,
     name: l.seat ?? l.name,
@@ -841,6 +865,7 @@ export async function teamDocument(period: Period, state: (name: string) => stri
     profile: `/api/v1/team/members/${encodeURIComponent(l.name)}`,
     context: await seatContext(l, pass),
     required_context: seatRequiredContext(l),
+    execution_policy: seatExecutionPolicy(l, git),
     spend: seatSpend(l.name, period),
   })));
   return {

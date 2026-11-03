@@ -171,6 +171,27 @@ export interface ElidedValue {
   items?: number;
 }
 
+/** What a response withheld, as an INDEX rather than a second copy: one line
+ *  per value, so a reader sees at a glance what is missing and how much it
+ *  weighs. The full marker — digest, opening, and the command that prints the
+ *  value — sits in place inside the payload where the field was, which is
+ *  where a reader actually meets it.
+ *
+ *  It was whole markers here at first, and that was measured wrong: on the
+ *  heaviest ticket of the record the duplication was 10,712 bytes, 17 copies
+ *  of markers already in the same response, and it alone put a `history` read
+ *  5,249 bytes OVER the ceiling both halves had been budgeted to fit inside.
+ *  A budget that leaves out the reading is not a budget. */
+export interface ElidedIndex {
+  path: string;
+  bytes: number;
+  /** Which event, when the index is over a page of them. */
+  seq?: number;
+}
+
+const indexOf = (elided: ElidedValue[], seq?: number): ElidedIndex[] =>
+  elided.map((e) => ({ ...(seq === undefined ? {} : { seq }), path: e.path, bytes: e.bytes }));
+
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? 'null');
 
 const isMarker = (node: unknown): node is ElidedValue =>
@@ -180,7 +201,13 @@ const isMarker = (node: unknown): node is ElidedValue =>
  *  the `read` route prints: a string is itself, anything else is its JSON. */
 const textOf = (node: unknown): string => (typeof node === 'string' ? node : JSON.stringify(node));
 
-function marker(event: HelmoEvent, path: string, node: unknown): ElidedValue {
+/** How a caller gets a withheld value back, given its path. Passed in rather
+ *  than built here: an event's value and a ticket field's value are withheld
+ *  under the same contract but fetched by different commands, and a marker
+ *  whose `read` line does not actually work is worse than no marker. */
+type ReadRoute = (path: string) => string;
+
+function marker(path: string, node: unknown, read: ReadRoute): ElidedValue {
   const text = textOf(node);
   return {
     elided: true,
@@ -188,7 +215,7 @@ function marker(event: HelmoEvent, path: string, node: unknown): ElidedValue {
     bytes: Buffer.byteLength(text),
     sha256: createHash('sha256').update(text).digest('hex'),
     head: text.slice(0, 400),
-    read: `helmo-cli get --ticket ${event.ticket_id} --event ${event.seq} --field ${path}`,
+    read: read(path),
     ...(typeof node === 'object' && node !== null
       ? { items: Array.isArray(node) ? node.length : Object.keys(node).length }
       : {}),
@@ -213,8 +240,9 @@ function replaceAt(payload: Record<string, unknown>, path: string, made: ElidedV
 
 /** Every value inside a payload that could be withheld, with its path and the
  *  bytes withholding it would save. A marker and the inside of a marker are
- *  not candidates: eliding an elision saves nothing. */
-function candidates(payload: Record<string, unknown>): { path: string; node: unknown; bytes: number }[] {
+ *  not candidates: eliding an elision saves nothing. `keep` names top-level
+ *  fields that must survive whatever the budget says. */
+function candidates(payload: Record<string, unknown>, keep: Set<string> = new Set()): { path: string; node: unknown; bytes: number }[] {
   const found: { path: string; node: unknown; bytes: number }[] = [];
   const walk = (node: unknown, path: string): void => {
     if (isMarker(node) || node === null || typeof node === 'number' || typeof node === 'boolean') return;
@@ -222,69 +250,105 @@ function candidates(payload: Record<string, unknown>): { path: string; node: unk
     if (Array.isArray(node)) node.forEach((item, i) => walk(item, `${path}[${i}]`));
     else if (typeof node === 'object') Object.entries(node as Record<string, unknown>).forEach(([k, v]) => walk(v, path ? `${path}.${k}` : k));
   };
-  walk(payload, '');
+  for (const [key, value] of Object.entries(payload)) {
+    if (keep.has(key)) continue;
+    walk(value, key);
+  }
   return found;
 }
 
-/** One event, bounded to `budget` bytes.
+export interface BoundOptions {
+  budget: number;
+  cap: number;
+  /** How a caller fetches a value this withheld. */
+  read: ReadRoute;
+  /** Top-level fields never withheld, however large. */
+  keep?: Set<string>;
+  /** Bytes the enclosing object costs on top of this payload — an event's own
+   *  seq, ts, actor and type — so the budget is measured on what is actually
+   *  served rather than on the payload alone. */
+  sizeOf?: (payload: Record<string, unknown>) => number;
+}
+
+/** One object, bounded to `budget` bytes, with everything withheld named and
+ *  retrievable. The rule itself, shared by every surface that has a response
+ *  size: an event's payload and a ticket's state are bounded by this one
+ *  function, so there is one contract for "withheld but retrievable" rather
+ *  than two that drift.
  *
  *  Two passes, and they answer different questions. The first is the standing
  *  per-string cap: a 230 KB body diff is withheld whether or not this
- *  particular page had room, so pages stay the size a reader expects. The
- *  second runs only when the event is STILL over budget by itself, and takes
- *  the largest remaining subtree — a 61 KB evidence array of individually
- *  small items is invisible to a string cap and is exactly what got measured
- *  through the first version of this.
+ *  particular response had room, so responses stay the size a reader expects.
+ *  The second runs only when the object is STILL over budget by itself, and
+ *  takes the smallest remaining subtree that is enough — a 61 KB evidence
+ *  array of individually small items is invisible to a string cap and is
+ *  exactly what got measured through the first version of this.
  *
- *  Largest-first, one at a time, re-measuring between: that withholds the
- *  fewest values, so what survives is the most of the event a reader can be
- *  given. Keys are never touched, so which fields an `updated` event changed
- *  stays as legible as it ever was — only the changed content is left behind,
- *  and `fits` says whether even that was enough. */
+ *  Keys are never touched, so which fields an `updated` event changed, or
+ *  which fields a ticket has, stays as legible as it ever was — only the
+ *  content is left behind, and `fits` says whether even that was enough. */
+export function boundPayload(
+  payload: Record<string, unknown>,
+  options: BoundOptions,
+): { payload: Record<string, unknown>; elided: ElidedValue[]; fits: boolean } {
+  const { budget, cap, read, keep } = options;
+  const sizeOf = options.sizeOf ?? bytesOf;
+  const raised: ElidedValue[] = [];
+  let bounded = payload;
+
+  for (const { path, node } of candidates(bounded, keep)) {
+    if (typeof node !== 'string' || Buffer.byteLength(node) <= cap) continue;
+    const made = marker(path, node, read);
+    bounded = replaceAt(bounded, path, made);
+    raised.push(made);
+  }
+
+  // A marker costs around 600 bytes of its own, so withholding a value much
+  // smaller than that makes the object bigger. Below this there is nothing
+  // left worth taking, which is also what stops the loop.
+  const WORTH_TAKING = 700;
+  while (sizeOf(bounded) > budget) {
+    // Smallest value that is ENOUGH, not biggest — ascending, so the first
+    // one that brings the object inside the budget is also the deepest, and
+    // the reader keeps everything beside it. Withholding the whole `diffs`
+    // when its `evidence` alone was the weight loses which fields changed,
+    // for nothing.
+    const sorted = candidates(bounded, keep).filter((c) => c.bytes >= WORTH_TAKING).sort((a, b) => a.bytes - b.bytes);
+    let taken: Record<string, unknown> | null = null;
+    let made: ElidedValue | null = null;
+    for (const candidate of sorted) {
+      made = marker(candidate.path, candidate.node, read);
+      const next = replaceAt(bounded, candidate.path, made);
+      if (bytesOf(next) >= bytesOf(bounded)) continue; // a path that did not resolve, or a marker costing more than it saved
+      taken = next;
+      if (sizeOf(next) <= budget) break;
+    }
+    // Nothing left worth withholding: the weight is the object's own frame,
+    // a kept field, or many tiny values. Say so rather than spin.
+    if (!taken || !made) break;
+    bounded = taken;
+    raised.push(made);
+  }
+
+  return { payload: bounded, elided: raised, fits: sizeOf(bounded) <= budget };
+}
+
+/** One event, bounded to `budget` bytes. The rule is `boundPayload`'s; what
+ *  this adds is the event's own frame — seq, ts, actor, event_type — in the
+ *  measurement, so an event is bounded by what it costs on the wire rather
+ *  than by its payload alone, and the route back to a value it withheld. */
 export function boundEvent(
   event: HelmoEvent,
   budget = EVENT_PAGE_BYTES,
   cap = EVENT_VALUE_BYTES,
 ): { event: HelmoEvent; elided: ElidedValue[]; fits: boolean } {
-  const raised: ElidedValue[] = [];
-  let payload = event.payload;
-
-  for (const { path, node } of candidates(payload)) {
-    if (typeof node !== 'string' || Buffer.byteLength(node) <= cap) continue;
-    const made = marker(event, path, node);
-    payload = replaceAt(payload, path, made);
-    raised.push(made);
-  }
-
-  // A marker costs around 600 bytes of its own, so withholding a value much
-  // smaller than that makes the event bigger. Below this there is nothing
-  // left worth taking, which is also what stops the loop.
-  const WORTH_TAKING = 700;
-  while (bytesOf({ ...event, payload }) > budget) {
-    // Smallest value that is ENOUGH, not biggest — ascending, so the first
-    // one that brings the event inside the budget is also the deepest, and
-    // the reader keeps everything beside it. Withholding the whole `diffs`
-    // when its `evidence` alone was the weight loses which fields changed,
-    // for nothing.
-    const sorted = candidates(payload).filter((c) => c.bytes >= WORTH_TAKING).sort((a, b) => a.bytes - b.bytes);
-    let taken: Record<string, unknown> | null = null;
-    let made: ElidedValue | null = null;
-    for (const candidate of sorted) {
-      made = marker(event, candidate.path, candidate.node);
-      const next = replaceAt(payload, candidate.path, made);
-      if (bytesOf(next) >= bytesOf(payload)) continue; // a path that did not resolve, or a marker costing more than it saved
-      taken = next;
-      if (bytesOf({ ...event, payload: next }) <= budget) break;
-    }
-    // Nothing left worth withholding: the weight is the event's own frame —
-    // seq, ts, actor, event_type — or a payload of many tiny values. Say so
-    // rather than spin.
-    if (!taken || !made) break;
-    payload = taken;
-    raised.push(made);
-  }
-
-  return { event: { ...event, payload }, elided: raised, fits: bytesOf({ ...event, payload }) <= budget };
+  const bound = boundPayload(event.payload, {
+    budget,
+    cap,
+    read: (path) => `helmo-cli get --ticket ${event.ticket_id} --event ${event.seq} --field ${path}`,
+    sizeOf: (payload) => bytesOf({ ...event, payload }),
+  });
+  return { event: { ...event, payload: bound.payload }, elided: bound.elided, fits: bound.fits };
 }
 
 export interface EventPageRequest {
@@ -302,7 +366,7 @@ export interface EventPageReading {
   complete: boolean;
   bytes: number;
   byte_budget: number;
-  elided: ElidedValue[];
+  elided: ElidedIndex[];
   /** Events returned despite not fitting the budget even with everything
    *  elidable withheld. Normally empty; never silent when it is not. */
   over_budget: number[];
@@ -324,13 +388,14 @@ export interface EventPageReading {
 export function eventPage(
   oldestFirst: HelmoEvent[],
   request: EventPageRequest = {},
+  budget = EVENT_PAGE_BYTES,
 ): { events: HelmoEvent[]; reading: EventPageReading } {
   const events_total = oldestFirst.length;
   const cursor = Math.max(0, Math.trunc(request.cursor ?? 0));
   const limit = Math.min(EVENT_PAGE, Math.max(1, Math.trunc(request.limit ?? EVENT_PAGE)));
   const newestFirst = [...oldestFirst].reverse();
   const page: HelmoEvent[] = [];
-  const elided: ElidedValue[] = [];
+  const elided: ElidedIndex[] = [];
   const over_budget: number[] = [];
   // The array's own brackets and commas are bytes on the wire too. Counting
   // only the events let five pages of the real record out at up to 9 bytes
@@ -343,11 +408,11 @@ export function eventPage(
     // this page has left: an event must read the same wherever in the walk
     // it falls. One that does not fit the remainder is left for the next
     // page, where it gets the room rather than being elided down to nothing.
-    const bound = boundEvent(raw, EVENT_PAGE_BYTES - 2);
+    const bound = boundEvent(raw, budget - 2);
     const size = bytesOf(bound.event);
-    if (page.length > 0 && framed(sum + size, page.length + 1) > EVENT_PAGE_BYTES) break;
+    if (page.length > 0 && framed(sum + size, page.length + 1) > budget) break;
     page.push(bound.event);
-    elided.push(...bound.elided);
+    elided.push(...indexOf(bound.elided, bound.event.seq));
     if (!bound.fits) over_budget.push(bound.event.seq);
     sum += size;
   }
@@ -366,7 +431,7 @@ export function eventPage(
       // withheld — not that the page is as long as it was asked for.
       complete: cursor === 0 && next >= events_total && elided.length === 0,
       bytes,
-      byte_budget: EVENT_PAGE_BYTES,
+      byte_budget: budget,
       elided,
       over_budget,
     },
@@ -388,6 +453,234 @@ export function valueAtPath(payload: Record<string, unknown>, path: string): str
   }
   if (node === undefined) return undefined;
   return textOf(node);
+}
+
+// ---------- a ticket's current state, bounded (R-58 / H-3897) ----------
+
+/* The other half of H-3897, and the larger one: 145 of the 162 observed
+ * spills and 75.2% of their bytes were the ticket's own state, not its log.
+ * Measured over a copy of the record on 2026-11-03: 3,945 tickets, state
+ * p50 4,338 bytes, p95 14,491, p99 32,629, max 272,387 — and of the 19 MB
+ * that is, 11.4 MB is `body`, 3.3 MB `evidence` and 2.1 MB
+ * `product_acceptance`.
+ *
+ * The body is PAGED and the rest is ELIDED, and the difference is deliberate.
+ * A body is one authored document read in order, so a page plus a cursor
+ * loses nothing: walk it and you have all of it. A 37 KB evidence array or an
+ * 8 KB acceptance note is a field a reader either wants whole or does not
+ * want at all, so it is withheld as a marker naming its size, its digest and
+ * the command that prints it.
+ *
+ * What neither of those answers is WHICH END of a 236 KB body is the truth.
+ * Nothing here decides that, because it is not a presentation question: the
+ * first page is a commission that may be a year stale, the last is a progress
+ * note with none of the obligations it was written under, and picking either
+ * makes an excerpt into authority by accident. That is what `brief` is for —
+ * an authored current record, capped on write so it always fits, served whole
+ * and never bounded. A ticket without one says so: `authority: "body"` and
+ * `brief: "unrecorded"`, and then a reader that needs the whole truth has to
+ * page the whole body, which is at least a thing it can do and be told about.
+ */
+
+/** Bytes of the body one page carries. Measured against a non-body state of
+ *  p95 8,114 bytes, so an ordinary ticket's whole state fits in STATE_BYTES
+ *  with its body intact and nothing is withheld from 95% of reads. */
+export const BODY_PAGE_BYTES = 12_000;
+
+/** Bytes a bounded state may serialize to, when the state is the whole of
+ *  what a response carries. */
+export const STATE_BYTES = 20_000;
+
+/** Bytes the BUDGETED parts of a response may serialize to — the state with
+ *  its own reading, plus the page of events. A response carrying both halves
+ *  divides this between them (`eventBudget`) rather than adding two
+ *  independent numbers and hoping.
+ *
+ *  Two corrections got it here, both from measuring the real record rather
+ *  than reasoning about the constants. 20,000 state plus 24,000 log is
+ *  44,000, under the 46,695 observed served — and two of the seven heaviest
+ *  tickets still came back over, because the two READINGS and the response
+ *  ENVELOPE are bytes neither budget counted. Dividing one budget fixed the
+ *  readings' duplication but not the arithmetic: at 44,000 the worst real
+ *  response was 47,128, so the log's own reading and the envelope cost up to
+ *  3,128 bytes on top of whatever is budgeted here.
+ *
+ *  So the figure is not reasoned about at all any more: `getTicketReading`
+ *  MEASURES what it is about to return, log reading included, and trims the
+ *  page until it is under this. 40,000 leaves 6,695 bytes under the observed
+ *  ceiling for the one thing the store cannot see — the surface's own
+ *  envelope — which is a few hundred bytes on every surface that has one.
+ *
+ *  `eventBudget` remains the first estimate, because starting from a good
+ *  guess means the trim usually never runs. */
+export const RESPONSE_BYTES = 40_000;
+
+/** The least a log page is ever given, however heavy the state beside it. A
+ *  page smaller than this stops being history; below it the right answer is a
+ *  shorter page, which `eventPage` already produces, not a refusal. */
+export const EVENT_PAGE_FLOOR_BYTES = 8_000;
+
+/** The log's share of a response that also carries the state. */
+export const eventBudget = (stateBytes: number): number =>
+  Math.max(EVENT_PAGE_FLOOR_BYTES, Math.min(EVENT_PAGE_BYTES, RESPONSE_BYTES - stateBytes));
+
+/** Bytes a single string in a state may carry before it is elided. Above the
+ *  longest the record holds — 193,550 strings, p99 335 bytes, longest 8,316
+ *  (`product_acceptance.completion.note`) — so the cap never touches a field
+ *  a reader came for, only the arrays that made the response unservable. */
+export const STATE_VALUE_BYTES = 10_000;
+
+export interface BodyPageRequest {
+  /** Byte offset into the body. Adjusted forward to a character boundary if
+   *  it lands inside one, and the adjusted value is what comes back. */
+  body_cursor?: number;
+  body_limit?: number;
+}
+
+export interface BodyReading {
+  cursor: number;
+  bytes: number;
+  total_bytes: number;
+  next_cursor: number | null;
+  /** Where the LAST page of this body starts, for a reader that wants where
+   *  the work stands rather than how it was commissioned. A convenience, and
+   *  not a substitute for the brief: a tail page is still an excerpt. */
+  tail_cursor: number;
+  /** True only when this page carries the whole body from its first byte. */
+  complete: boolean;
+  /** The command that prints the body whole on stdout, where no response
+   *  budget applies. */
+  read: string;
+}
+
+const CONTINUATION = (byte: number | undefined): boolean => byte !== undefined && (byte & 0xc0) === 0x80;
+
+/** One page of a ticket's body, in document order, bounded in bytes.
+ *
+ *  Cursors are byte offsets, because the budget is bytes and an offset a
+ *  reader can compare against `total_bytes` is one it can reason about. Two
+ *  adjustments keep that honest: a cut never lands inside a UTF-8 character,
+ *  and where a line break sits near the end of the window the page ends
+ *  there instead, so pages break where the document does. Both adjustments
+ *  move the offset that is REPORTED, so a walk over `next_cursor` visits
+ *  every byte exactly once whatever they do. */
+export function bodyPage(ticketId: string, body: string, request: BodyPageRequest = {}): { text: string; reading: BodyReading } {
+  const buf = Buffer.from(body, 'utf8');
+  const total = buf.length;
+  const limit = Math.min(BODY_PAGE_BYTES, Math.max(1, Math.trunc(request.body_limit ?? BODY_PAGE_BYTES)));
+  let cursor = Math.min(total, Math.max(0, Math.trunc(request.body_cursor ?? 0)));
+  while (cursor < total && CONTINUATION(buf[cursor])) cursor += 1;
+
+  let end = Math.min(total, cursor + limit);
+  if (end < total) {
+    while (end > cursor && CONTINUATION(buf[end])) end -= 1;
+    // A line boundary in the last sixth of the window is worth the few bytes
+    // it costs: a page that ends mid-sentence reads as damage, and one that
+    // ends at a paragraph reads as a page.
+    const floor = cursor + Math.floor((end - cursor) * 0.84);
+    const nl = buf.lastIndexOf(0x0a, end - 1);
+    if (nl >= floor && nl + 1 > cursor) end = nl + 1;
+    // A limit smaller than the character at the cursor would otherwise return
+    // an empty page and a cursor that never advances. Overrun by the few bytes
+    // of one character instead: a walk that cannot finish is the worse failure.
+    if (end <= cursor) {
+      end = cursor + 1;
+      while (end < total && CONTINUATION(buf[end])) end += 1;
+    }
+  }
+
+  const text = buf.subarray(cursor, end).toString('utf8');
+  const bytes = end - cursor;
+  // The last page's offset, found the same way a forward walk would find its
+  // end: back off a window from the end, onto a character boundary.
+  let tail = Math.max(0, total - limit);
+  while (tail < total && CONTINUATION(buf[tail])) tail += 1;
+  return {
+    text,
+    reading: {
+      cursor,
+      bytes,
+      total_bytes: total,
+      next_cursor: end < total ? end : null,
+      tail_cursor: tail,
+      complete: cursor === 0 && end >= total,
+      read: `helmo-cli get --ticket ${ticketId} --body`,
+    },
+  };
+}
+
+export interface StateReading {
+  /** Exactly what the bounded state serializes to, asserted against
+   *  `JSON.stringify` in the suite — the same contract as
+   *  `EventPageReading.bytes`. */
+  bytes: number;
+  byte_budget: number;
+  /** The record state this was read at: the ticket's latest event seq. A
+   *  reader paging a long body compares it between pages to know whether the
+   *  document moved under it. */
+  revision: number;
+  /** Where the authoritative current record is. `brief` when one was written;
+   *  `body` when it was not, which means no single field of this response is
+   *  the authority and the whole body is. */
+  authority: 'brief' | 'body';
+  brief: 'recorded' | 'unrecorded';
+  /** False when the ticket has been written to since its brief was last
+   *  recorded, so the current record may not account for the latest work.
+   *  Stated rather than left to the reader's date arithmetic, because
+   *  trusting a stale brief is the one failure an authored current record
+   *  introduces. Null when there is no brief to reconcile. */
+  brief_reconciled: boolean | null;
+  body: BodyReading;
+  elided: ElidedIndex[];
+  /** True only when this response carries the whole state with nothing paged
+   *  away and nothing withheld. */
+  complete: boolean;
+  /** Over budget even with everything elidable withheld. Normally false;
+   *  never silent when it is not. */
+  over_budget: boolean;
+}
+
+/** Fields a state response never withholds, however large.
+ *
+ *  `body` is paged rather than elided and must not be elided on top of that.
+ *  `brief` is the authority and is capped on write so it always fits — a
+ *  withheld brief would leave a reader with no authoritative record at all,
+ *  which is the defect, not the remedy. The rest are what a reader needs to
+ *  know WHICH ticket it is holding and whether it may act. */
+const STATE_KEEP = new Set(['body', 'brief', 'id', 'ref', 'title', 'status', 'assignee', 'workstream', 'blocked', 'needs_human']);
+
+/** A ticket's state as a surface serves it: the body paged, everything else
+ *  bounded, and a reading that says what is missing and how to get it.
+ *
+ *  `extras` is whatever that surface assembles alongside the ticket — deps,
+ *  the agent chain, product acceptance, a usage disclosure — bounded under
+ *  the same budget, because a reader's response size is the whole of what
+ *  arrives and not the ticket's share of it. */
+export function ticketState(
+  ticket: Ticket,
+  revision: number,
+  extras: Record<string, unknown> = {},
+  request: BodyPageRequest = {},
+): { state: Record<string, unknown>; reading: StateReading } {
+  const page = bodyPage(ticket.id, ticket.body, request);
+  const read: ReadRoute = (path) => `helmo-cli get --ticket ${ticket.id} --state-field ${path}`;
+  const assembled = { ...ticket, body: page.text, ...extras };
+  const bound = boundPayload(assembled, { budget: STATE_BYTES, cap: STATE_VALUE_BYTES, read, keep: STATE_KEEP });
+  return {
+    state: bound.payload,
+    reading: {
+      bytes: bytesOf(bound.payload),
+      byte_budget: STATE_BYTES,
+      revision,
+      authority: ticket.brief ? 'brief' : 'body',
+      brief: ticket.brief ? 'recorded' : 'unrecorded',
+      brief_reconciled: ticket.brief ? ticket.brief.recorded_at >= ticket.updated_at : null,
+      body: page.reading,
+      elided: indexOf(bound.elided),
+      complete: page.reading.complete && bound.elided.length === 0,
+      over_budget: !bound.fits,
+    },
+  };
 }
 
 // ---------- what the work produced (R-42 / H-2969) ----------

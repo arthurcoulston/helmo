@@ -144,8 +144,12 @@ row one of these tables draws: a decision, an action and a sitting are their
 own cards above, and a fragment naming one must reach that card rather than a
 modal over it. `view.ts` spreads the whole ticket into every row, so the body
 the Sheet shows and the opening the row shows are the document the table was
-already drawn from; `TicketDetails` fetches only the dependencies and history,
-and takes `drawn` from a caller that has already written the body out.
+already drawn from; `TicketDetails` fetches the dependencies, the history and
+the bounded record, and takes `drawn` from a caller that has already written the
+body out. It draws the ticket's `brief` — the authoritative current record — above
+the body whenever one exists, and continues a long body on "More of this
+description" the way it continues the log on "Older history" (R-58; the contract
+is in `packages/work/DEV.md`).
 
 The Work-only entry and `?section=awaiting` now serve the same built application.
 `@helmo/core/ui` serves its unchanged document and assets and advertises which

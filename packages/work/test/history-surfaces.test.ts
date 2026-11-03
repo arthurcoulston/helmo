@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { EVENT_PAGE_BYTES } from '../src/presentation.js';
+import { EVENT_PAGE_BYTES, STATE_BYTES } from '../src/presentation.js';
 import { Store } from '../src/store.js';
 import { buildServer } from '../src/tools.js';
 import { Actor } from '../src/types.js';
@@ -125,29 +125,33 @@ describe('replaying the ticket whose history could not be served', () => {
     expect(seen.size).toBe(132);
   });
 
-  /* The half of R-58 this increment does NOT deliver, written as a measurement
-   * rather than left for the next reader to rediscover.
+  /* This case held the remaining half of the remedy open while only the log
+   * was bounded: it asserted that a `history` read of this ticket was STILL
+   * over the host's inline ceiling, because the response also carried the
+   * ticket's unbounded `body` — cause A in H-3897's findings, 145 of the 162
+   * observed spills and 75.2% of their bytes.
    *
-   * Bounding the log does not by itself bring a `history` read under the
-   * host's inline ceiling, because the response also carries the ticket's own
-   * `body` and that is still unbounded — cause A in H-3897's findings, 145 of
-   * the 162 observed spills and 75.2% of their bytes. So the number asserted
-   * here is a FACT about the current contract, not a budget that passes: when
-   * the state half lands, this case changes with it, and until then it stops
-   * anyone reporting the oversized-response incident as closed. */
-  it('still carries an unbounded state body, which is the remaining half of the remedy', async () => {
+   * Increment 2 bounds the state, so the same measurement now reads the other
+   * way, and this is the case that says the WHOLE response fits: both halves
+   * of one read, state and log together, inside the one ceiling that was ever
+   * observed to serve. */
+  it('serves the whole oversized read — state and log together — inside the observed ceiling', async () => {
     const { text, result } = await mcp({ ticket_id: ticketId, format: 'history' });
-    const whole = Buffer.byteLength(text);
-    const history = Buffer.byteLength(JSON.stringify(result.events)) + Buffer.byteLength(JSON.stringify(result.history_reading));
-    expect(whole).toBeGreaterThan(OBSERVED_INLINE_CEILING);
-    // The overage is the state part, not the page: the body alone is most of
-    // what is left once the history is bounded.
-    expect(whole - history).toBeGreaterThan(OBSERVED_INLINE_CEILING);
+    expect(Buffer.byteLength(text)).toBeLessThan(OBSERVED_INLINE_CEILING);
+    // Each half inside its own budget, so neither can grow into the other's.
+    expect(result.history_reading['bytes']).toBeLessThanOrEqual(EVENT_PAGE_BYTES);
+    expect(result.state_reading['bytes']).toBeLessThanOrEqual(STATE_BYTES);
     const state = await mcp({ ticket_id: ticketId });
-    expect(Buffer.byteLength(state.text)).toBeGreaterThan(OBSERVED_INLINE_CEILING);
+    expect(Buffer.byteLength(state.text)).toBeLessThan(OBSERVED_INLINE_CEILING);
+    // And it says what it is a part of, rather than looking like the whole.
+    expect(state.result.state_reading['complete']).toBe(false);
+    // The fixture's body is larger than the whole state budget, so it can
+    // only have arrived as a page — which is the thing being asserted.
+    expect(state.result.state_reading['body']['total_bytes']).toBeGreaterThan(STATE_BYTES);
+    expect(state.result.state_reading['body']['next_cursor']).not.toBeNull();
   });
 
-  it('leaves the shape of a state read alone, so an old client reading it is unaffected', async () => {
+  it('leaves a state read free of the history fields, so an old client reading it is unaffected', async () => {
     const { result } = await mcp({ ticket_id: ticketId });
     expect(result).not.toHaveProperty('events');
     expect(result).not.toHaveProperty('history_reading');

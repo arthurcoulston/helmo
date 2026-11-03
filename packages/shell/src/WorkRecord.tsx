@@ -19,12 +19,23 @@ export type ResultDisplay = { primary: ResultRole | null; others: ResultRole[]; 
 // serve (R-58). It arrives in place of the string, so anything that draws a
 // payload field has to expect either.
 type Elided = { elided: true; path: string; bytes: number; sha256: string; head: string; read: string }
+// What a reading says was withheld: an index, not a second copy of the marker
+// — the marker itself is in place in the payload (R-58).
+type ElidedIndex = { path: string; bytes: number; seq?: number }
 type Said = string | Elided | undefined
 type Event = { seq: number; ts: string; event_type: string; actor: { name: string; session?: string }; payload: { note?: Said; question?: Said; answer?: Said } }
 // `history_reading` is where the page says what it is: how far through the
 // newest-first log it sits, whether older events follow, and what it withheld.
-type HistoryReading = { cursor: number; returned: number; events_total: number; next_cursor: number | null; complete: boolean; elided: Elided[] }
-type Detail = { ticket: { body: string; uncertainty_note?: string }; events: Event[]; history_reading?: HistoryReading; deps: { outgoing: { type: string; to_id: string }[]; incoming: { type: string; from_id: string }[] } }
+type HistoryReading = { cursor: number; returned: number; events_total: number; next_cursor: number | null; complete: boolean; elided: ElidedIndex[] }
+// The authoritative current record, when someone has written one (R-58). The
+// dashboard draws it ABOVE the body for the same reason the tools report it
+// first: a 236 KB body is a year of narrative, and this is what is true now.
+type Brief = { objective: string; obligations: string[]; acceptance: string[]; state: string; blockers: string[]; author: string; recorded_at: string }
+// `state_reading` is the state's twin of `history_reading`: where the
+// authority is, and how far through a long body this response reached.
+type BodyReading = { cursor: number; bytes: number; total_bytes: number; next_cursor: number | null; tail_cursor: number; complete: boolean; read: string }
+type StateReading = { authority: "brief" | "body"; brief: "recorded" | "unrecorded"; brief_reconciled: boolean | null; body: BodyReading; complete: boolean; elided: ElidedIndex[] }
+type Detail = { ticket: { body: string; uncertainty_note?: string; brief?: Brief | null }; events: Event[]; history_reading?: HistoryReading; state_reading?: StateReading; deps: { outgoing: { type: string; to_id: string }[]; incoming: { type: string; from_id: string }[] } }
 type Row = {
   // `body` and `uncertainty_note` are not new: `view.ts` spreads the whole
   // ticket into every row, so the complete record is already in the document
@@ -117,18 +128,38 @@ export function TicketDetails({ id, revision, drawn }: { id: string; revision?: 
   const [older, setOlder] = React.useState<Event[]>([])
   const [reading, setReading] = React.useState<HistoryReading | undefined>()
   const [loadingOlder, setLoadingOlder] = React.useState(false)
+  // The body arrives as a page too, and for the same reason: 236 KB of
+  // description on one ticket of this record (R-58). `more` is the pages read
+  // since, in document order, so "More of this description" extends what the
+  // reader is looking at rather than replacing it.
+  const [more, setMore] = React.useState<string[]>([])
+  const [bodyReading, setBodyReading] = React.useState<BodyReading | undefined>()
+  const [loadingMore, setLoadingMore] = React.useState(false)
   React.useEffect(() => {
     const controller = new AbortController()
-    setOlder([]); setReading(undefined)
+    setOlder([]); setReading(undefined); setMore([]); setBodyReading(undefined)
     fetch(`/api/v1/work/tickets/${encodeURIComponent(id)}`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(`Could not read ${id} (${response.status})`)
         return (await response.json()).data as Detail
       })
-      .then((data) => { setState({ data }); setReading(data.history_reading) })
+      .then((data) => { setState({ data }); setReading(data.history_reading); setBodyReading(data.state_reading?.body) })
       .catch((error: Error) => { if (!controller.signal.aborted) setState((old) => ({ ...old, error: error.message })) })
     return () => controller.abort()
   }, [id, revision])
+  const loadMoreBody = () => {
+    const cursor = bodyReading?.next_cursor
+    if (cursor === null || cursor === undefined || loadingMore) return
+    setLoadingMore(true)
+    fetch(`/api/v1/work/tickets/${encodeURIComponent(id)}?body_cursor=${cursor}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Could not read more of ${id} (${response.status})`)
+        return (await response.json()).data as Detail
+      })
+      .then((data) => { setMore((have) => [...have, data.ticket.body]); setBodyReading(data.state_reading?.body) })
+      .catch((error: Error) => setState((old) => ({ ...old, error: error.message })))
+      .finally(() => setLoadingMore(false))
+  }
   const loadOlder = () => {
     const cursor = reading?.next_cursor
     if (cursor === null || cursor === undefined || loadingOlder) return
@@ -152,8 +183,23 @@ export function TicketDetails({ id, revision, drawn }: { id: string; revision?: 
         document the table was drawn from, and only its history is missing. */}
     {state.error ? <StatusAlert status="attention"><AlertTitle>Could not refresh the history</AlertTitle><AlertDescription>{state.error}</AlertDescription></StatusAlert> : null}
     {!data ? <p className="text-muted-foreground">Loading record…</p> : <>
+      {/* The brief first, whenever one exists: it is the authoritative current
+          record, it is capped so it always arrives whole, and a reader who
+          stops here has the truth rather than an excerpt (R-58). Drawn even
+          when the body already is, because the row's opening paragraph is not
+          this. */}
+      {data.ticket.brief ? <CurrentRecord brief={data.ticket.brief} reconciled={data.state_reading?.brief_reconciled ?? null} /> : null}
       {drawn ? null : <>
-        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{data.ticket.body}</p>
+        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{data.ticket.body}{more.join("")}</p>
+        {/* A page of a long description must not read as the whole of it. */}
+        {bodyReading && !bodyReading.complete ? <p className="text-muted-foreground text-xs">
+          {/* Pages are contiguous from the first byte, so the latest page's
+              own offset plus its length is everything read so far. */}
+          {`First ${bodyReading.cursor + bodyReading.bytes} of ${bodyReading.total_bytes} bytes of description`}
+        </p> : null}
+        {bodyReading?.next_cursor !== null && bodyReading !== undefined
+          ? <Button type="button" variant="outline" size="sm" className="self-start" onClick={loadMoreBody} disabled={loadingMore}>{loadingMore ? "Reading…" : "More of this description"}</Button>
+          : null}
         {data.ticket.uncertainty_note ? <Alert><AlertTitle>Where the doubt is</AlertTitle><AlertDescription>{data.ticket.uncertainty_note}</AlertDescription></Alert> : null}
       </>}
       {deps.length ? <div className="flex flex-wrap gap-2">{deps.map((d, i) => <Badge key={i} variant="outline" asChild><a href={`?whole=1#${d.id}`}>{d.type} {d.id}</a></Badge>)}</div> : null}
@@ -177,6 +223,39 @@ export function TicketDetails({ id, revision, drawn }: { id: string; revision?: 
       </div>
     </>}
   </div>
+}
+
+/** The authoritative current record, drawn as five labelled parts rather than
+ *  one paragraph, because the division IS the contract: what this work is
+ *  for, what is still binding, what has to hold, where it stands, what is in
+ *  the way. Everything discharged is in the body below it.
+ *
+ *  `reconciled` false is drawn, not hidden. It means the ticket has been
+ *  written to since the brief was last recorded, so what is on screen may not
+ *  account for the latest work — which is the one failure an authored current
+ *  record introduces, and the reader is the person who can act on it. */
+function CurrentRecord({ brief, reconciled }: { brief: Brief; reconciled: boolean | null }) {
+  const lists = [
+    { label: "Live obligations and decisions", items: brief.obligations },
+    { label: "What must hold", items: brief.acceptance },
+    { label: "In the way", items: brief.blockers },
+  ].filter((part) => part.items.length > 0)
+  return <section className="flex flex-col gap-3 rounded-md border p-3" aria-label="Current record">
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h3 className="font-medium">Current record</h3>
+      <p className="text-muted-foreground text-xs">{brief.author}, <time dateTime={brief.recorded_at}>{time(brief.recorded_at)}</time></p>
+    </div>
+    {reconciled === false ? <StatusAlert status="attention">
+      <AlertTitle>Written to since this was recorded</AlertTitle>
+      <AlertDescription>The work moved after this record was last reconciled, so check the history below before acting on it.</AlertDescription>
+    </StatusAlert> : null}
+    <div><p className="text-muted-foreground text-xs">Objective</p><p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{brief.objective}</p></div>
+    <div><p className="text-muted-foreground text-xs">Where it stands</p><p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{brief.state}</p></div>
+    {lists.map((part) => <div key={part.label}>
+      <p className="text-muted-foreground text-xs">{part.label}</p>
+      <ul className="list-disc pl-5">{part.items.map((item, i) => <li key={i} className="break-words [overflow-wrap:anywhere]">{item}</li>)}</ul>
+    </div>)}
+  </section>
 }
 
 /** Where a ref can be opened from, for the device currently looking at the

@@ -15,6 +15,56 @@ longer.
 
 ### Added
 
+- **A ticket's history and its description are now served as pages, and
+  `brief` is where the authority is.** Above a host-owned size a tool result
+  does not arrive truncated — it arrives as a failed tool call with no
+  preview, and agents fell back to shell excerpts of a saved file, reading
+  whatever the first few thousand characters happened to be (H-3897). Measured
+  on the record that found it: 31,870 events with one ticket holding 12 MB of
+  them and a single event of 476,798 bytes; and 3,945 tickets whose state
+  reached 272,387 bytes, one body alone being 236,295. Of 162 observed
+  spills, 145 were the state rather than the log. Both halves are now bounded
+  through **one reader per half** — `store.getEventPage` and
+  `store.getTicketState` — behind all four surfaces: the MCP tool, `helmo work
+  get`, `GET /api/v1/work/tickets/H-n`, and the dashboard. One reader on
+  purpose: the human view and the agent-facing output were asked to consume
+  the same contract, and four independent answers is how one of them ends up
+  wrong.
+
+  The log pages newest first, because a reader that truncates an oldest-first
+  log loses the obligations recorded since. The body pages in document order
+  with byte cursors, and walking them reproduces it byte for byte — verified
+  across every ticket of the record. Any other oversized field is withheld as
+  `{elided: true, path, bytes, sha256, head, read}`: keys are never touched,
+  so which fields a ticket has stays legible, and `read` is the command that
+  prints the value whole.
+
+  What a page cannot answer is which end of a year-old body is the truth, so
+  nothing guesses. A ticket may now carry a **`brief`** — an authored current
+  record of its objective, the obligations and decisions still live, what must
+  hold for it to be done, where it stands and what blocks it — capped on write
+  so it is always served whole, which is what lets a reader trust it without
+  paging anything. Nothing was back-filled: every existing ticket reads
+  `brief: null` and `authority: "body"`, because the division between live and
+  discharged is the author's to make. `state_reading` and `history_reading`
+  say where the authority is, what was withheld, and whether what arrived was
+  the whole of it; `brief_reconciled` says when a brief has fallen behind the
+  work. The contract change for callers outside the repo is the two tables in
+  [COMPATIBILITY.md](COMPATIBILITY.md).
+
+  What finally made it fit is worth saying, because three plausible answers
+  did not. Budgeting the two halves separately left the two readings and the
+  response envelope uncounted; carrying whole elision markers in a reading as
+  well as in the payload duplicated 10,712 bytes on the heaviest ticket; and
+  adding headroom for the rest failed because a reading's size depends on the
+  page just built. The MCP envelope's one space of indentation was a further
+  8,881 bytes on that response — a response measured as inside its budget and
+  received over the ceiling. So the bound is now a measurement of the artifact
+  that arrives: the reader trims until what it returns fits, against a ceiling
+  the calling surface names from its own serialized text. Over every ticket of
+  the record in both formats — 7,890 responses — none is at or over the
+  46,695-byte ceiling, where ten were before.
+
 - **Team shows what each seat is REQUIRED to start with**, beside what it is
   configured to carry, from one versioned contract per agent. The inventory
   Team already drew says which files the roster names; it could not say whether

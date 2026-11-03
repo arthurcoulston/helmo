@@ -2,11 +2,11 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { IncidentPatch } from './incidents.js';
 import type { RecordedValue } from './issues.js';
-import { EVENT_PAGE } from './presentation.js';
+import { BODY_PAGE_BYTES, EVENT_PAGE, RESPONSE_BYTES } from './presentation.js';
 import { localRecordRef, qualifiedRecordRef } from './reference.js';
 import { UNATTENDED_WITHHELD } from './loop-capabilities.js';
 import { revLoopIteration, Store } from './store.js';
-import { Actor, ACTOR_KINDS, BLAST_RADII, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, CONFIDENCES, DEP_TYPES, EVIDENCE_ROLES, HelmoError, STATUSES, Ticket, writingActor } from './types.js';
+import { Actor, ACTOR_KINDS, BLAST_RADII, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, CONFIDENCES, DEP_TYPES, EVIDENCE_ROLES, HelmoError, STATUSES, Ticket, writingActor } from './types.js';
 import { HELMO_VERSION } from '@helmo/core';
 
 // Single source of truth for the MCP tool surface (H-116). Both entry points —
@@ -163,29 +163,32 @@ export function buildServer(
         `Fetch one ticket by ID. format "state" (default) returns current fields plus any pending question and the last human answer — enough to work. format "history" additionally returns ONE PAGE of the event log (who did what, when, with diffs) — use it when resuming unfamiliar work, investigating, or preparing a meeting.\n\n` +
         `The history page is NEWEST FIRST and bounded, because the log is not: the record this was measured on holds one ticket with 12 MB of events and single events of 477 KB, and served whole they came back as a failed tool call rather than as history (H-3897). Read 'history_reading' and believe it over the length of the page: 'events_total' is the whole log, 'next_cursor' is the cursor for the page of OLDER events after this one (null means you have reached the end), and 'complete' is true only when this response carries the entire log with nothing withheld. Pass 'cursor' to continue; walking next_cursor to null visits every event exactly once.\n\n` +
         `A value too large for the page is replaced in place by {elided: true, path, bytes, sha256, head, read} and listed in 'history_reading.elided' — the event's own keys are untouched, so what changed stays legible and only the changed text is withheld. Nothing is ever silently cut. The 'read' field is the exact command that prints that value in full.\n\n` +
+        `WHERE THE AUTHORITY IS. 'state_reading.authority' says it, and read it before you act on anything here. "brief" means the ticket carries a 'brief' — an authored current record of what this work is for, which obligations and decisions are still live, what must hold for it to be done, where it stands and what blocks it — served whole on every read, so what you have is all of it. "body" means nobody has written one, and then the whole body is the authority and this response may hold only part of it. Either way 'state_reading.brief_reconciled' false means the ticket has been written to since the brief was last recorded, so check the body's recent pages before trusting it.\n\n` +
+        `THE BODY IS A PAGE. A ticket body is a document that grows — 236 KB on one ticket of this record — so it is served in document order, bounded to ${BODY_PAGE_BYTES} bytes, with byte offsets. 'state_reading.body': 'total_bytes' is the whole document, 'next_cursor' continues it (null means you have the end), 'complete' is true only when this response carries all of it from its first byte, and 'tail_cursor' jumps straight to the last page when what you want is where the work stands rather than how it was commissioned. Pass 'body_cursor' to continue. Nothing is lost by paging: walk next_cursor and you have the whole body, byte for byte.\n\n` +
+        `Any OTHER field too large for the budget is replaced in place by {elided: true, path, bytes, sha256, head, read} and listed in 'state_reading.elided' — most often a long evidence or acceptance array. Keys are never touched, so which fields the ticket has stays legible, and 'read' is the exact command that prints the withheld value in full. Nothing is ever silently cut: if you did not get the whole state, 'state_reading.complete' is false.\n\n` +
         `A bare id means this installation's record, and every result says on its envelope which installation that is. The 'ref' field is that id qualified with it (H-42@dev.helmo) — quote THAT anywhere the reference may travel, because ids are minted per installation and the qualified form is REFUSED by any other rather than answered with its own unrelated H-42. Every tool here takes either spelling.`,
       inputSchema: strict({
         ticket_id: z.string(),
         format: z.enum(['state', 'history']).optional(),
         cursor: z.number().int().min(0).optional().describe("Where to start in the newest-first log; pass the previous page's 'next_cursor'. Only read with format \"history\"."),
         limit: z.number().int().min(1).optional().describe(`How many events to ask for, capped at ${EVENT_PAGE}. The byte budget may still return fewer; 'history_reading.returned' says how many came.`),
+        body_cursor: z.number().int().min(0).optional().describe("Byte offset into the ticket body; pass the previous response's 'state_reading.body.next_cursor' to continue it, or its 'tail_cursor' to jump to the last page."),
+        body_limit: z.number().int().min(1).optional().describe(`Bytes of body to ask for, capped at ${BODY_PAGE_BYTES}. A page ends at a line break where one is near, so what comes back can be slightly under.`),
       }),
     },
-    async ({ ticket_id, format, cursor, limit }) => {
+    async ({ ticket_id, format, cursor, limit, body_cursor, body_limit }) => {
       try {
         const id = local(ticket_id);
         const t = store.getTicket(id);
-        const deps = store.getDeps(id);
         const ws = store.getWorkstreamInfo(t.workstream);
-        const base = {
-          ...t,
+        const extras = {
           usage_disclosure: store.usageDisclosure(t.id),
           // The reference to quote elsewhere. `id` stays bare, so every caller
           // reading it is unaffected; `ref` is the spelling that survives being
           // carried to another installation, because there it refuses (H-2502).
           ref: qualifiedRecordRef(t.id, install),
           blocked: store.isBlocked(id),
-          deps,
+          deps: store.getDeps(id),
           agent_chain: store.agentChain(id),
           last_answer: store.lastAnswer(id),
           product_acceptance: store.productAcceptance(id),
@@ -196,11 +199,37 @@ export function buildServer(
             ? { workstream_steering: { budget_usd: ws.budget_usd, spent_usd: ws.spent_usd, remaining_usd: ws.remaining_usd } }
             : {}),
         };
+        // The same bounded state every other surface serves: the body as a
+        // page, everything else inside one budget (R-58, H-3897). A ticket
+        // whose state fits — 95% of the record — reads exactly as it did.
         if (format === 'history') {
-          const page = store.getEventPage(id, { cursor, limit });
-          return ok({ ...base, events: page.events, history_reading: page.reading });
+          // Both halves through one reader, sharing one budget: two
+          // independent budgets put the heaviest tickets of the real record
+          // over the ceiling anyway (R-58).
+          //
+          // And the ceiling is measured on THIS SURFACE'S OWN TEXT, because
+          // this is the only surface a host size limit applies to and the only
+          // one that knows how it serializes — `envelope` pretty-prints with
+          // one space of indentation, which cost 8,881 bytes on the heaviest
+          // real response and is invisible to any compact figure the store
+          // could compute. Each pass lowers the store's ceiling by the
+          // inflation just measured, so the number is read off the artifact
+          // rather than reasoned about; two passes have always been enough.
+          let ceiling = RESPONSE_BYTES;
+          let read = store.getTicketReading(id, extras, { body_cursor, body_limit, cursor, limit }, ceiling);
+          let body = () => ({ ...read.state, state_reading: read.reading, events: read.events, history_reading: read.history });
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const text = Buffer.byteLength(envelope(install?.label, body()).content[0]!.text);
+            if (text <= RESPONSE_BYTES) break;
+            const next = ceiling - (text - RESPONSE_BYTES);
+            if (next >= ceiling) break;
+            ceiling = next;
+            read = store.getTicketReading(id, extras, { body_cursor, body_limit, cursor, limit }, ceiling);
+          }
+          return ok(body());
         }
-        return ok(base);
+        const state = store.getTicketState(id, extras, { body_cursor, body_limit });
+        return ok({ ...state.state, state_reading: state.reading });
       } catch (e) {
         return fail(e);
       }
@@ -310,6 +339,13 @@ export function buildServer(
           category: z.enum(COMPLETION_CATEGORIES).describe("The kind of work this was. The ticket's own 'type' is a routing noun and is never read as one of these — 'build' is not guessed to mean feature, improvement or bug_fix."),
           summary: z.string().describe(`The OUTCOME in one paragraph, up to ${COMPLETION_SUMMARY_MAX} characters — not the activity that produced it.`),
         }).strict().optional().describe("What this work produced, in your own words. Required to close ordinary work, and accepted afterwards as a correction."),
+        brief: z.object({
+          objective: z.string().describe(`What this work is FOR, in one paragraph up to ${BRIEF_FIELD_MAX} characters.`),
+          obligations: z.array(z.string()).optional().describe(`Standing obligations and recorded decisions STILL IN FORCE — one to a line, up to ${BRIEF_ITEM_MAX} characters each. Leave out anything discharged: the body keeps that.`),
+          acceptance: z.array(z.string()).optional().describe('What must hold for this work to be done — one condition to a line.'),
+          state: z.string().describe(`Where the work stands NOW, in one paragraph up to ${BRIEF_FIELD_MAX} characters.`),
+          blockers: z.array(z.string()).optional().describe("What stands in the way and whose it is to move — one to a line."),
+        }).strict().nullable().optional().describe(`The authoritative current record of this work, and the one field a reader can trust whole: it is capped at ${BRIEF_BYTES} bytes so it is served complete on every read, while a long body is served as a page. Write or rewrite it whenever what is LIVE changes — an obligation discharged, a decision made, a blocker cleared — because a brief that no longer matches the work is worse than none ('state_reading.brief_reconciled' goes false the moment the ticket is written to without it). It REPLACES rather than appends: say what is true now, and leave the account of how it got here in the body, which keeps everything. Never a summary of the body: state the obligations you have actually checked are still in force. Pass null to remove it.`),
         capacity_hold: z.object({
           reason: z.string().describe('Why worthwhile work must not start under the current spending posture'),
           provenance: z.string().describe('Who authorized the hold and where that direction was recorded'),

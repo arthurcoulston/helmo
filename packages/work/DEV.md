@@ -92,7 +92,8 @@ the suite then showed why it stays — `teamCount()` inside the `team` card is
 Overview's roster failure boundary, because `teamNowSnapshot` reports an
 unreadable roster as `unavailable` and the API would answer 200 over a fleet
 nobody could read.
-`/api/v1/work/tickets/H-n` returns the record, dependencies and event history on
+`/api/v1/work/tickets/H-n` returns the bounded record (body as a page, beside a
+`state_reading`), dependencies and event history on
 expansion. Readiness and consent fingerprints remain server-owned. The client
 polls at 15 seconds and preserves focus/disclosures, retaining and visibly
 marking a last good reading if refresh fails. The browser proof is
@@ -1632,14 +1633,142 @@ Proof, and what it does not cover:
 - A sweep of a `.backup` copy of the live record: 3,943 tickets, 31,697
   events, largest page 23,999 of 24,000, zero pages over budget, zero events
   lost, duplicated or unreachable.
-- **Still open:** this bounds the LOG, not the ticket's own `body`. A
-  `history` read of H-3582 is still over the host's inline ceiling because its
-  body alone is 213,580 characters — cause A in H-3897, 145 of the 162
-  observed spills. `test/history-surfaces.test.ts` asserts that as a fact of
-  the current contract so nobody reports the incident closed on half a remedy.
+- The state half is below; `test/history-surfaces.test.ts` now asserts that a
+  whole `history` read — state and log together — fits inside the one ceiling
+  that was ever observed to serve.
 
 Compatibility for callers outside this repo is the table in
 [COMPATIBILITY.md](../../COMPATIBILITY.md).
+
+## A ticket's state is bounded, and `brief` is where the authority is (R-58, H-3897)
+
+Bounding the log fixed the smaller half. Measured over a `.backup` copy of the
+record on 2026-11-03: of 162 observed spills, **145 and 75.2% of their bytes
+were the ticket's own state**, not its history. 3,945 tickets; state p50 4,338
+bytes, p95 14,491, p99 32,629, max 272,387. Of the 19 MB that is, 11.4 MB is
+`body`, 3.3 MB `evidence`, 2.1 MB `product_acceptance`.
+
+`store.getTicketState(id, extras, {body_cursor, body_limit})` is the one
+reader all four surfaces go through, for the reason `getEventPage` is:
+the ticket asked that the human view and the agent-facing output consume the
+same current contract. `extras` is whatever the calling surface assembles
+beside the ticket, bounded under the same budget — a reader's response is the
+whole of what arrives, not the ticket's share of it. `store.getTicket(id)`
+stays whole and unbounded, as the store's own answer to its own questions.
+
+**A body is PAGED; everything else is ELIDED.** The difference is deliberate.
+A body is one authored document read in order, so a page plus a cursor loses
+nothing — walk `next_cursor` and you have all of it, byte for byte. A 37 KB
+evidence array or an 8 KB acceptance note is a field a reader wants whole or
+not at all, so it is withheld as the same `{elided: true, path, bytes, sha256,
+head, read}` marker the history page uses. `boundPayload` is that one rule,
+shared: `boundEvent` is now a thin wrapper that adds the event's own frame to
+the measurement and its own retrieval route.
+
+**What neither of those answers is which end of a 236 KB body is the truth,
+and nothing in the presentation layer decides it.** The first page is a
+commission that may be a year stale; the last is a progress note with none of
+the obligations it was written under. Picking either makes an excerpt into
+authority by accident, which this ticket explicitly forbids. So there is a
+`brief`: an AUTHORED current record — objective, live obligations and
+decisions, acceptance, state, blockers — capped on write (`BRIEF_BYTES`
+8,000, a third of `STATE_BYTES`) so it is always served whole and never
+bounded. A reader that gets a brief got all of it.
+
+- **Nothing is derived or back-filled.** A ticket without one reads `brief:
+  null`, `authority: "body"`, `brief: "unrecorded"`. Reading a ticket never
+  gives it a brief.
+- **A ticket without one is not silently truncated either.**
+  `state_reading.complete` is false and the cursor to the rest is in the
+  response, so a reader is told it does not hold the whole authority and
+  exactly how to get it.
+- **It replaces rather than appends**, and the version it replaced is in that
+  update's own event diff, so a discharged obligation stays auditable.
+- **`brief_reconciled`** is false once the ticket has been written to since
+  the brief was recorded. Trusting a stale brief is the one failure an
+  authored current record introduces, so the reading states it rather than
+  leaving a reader to compare `recorded_at` against `updated_at`.
+- A brief over any ceiling is **refused with the overage**, never stored
+  truncated, and is refused on a terminal ticket: a closed ticket has no live
+  obligations.
+
+Budgets, each carrying its measurement in `presentation.ts`: `BODY_PAGE_BYTES`
+12,000, set against a non-body state of p95 8,114 so 95% of reads are
+untouched. `STATE_VALUE_BYTES` 10,000, above the longest string the record
+holds (8,316, a `product_acceptance.completion.note`), so the cap never
+touches a field a reader came for. `STATE_BYTES` 20,000 for a state-only read.
+`RESPONSE_BYTES` 40,000 for the budgeted parts of a response carrying both
+halves, divided between them by `eventBudget`.
+
+### Three wrong answers, and why the invariant is a measurement
+
+This is the part worth reading before changing any of those numbers, because
+each figure below looked right and was wrong on the real record.
+
+1. **Two independent budgets.** 20,000 state plus 24,000 log is 44,000, under
+   the 46,695-byte largest result ever observed served inline — and two of the
+   seven heaviest tickets still came back over, because neither budget counted
+   the two READINGS or the envelope.
+2. **Readings carrying whole markers.** `history_reading.elided` held full
+   copies of markers already in place inside the events: 10,712 bytes on the
+   heaviest ticket, 17 duplicates. Both readings now carry an `ElidedIndex` —
+   path, bytes, and which event — and the marker with the digest, opening and
+   read command stays in place where the value was, which is the only copy.
+3. **Headroom for the rest.** Dropping to 40,000 with 6,695 of headroom still
+   left ten responses over, because the log's own reading cannot be predicted
+   from a constant — it has one entry per withheld value, so its size depends
+   on the page just built, and it reached 11,413 bytes.
+
+So nothing is reasoned about any more. `getTicketReading` MEASURES what it is
+about to return, log reading included, and trims the page until it is under a
+ceiling **the caller names**. And the caller that matters names it from its own
+text: `envelope` serializes with `JSON.stringify(body, null, 1)`, and that one
+space of indentation was 8,881 bytes on the heaviest response — a response the
+store measured as inside its budget and the host received 2,186 bytes over.
+`helmo_get_ticket` now measures its own serialized envelope and lowers the
+store's ceiling by the inflation it finds. The CLI and the dashboard route pass
+no ceiling: neither has a host size limit, and stdout and a browser fetch are
+not tool responses.
+
+The lesson generalises, and `test/state-surfaces.test.ts` holds all three
+cases: **a budget that leaves out the reading is not a budget, and a budget
+measured anywhere but on the artifact that arrives is a number nobody can
+check.**
+
+Cursors are **byte offsets**, with two adjustments that keep that honest: a
+cut never lands inside a UTF-8 character, and a page ends at a line break
+where one sits near the end of the window. Both move the offset that is
+REPORTED, so a walk visits every byte exactly once whatever they do. A limit
+smaller than one character overruns by that character rather than returning an
+empty page: a walk that cannot advance is the worse failure.
+
+Proof:
+
+- `test/state-surfaces.test.ts` — 29 cases: the budget, the lossless walk,
+  multi-byte boundaries, line breaks, the tail cursor, where the authority is,
+  every brief ceiling, the replaced-brief audit trail, elision and retrieval,
+  and the four surfaces agreeing.
+- A sweep of a `.backup` copy of the live record through
+  `getTicketState`: 3,945 tickets, 4,092 body pages, 71 tickets needing more
+  than one page, 223 values withheld and refetched against their digests,
+  largest state served 19,990 of 20,000, **zero** pages over budget and
+  **zero** bodies that failed to reassemble byte for byte.
+- And the figure the budgets could not give — every ticket of that copy through
+  the MCP tool in BOTH formats, measured on the response text an agent
+  receives: 7,890 responses, state p50 5,260 bytes and worst 22,349, history
+  p50 12,689 and worst 42,071, **zero at or over the 46,695 ceiling**, 4,624
+  bytes of margin at the worst. Before the three corrections above, ten were
+  over, the worst by 2,186 bytes.
+- `state_reading.bytes` IS what the state serializes to, asserted against
+  `JSON.stringify`.
+
+**Not covered, stated plainly.** The `/api/v1/work` list snapshot is a
+different document with its own bounding (`recordTickets`, `ARCHIVE_PAGE`) and
+still spreads whole bodies into its rows; that is R-52's query scaling, not
+this contract, and the dashboard's row view reads it. And `deps` on the detail
+route stays outside the state budget: one ticket's links are a handful of rows
+and duplicating them inside the state to budget them would cost more bytes
+than it saved.
 
 ## A loop is not offered what it will only be refused (R-56, H-3933)
 

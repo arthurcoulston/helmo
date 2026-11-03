@@ -2,13 +2,13 @@ import Database from 'better-sqlite3';
 import { boundNote } from '@helmo/core';
 import { projectAcceptance, standingVerdicts } from './acceptance.js';
 import { namesInstallation, type Installation } from './install.js';
-import { actionFingerprint, eventPage, questionFingerprint, valueAtPath, type EventPageReading, type EventPageRequest } from './presentation.js';
+import { actionFingerprint, eventBudget, eventPage, EVENT_PAGE_FLOOR_BYTES, questionFingerprint, RESPONSE_BYTES, ticketState, valueAtPath, type BodyPageRequest, type EventPageReading, type EventPageRequest, type StateReading } from './presentation.js';
 import { parseSchedule } from './schedule.js';
 import { issueKey, replayIssues, type IssueDisposition, type IssueEvent, type IssueSubjectKind, type IssuesSnapshot, type RecordedValue } from './issues.js';
 import { assertIncident, blankIncident, incidentNoticeBoard, replayIncidents, type IncidentEvent, type IncidentNoticeBoard, type IncidentPatch, type IncidentRecord } from './incidents.js';
 import type { HistoryInput } from './history.js';
 import {
-  ActionReport, ActionRequest, Actor, ActorKind, ACTOR_KINDS, Answer, AnswerEvent, BlastRadius, BLAST_RADII, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
+  ActionReport, ActionRequest, Actor, ActorKind, ACTOR_KINDS, Answer, AnswerEvent, BlastRadius, BLAST_RADII, Brief, BriefInput, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, BRIEF_ITEMS_MAX, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
   AcceptanceCoverage, ActivityEvents, CauseOnset, CoveringCompletion, EventType, HelmoError, HelmoEvent, HumanRequest, LastAnswer, Notice, ProductAcceptance, ProductArtifact, Question, QuestionInput, ReleaseHandoff, Status, Ticket, TicketProgress, UnresolvedCompletion, VerdictEvent, Workstream, WorkstreamInfo,
 } from './types.js';
 
@@ -109,6 +109,7 @@ export interface UpdateInput {
   lane?: string | null; // '' clears the lane
   capacity_hold?: CapacityHold | null; // null releases the deliberate hold
   completion_account?: CompletionAccountInput; // what the work produced; required to close ordinary work
+  brief?: BriefInput | null; // the authoritative current record; null removes it
 }
 
 export const COST_BASES = ['provider_reported_metered', 'api_equivalent_estimate', 'legacy_mixed_unknown'] as const;
@@ -238,6 +239,7 @@ CREATE TABLE IF NOT EXISTS tickets (
   lane           TEXT,
   capacity_hold  TEXT,
   completion_account TEXT,
+  brief          TEXT,
   workflow_attempt_id TEXT,
   release_handoff TEXT,
   created_at     TEXT NOT NULL,
@@ -568,6 +570,65 @@ function normalizeCompletionAccount(input: CompletionAccountInput): CompletionAc
   return { category: input.category, summary };
 }
 
+/** A brief, validated before the transaction opens. Every ceiling refuses
+ *  rather than truncating: a brief is the authoritative current record, and a
+ *  record silently cut at a ceiling is the defect R-58 exists to close, not a
+ *  tidier version of it. The message says what the overage is so the author
+ *  can decide what moves to the body — which is where the account belongs. */
+function normalizeBrief(input: BriefInput): Required<BriefInput> {
+  for (const field of ['author', 'recorded_at'] as const) {
+    if (Object.prototype.hasOwnProperty.call(input, field)) {
+      throw new HelmoError(`brief.${field} is Helmo's to record, not the caller's — it is taken from the writing actor and the event time. Send only {objective, obligations, acceptance, state, blockers}.`);
+    }
+  }
+  const paragraph = (name: 'objective' | 'state'): string => {
+    rejectSwallowedMarkup({ [name]: input[name] });
+    const text = (input[name] ?? '').trim();
+    const length = [...text].length;
+    if (!length) {
+      throw new HelmoError(
+        name === 'objective'
+          ? 'brief.objective is required: one paragraph saying what this work is FOR. A brief with no objective is not a current record of anything.'
+          : 'brief.state is required: one paragraph saying where the work stands NOW. That sentence is the whole reason a reader asks for the brief instead of paging the body.',
+      );
+    }
+    if (length > BRIEF_FIELD_MAX) {
+      throw new HelmoError(`brief.${name} is ${length} characters; the ceiling is ${BRIEF_FIELD_MAX}. The brief is the current record — the account of how it got here belongs in the body.`);
+    }
+    return text;
+  };
+  const list = (name: 'obligations' | 'acceptance' | 'blockers'): string[] => {
+    const items = (input[name] ?? []).map((item) => (item ?? '').trim()).filter(Boolean);
+    if (items.length > BRIEF_ITEMS_MAX) {
+      throw new HelmoError(`brief.${name} has ${items.length} items; the ceiling is ${BRIEF_ITEMS_MAX}. Past that the work has stopped being one ticket — split it.`);
+    }
+    items.forEach((item, i) => {
+      rejectSwallowedMarkup({ [`${name}[${i}]`]: item });
+      const length = [...item].length;
+      if (length > BRIEF_ITEM_MAX) {
+        throw new HelmoError(`brief.${name}[${i}] is ${length} characters; the ceiling is ${BRIEF_ITEM_MAX}. One obligation, condition or blocker to a line.`);
+      }
+    });
+    return items;
+  };
+  const brief = {
+    objective: paragraph('objective'),
+    obligations: list('obligations'),
+    acceptance: list('acceptance'),
+    state: paragraph('state'),
+    blockers: list('blockers'),
+  };
+  // The binding ceiling, and the one the read path depends on: a brief is
+  // served whole and never bounded, so it has to fit before it is stored.
+  const bytes = Buffer.byteLength(JSON.stringify(brief));
+  if (bytes > BRIEF_BYTES) {
+    throw new HelmoError(
+      `This brief is ${bytes} bytes; the ceiling is ${BRIEF_BYTES}. A brief is served whole on every read, which is what makes it the authority, so it has to fit — move ${bytes - BRIEF_BYTES} bytes of it into the body.`,
+    );
+  }
+  return brief;
+}
+
 function validateActor(actor: Actor): void {
   if (!actor?.name || !actor?.kind) {
     throw new HelmoError(
@@ -746,6 +807,16 @@ export class Store {
     // missing; nothing is back-filled from a title, a note or a done status.
     try {
       this.db.exec('ALTER TABLE tickets ADD COLUMN completion_account TEXT');
+    } catch {
+      /* column already exists */
+    }
+    // Additive migration for the authoritative current record (R-58). Every
+    // existing ticket stays brief-null, which reads as unrecorded: the
+    // division between what is live and what is discharged is the author's to
+    // make, and a brief derived from a body would be exactly the accidental
+    // authority this field exists to prevent.
+    try {
+      this.db.exec('ALTER TABLE tickets ADD COLUMN brief TEXT');
     } catch {
       /* column already exists */
     }
@@ -1927,9 +1998,9 @@ export class Store {
    *  because the byte budget is measured on the serialized event and SQLite
    *  cannot answer "as many as fit in 24,000 bytes". The log is one ticket's,
    *  so the read is bounded by the record itself. */
-  getEventPage(ticketId: string, request: EventPageRequest = {}): { events: HelmoEvent[]; reading: EventPageReading } {
+  getEventPage(ticketId: string, request: EventPageRequest = {}, budget?: number): { events: HelmoEvent[]; reading: EventPageReading } {
     this.getTicket(ticketId);
-    return eventPage(this.getEvents(ticketId), request);
+    return eventPage(this.getEvents(ticketId), request, budget);
   }
 
   /** One value a page elided, served whole. The only route back to what a
@@ -1941,6 +2012,116 @@ export class Store {
     if (!event) throw new HelmoError(`Ticket "${ticketId}" has no event with seq ${seq}. The 'read' line on an elided marker carries the seq that exists.`);
     const value = valueAtPath(event.payload, path);
     if (value === undefined) throw new HelmoError(`Event ${seq} of "${ticketId}" has nothing at payload path "${path}". Copy the 'path' field off the elided marker rather than spelling it by hand.`);
+    return value;
+  }
+
+  /** The record state of one ticket: the seq of its latest event. A reader
+   *  paging a long body compares it between pages to know whether the
+   *  document moved under it (R-58).
+   *
+   *  One indexed MAX rather than the log: `getEvents` on the ticket this was
+   *  measured against reads 12 MB to answer the same question. */
+  revisionOf(ticketId: string): number {
+    const row = this.db.prepare('SELECT MAX(seq) AS seq FROM events WHERE ticket_id = ?').get(ticketId) as { seq: number | null };
+    return row?.seq ?? 0;
+  }
+
+  /** A ticket's state as every surface serves it: the body as a page, every
+   *  other field bounded, and a reading that says where the authority is,
+   *  what is missing and how to get it (R-58, H-3897).
+   *
+   *  One reader behind all four surfaces, for the reason the history page has
+   *  one: the ticket asked that the human view and the agent-facing output
+   *  consume the same current contract, and four independent answers to "what
+   *  is this ticket's state" is how one of them ends up wrong.
+   *
+   *  `extras` is whatever the calling surface assembles beside the ticket —
+   *  deps, the agent chain, acceptance, a usage disclosure. They are bounded
+   *  under the same budget because a reader's response is the whole of what
+   *  arrives, not the ticket's share of it. */
+  getTicketState(
+    ticketId: string,
+    extras: Record<string, unknown> = {},
+    request: BodyPageRequest = {},
+  ): { state: Record<string, unknown>; reading: StateReading } {
+    const ticket = this.getTicket(ticketId);
+    return ticketState(ticket, this.revisionOf(ticketId), extras, request);
+  }
+
+  /** A ticket's state AND one page of its log, sharing ONE response budget.
+   *
+   *  Every surface that serves both goes through this rather than calling the
+   *  two readers side by side, because the thing that must hold is a bound on
+   *  the WHOLE response and that cannot be expressed as two independent
+   *  numbers. Measured on the real record: 20,000 state plus 24,000 log is
+   *  44,000 and under the 46,695 observed served, and two of the seven
+   *  heaviest tickets still came back over — the two readings and the envelope
+   *  are three to four thousand bytes neither budget counted. The state is
+   *  measured first, then the log is given what is left (R-58, H-3897). */
+  getTicketReading(
+    ticketId: string,
+    extras: Record<string, unknown> = {},
+    request: BodyPageRequest & EventPageRequest = {},
+    ceiling = RESPONSE_BYTES,
+  ): { state: Record<string, unknown>; reading: StateReading; events: HelmoEvent[]; history: EventPageReading } {
+    const state = this.getTicketState(ticketId, extras, request);
+    // What the state costs INCLUDING its own reading, because that reading is
+    // in the response too and was exactly what the first arithmetic left out.
+    const spent = Buffer.byteLength(JSON.stringify({ ...state.state, state_reading: state.reading }));
+    let budget = eventBudget(spent);
+    let page = this.getEventPage(ticketId, request, budget);
+    const whole = () => Buffer.byteLength(JSON.stringify({
+      ...state.state, state_reading: state.reading, events: page.events, history_reading: page.reading,
+    }));
+    // Then MEASURE what is about to be returned, and trim until it fits.
+    //
+    // This loop exists because two rounds of arithmetic over the constants
+    // both got it wrong on the real record. The log's own reading is the part
+    // no formula can predict: it is an index with one entry per withheld
+    // value, so its size depends on the page that was just built — measured
+    // at up to 11,413 bytes on this record, against a headroom guess of
+    // 3,128. Deriving a budget that has to be solved for itself is how both
+    // earlier versions shipped a number nobody could check. So the invariant
+    // is what it should always have been: what this returns fits, measured on
+    // what this returns — against the ceiling the CALLER names, because only
+    // the calling surface knows how it serializes. The MCP envelope
+    // pretty-prints with one space of indentation, which added 8,881 bytes to
+    // the heaviest real response and is invisible to a compact measurement
+    // here; it lowers `ceiling` by what it measures of its own text. The CLI
+    // and the dashboard route have no host ceiling at all.
+    //
+    // It converges because a smaller event budget shrinks the events AND the
+    // index over them together, and it is bounded rather than trusted to:
+    // below the floor a shorter page is the right answer, and the first event
+    // of a page is admitted regardless so a walk can always advance.
+    for (let attempt = 0; attempt < 4 && whole() > ceiling; attempt++) {
+      const next = Math.max(EVENT_PAGE_FLOOR_BYTES, budget - (whole() - ceiling));
+      if (next >= budget) break;
+      budget = next;
+      page = this.getEventPage(ticketId, request, budget);
+    }
+    return { state: state.state, reading: state.reading, events: page.events, history: page.reading };
+  }
+
+  /** One value a state response elided, served whole — the state-side twin of
+   *  `getEventValue`, and the reason eliding a ticket field loses nothing.
+   *
+   *  Resolved over the ticket AND the extras every surface assembles, because
+   *  that is where the weight actually is: the longest string the record
+   *  holds is a `product_acceptance.completion.note` at 8,316 bytes, and a
+   *  marker whose `read` line cannot resolve its own path would be worse than
+   *  no marker. */
+  getStateValue(ticketId: string, path: string): string {
+    const whole: Record<string, unknown> = {
+      ...this.getTicket(ticketId),
+      deps: this.getDeps(ticketId),
+      agent_chain: this.agentChain(ticketId),
+      last_answer: this.lastAnswer(ticketId),
+      product_acceptance: this.productAcceptance(ticketId),
+      usage_disclosure: this.usageDisclosure(ticketId),
+    };
+    const value = valueAtPath(whole, path);
+    if (value === undefined) throw new HelmoError(`Ticket "${ticketId}" has nothing at state path "${path}". Copy the 'path' field off the elided marker rather than spelling it by hand.`);
     return value;
   }
 
@@ -4436,6 +4617,7 @@ export class Store {
     }
 
     const account = input.completion_account ? normalizeCompletionAccount(input.completion_account) : null;
+    const brief = input.brief ? normalizeBrief(input.brief) : null;
 
     return this.db.transaction(() => {
       const ts = now();
@@ -4447,6 +4629,15 @@ export class Store {
         if (JSON.stringify(stamped) !== JSON.stringify(t.completion_account)) {
           diffs['completion_account'] = { from: t.completion_account, to: stamped };
         }
+      }
+      // The brief replaces rather than accumulates: it is what is true NOW,
+      // and the whole of what it replaced is in this event's diff, so the
+      // discharged version stays as auditable as any other field's.
+      if (brief) {
+        const stamped: Brief = { ...brief, author: actor.name, recorded_at: ts };
+        if (JSON.stringify(stamped) !== JSON.stringify(t.brief)) diffs['brief'] = { from: t.brief, to: stamped };
+      } else if (input.brief === null && t.brief) {
+        diffs['brief'] = { from: t.brief, to: null };
       }
       if (t.workflow_attempt_id && (input.status === 'done' || input.status === 'cancelled' || input.labels !== undefined)) {
         this.refuseQuarantinedWorkflowMutation(t.id, input.status ?? 'relabel');
@@ -5224,12 +5415,12 @@ export class Store {
     const params: unknown[] = [ts];
     const jsonFields = new Set(['labels', 'evidence']);
     for (const [field, d] of Object.entries(diffs)) {
-      if (!['title', 'body', 'workstream', 'project', 'type', 'labels', 'status', 'priority', 'assignee', 'evidence', 'confidence', 'uncertainty_note', 'blast_radius', 'not_before', 'needs_human', 'sitting', 'sitting_with', 'lane', 'capacity_hold', 'completion_account'].includes(field)) continue;
+      if (!['title', 'body', 'workstream', 'project', 'type', 'labels', 'status', 'priority', 'assignee', 'evidence', 'confidence', 'uncertainty_note', 'blast_radius', 'not_before', 'needs_human', 'sitting', 'sitting_with', 'lane', 'capacity_hold', 'completion_account', 'brief'].includes(field)) continue;
       sets.push(`${field} = ?`);
       params.push(
         field === 'needs_human'
           ? (d.to ? 1 : 0)
-          : jsonFields.has(field) || field === 'capacity_hold' || field === 'completion_account'
+          : jsonFields.has(field) || field === 'capacity_hold' || field === 'completion_account' || field === 'brief'
             ? (d.to === null ? null : JSON.stringify(d.to))
             : (d.to as never),
       );
@@ -5351,6 +5542,7 @@ function rowToTicket(row: Record<string, unknown>): Ticket {
     sitting_with: (row['sitting_with'] as string | null) ?? null,
     lane: (row['lane'] as string | null) ?? null,
     completion_account: row['completion_account'] ? JSON.parse(row['completion_account'] as string) as CompletionAccount : null,
+    brief: row['brief'] ? JSON.parse(row['brief'] as string) as Brief : null,
   };
 }
 

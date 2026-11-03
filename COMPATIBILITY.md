@@ -212,13 +212,58 @@ What an unchanged caller sees:
 
 | A caller that | Still works | Because |
 |---|---|---|
-| reads `format: "state"` | yes, byte for byte | the state read is untouched; no field was added or removed |
+| reads `format: "state"` | see the section below | the state read is now bounded too |
 | reads `events` and iterates it | yes | `events` is still an array of whole events in the same shape |
 | assumes `events` is the complete log | **no** | it is a page; read `history_reading.events_total` and `next_cursor` |
 | assumes `events` is oldest first | **no** | pages are newest first, which is what a reader resuming work needs |
 | reads a payload field expecting a string | mostly | a value over its cap is replaced by `{elided: true, path, bytes, sha256, head, read}`; `read` is the command that prints it whole |
+| reads `history_reading.elided` as whole markers | **no** | it is an index — `{path, bytes, seq}` — because carrying whole copies of markers already in the response cost 10,712 bytes on the heaviest ticket and put the read over the ceiling. The marker itself is in place where the value was |
+| assumes `history_reading.byte_budget` is a constant | **no** | a response carrying the state too divides one budget between the halves, so the log's share depends on what the state cost |
 | calls `store.getEvents(id)` in process | yes, unchanged | the whole log, oldest first, is still how the store answers its own questions |
 
 A caller that must have the entire log walks `next_cursor` until it is null:
 that visits every event exactly once. A caller that must have a withheld value
 runs the `read` command on its marker and checks the `sha256`.
+
+## A ticket's body is now a page too, and `brief` is where the authority is
+
+The same four surfaces used to return the ticket's whole `body` and whole
+`evidence` however large they were. They now return the body as a page in
+document order, any other oversized field as an elision marker, and a
+`state_reading` saying where the authority is and what is missing (R-58). This
+is the other half of the same contract change, and for the same reason: the
+ticket's own state, not its log, was 145 of the 162 observed spills and 75.2%
+of their bytes — one body on the record that found it is 236,295 bytes
+(H-3897).
+
+The new `brief` field is the authoritative current record: objective, live
+obligations and decisions, acceptance, state, blockers. It is capped on write
+so it is always served whole, which is what makes it the thing a reader can
+trust without paging anything. **Nothing was back-filled.** Every ticket that
+existed before this reads `brief: null` with `state_reading.brief:
+"unrecorded"` and `authority: "body"`, because the division between live and
+discharged is the author's to make and a brief derived from a body would be
+exactly the accidental authority the field exists to prevent.
+
+What an unchanged caller sees:
+
+| A caller that | Still works | Because |
+|---|---|---|
+| reads `title`, `status`, `assignee`, `priority`, dates | yes, byte for byte | never paged, never elided |
+| reads `body` | yes, on 95% of the record | p95 state is 14,491 bytes and fits whole; above that it is the first page |
+| assumes `body` is the whole description | **no** | read `state_reading.body.total_bytes` and `next_cursor`; 71 of 3,945 tickets need more than one page |
+| reads `evidence` as an array | mostly | an array over the budget is replaced by `{elided: true, path, bytes, sha256, head, read}` |
+| reads `product_acceptance` | mostly | same: the heaviest carry 16,801 bytes and are withheld with a marker |
+| reads `deps` from the API route | yes, unchanged | it stays a sibling of `ticket` and outside the state budget |
+| calls `store.getTicket(id)` in process | yes, unchanged | whole and unbounded, as the store's own answer to its own questions |
+
+A caller that must have the entire body walks `state_reading.body.next_cursor`
+until it is null, or runs `helmo work get --ticket H-n --body`, which prints it
+whole on stdout where no response budget applies. Pages are contiguous from
+byte 0, so concatenating them reproduces the body byte for byte — measured
+across all 3,945 tickets of the record.
+
+Two assumptions that no longer hold, stated plainly: **`body` may be a part**,
+and **`state_reading.complete` false means you do not have the whole state**.
+A caller that ignores both reads a prefix of a long description as though it
+were the description.

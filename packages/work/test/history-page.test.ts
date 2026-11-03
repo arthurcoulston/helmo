@@ -158,6 +158,12 @@ describe('a page of a ticket history', () => {
   });
 });
 
+/** The node at a dotted path inside a payload, so a case can read the marker
+ *  that was left in place rather than a copy of it. */
+const valueOf = (payload: Record<string, unknown>, path: string): unknown =>
+  path.split('.').flatMap((part) => part.split(/\[(\d+)\]/).filter(Boolean))
+    .reduce<unknown>((node, step) => (node as Record<string, unknown>)?.[step], payload);
+
 describe('a value a page withheld', () => {
   const event: HelmoEvent = {
     seq: 7, ts: '2026-11-03T00:00:00.000Z', ticket_id: 'H-1', event_type: 'updated', actor: builder,
@@ -190,9 +196,14 @@ describe('a value a page withheld', () => {
     const body = 'y'.repeat(60_000);
     s.updateTicket(builder, { ticket_id: t.id, note: 'grew the body', body });
     const page = s.getEventPage(t.id);
-    const marker = page.reading.elided[0]!;
-    const back = s.getEventValue(t.id, page.events.find((e) => e.event_type === 'updated')!.seq, marker.path);
-    expect(Buffer.byteLength(back)).toBe(marker.bytes);
+    // The reading is an INDEX — path, bytes and which event. The marker with
+    // the digest and the read route is in place where the value was, which is
+    // the only copy of it in the response (R-58).
+    const entry = page.reading.elided[0]!;
+    const marker = valueOf(page.events.find((e) => e.seq === entry.seq)!.payload, entry.path) as { sha256: string; bytes: number; read: string };
+    expect(marker.bytes).toBe(entry.bytes);
+    const back = s.getEventValue(t.id, entry.seq!, entry.path);
+    expect(Buffer.byteLength(back)).toBe(entry.bytes);
     expect(createHash('sha256').update(back).digest('hex')).toBe(marker.sha256);
     s.close();
   });

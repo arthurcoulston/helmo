@@ -465,15 +465,26 @@ export function workRequest(req: IncomingMessage, res: ServerResponse) {
   const detail = /^\/api\/v1\/work\/tickets\/(H-\d+)$/.exec(apiUrl.pathname);
   if (detail && req.method === 'GET') {
     try {
-      const ticket = store.getTicket(detail[1]!);
-      // The same bounded newest-first page the agent surfaces read. The
-      // dashboard is not exempt from it: a 12 MB event log is a worse
-      // experience in a browser than in a tool response, and two different
-      // answers to "what is this ticket's history" is the defect R-58
-      // exists to close (H-3897).
-      const page = store.getEventPage(ticket.id, { cursor: archiveCursor(apiUrl.searchParams) });
+      const id = detail[1]!;
+      // The same bounded newest-first page and the same bounded state the
+      // agent surfaces read. The dashboard is not exempt from either: a 12 MB
+      // event log or a 236 KB body is a worse experience in a browser than in
+      // a tool response, and two different answers to "what is this ticket"
+      // is the defect R-58 exists to close (H-3897).
+      const bodyCursor = apiUrl.searchParams.get('body_cursor');
+      // `deps` stays the sibling it has always been and outside the state
+      // budget: one ticket's links are a handful of rows and do not grow the
+      // way a body or an evidence array does, and duplicating them inside the
+      // state to budget them would cost more bytes than it saved.
+      const read = store.getTicketReading(id, {}, {
+        body_cursor: bodyCursor === null ? undefined : Number(bodyCursor),
+        cursor: archiveCursor(apiUrl.searchParams),
+      });
       res.writeHead(200, JSON_HEADERS);
-      res.end(apiJson('work', { ticket, deps: store.getDeps(ticket.id), events: page.events, history_reading: page.reading }));
+      res.end(apiJson('work', {
+        ticket: read.state, state_reading: read.reading,
+        deps: store.getDeps(id), events: read.events, history_reading: read.history,
+      }));
     } catch {
       res.writeHead(404, JSON_HEADERS);
       res.end(JSON.stringify({ error: 'Ticket not found' }));

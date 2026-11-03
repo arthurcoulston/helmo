@@ -50,7 +50,7 @@ const COMMAND_FLAGS: Record<string, readonly string[]> = {
   'rename-workstream': ['from', 'to', 'note'],
   'record-spend': ['ticket', 'tokens', 'cost-usd', 'cost-basis', 'note'],
   list: ['ready', 'all-assignees', 'status', 'workstream', 'assignee', 'lane', 'limit'],
-  get: ['ticket', 'history', 'trace', 'cursor', 'limit', 'event', 'field'],
+  get: ['ticket', 'history', 'trace', 'cursor', 'limit', 'event', 'field', 'body', 'body-cursor', 'body-limit', 'state-field'],
   'product-complete': ['ticket', 'artifacts', 'note'],
   'acceptance-verdict': ['ticket', 'refs', 'verdict', 'note'],
   'acceptance-check': ['ticket', 'refs'],
@@ -58,7 +58,7 @@ const COMMAND_FLAGS: Record<string, readonly string[]> = {
   'acceptance-coverage': ['refs'],
   'release-handoff': ['ticket', 'record'],
   create: ['title', 'body', 'workstream', 'type', 'priority', 'status', 'assignee', 'dep', 'dep-type', 'schedule', 'not-before', 'needs-human', 'sitting-with', 'lane', 'workflow-attempt', 'project'],
-  update: ['ticket', 'note', 'status', 'evidence-kind', 'evidence-ref', 'evidence-role', 'confidence', 'uncertainty-note', 'blast-radius', 'tokens', 'cost-usd', 'handoff-to', 'not-before', 'lane', 'needs-human', 'sitting-with', 'no-needs-human', 'takeover', 'body-append', 'body-old', 'body-new', 'completion-category', 'completion-summary'],
+  update: ['ticket', 'note', 'status', 'evidence-kind', 'evidence-ref', 'evidence-role', 'confidence', 'uncertainty-note', 'blast-radius', 'tokens', 'cost-usd', 'handoff-to', 'not-before', 'lane', 'needs-human', 'sitting-with', 'no-needs-human', 'takeover', 'body-append', 'body-old', 'body-new', 'completion-category', 'completion-summary', 'brief'],
   return: ['ticket', 'situation', 'question', 'options', 'recommendation', 'if-unanswered'],
   action: ['ticket', 'situation', 'action', 'why-human', 'if-unanswered'],
   'action-report': ['ticket', 'did'],
@@ -360,6 +360,18 @@ try {
         process.stdout.write(store.getEventValue(id, seq, flag('field')!));
         break;
       }
+      // The same route for the state side: the whole body, or one field a
+      // state response elided. Both print on stdout rather than inside the
+      // JSON envelope, for the same reason — the point of them is a value too
+      // big to put in a response (R-58, H-3897).
+      if (has('body')) {
+        process.stdout.write(store.getTicket(id).body);
+        break;
+      }
+      if (flag('state-field') !== undefined) {
+        process.stdout.write(store.getStateValue(id, flag('state-field')!));
+        break;
+      }
       const deps = store.getDeps(id);
       const blockers = deps.outgoing
         .filter((dep) => dep.type === 'blocks')
@@ -379,16 +391,28 @@ try {
           })),
         });
       } else {
-        // Same bounded page the MCP tool and the API serve, so a caller that
-        // moves between surfaces reads one history rather than two.
-        const page = has('history')
-          ? store.getEventPage(id, { cursor: flag('cursor') === undefined ? undefined : Number(flag('cursor')), limit: flag('limit') === undefined ? undefined : Number(flag('limit')) })
-          : null;
-        out({
-          ...ticket, deps, last_answer: store.lastAnswer(id),
+        // The same bounded state and the same bounded page the MCP tool and
+        // the API serve, so a caller that moves between surfaces reads one
+        // record rather than three. `--body-cursor` continues a long body and
+        // `--body` prints it whole; with `--history` both halves share one
+        // response budget (R-58).
+        const extras = {
+          deps, last_answer: store.lastAnswer(id),
           agent_chain: store.agentChain(id), product_acceptance: store.productAcceptance(id),
-          ...(page ? { events: page.events, history_reading: page.reading, blockers } : {}),
-        });
+        };
+        const request = {
+          body_cursor: flag('body-cursor') === undefined ? undefined : Number(flag('body-cursor')),
+          body_limit: flag('body-limit') === undefined ? undefined : Number(flag('body-limit')),
+          cursor: flag('cursor') === undefined ? undefined : Number(flag('cursor')),
+          limit: flag('limit') === undefined ? undefined : Number(flag('limit')),
+        };
+        if (has('history')) {
+          const read = store.getTicketReading(id, extras, request);
+          out({ ...read.state, state_reading: read.reading, events: read.events, history_reading: read.history, blockers });
+        } else {
+          const state = store.getTicketState(id, extras, request);
+          out({ ...state.state, state_reading: state.reading });
+        }
       }
       break;
     }
@@ -568,6 +592,11 @@ try {
         body_append: flag('body-append'),
         body_patch: bodyOld === undefined ? undefined : { old: bodyOld, new: bodyNew! },
         completion_account: category === undefined ? undefined : { category: category as never, summary: summary! },
+        // One flag carrying the whole brief as JSON rather than five flags
+        // and three repeatable list flags: it replaces as a unit, so a
+        // half-stated brief is a wrong current record, and shell quoting is
+        // not the place to discover that. `--brief null` removes it.
+        brief: flag('brief') === undefined ? undefined : (flag('brief') === 'null' ? null : JSON.parse(flag('brief')!)),
       });
       out({ id: ticket.id, status: ticket.status, warnings });
       break;

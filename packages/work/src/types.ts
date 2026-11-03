@@ -48,6 +48,69 @@ export interface CompletionAccount {
  *  learn that Helmo overwrote it. */
 export type CompletionAccountInput = Pick<CompletionAccount, 'category' | 'summary'>;
 
+/** The authoritative current record of a piece of work (R-58 / H-3897).
+ *
+ *  A ticket body is a document that grows: a commission, then a year of
+ *  appended progress, and on the record this was measured against 236,295
+ *  bytes of it on one ticket. Served whole it is unservable; served as an
+ *  excerpt, whichever end the excerpt takes becomes authority by accident —
+ *  the opening paragraph of a commission nobody is working to any more, or
+ *  the latest note with none of the obligations it was written under.
+ *
+ *  So the division is AUTHORED, not derived. A brief is what is true NOW,
+ *  written by whoever knows: the objective, the obligations and decisions
+ *  still live, what must hold for the work to be done, where it stands, and
+ *  what blocks it. The body keeps the complete narrative, including every
+ *  obligation since discharged, and is served as a page.
+ *
+ *  Its whole point is that it always fits, so a reader that gets a brief got
+ *  all of it. That is why every field is capped at WRITE time (see
+ *  BRIEF_BYTES) rather than bounded on the way out. A brief is never
+ *  summarised, inferred or back-filled from a body: a ticket without one
+ *  reads `brief: null`, and the reading says plainly that the authority here
+ *  was never recorded. */
+export interface BriefInput {
+  /** What this work is for. */
+  objective: string;
+  /** Standing obligations and recorded decisions still in force. */
+  obligations?: string[];
+  /** What must hold for this to be done. */
+  acceptance?: string[];
+  /** Where it stands now. */
+  state: string;
+  /** What stands in the way, with whose it is to move. */
+  blockers?: string[];
+}
+
+/** A brief as stored and served. Both stamps are Helmo's to fill: a current
+ *  record is only worth trusting if the name and the moment on it are the
+ *  ones that wrote it, and `recorded_at` against the ticket's `updated_at` is
+ *  how a reader sees that work has happened since this was last reconciled
+ *  (`StateReading.brief_reconciled` states it, so nobody has to do the
+ *  arithmetic). */
+export interface Brief extends Required<BriefInput> {
+  author: string;
+  recorded_at: string;
+}
+
+/** Characters in `objective` or `state`. A paragraph each: the brief is the
+ *  current record, and the body is where the account belongs. */
+export const BRIEF_FIELD_MAX = 1_200;
+
+/** Characters in one obligation, acceptance condition or blocker. */
+export const BRIEF_ITEM_MAX = 400;
+
+/** Items in any one of the three lists. Above this the work has stopped being
+ *  one ticket. */
+export const BRIEF_ITEMS_MAX = 20;
+
+/** Bytes the serialized brief may carry — the binding ceiling, since the
+ *  per-field maxima multiply out well past it. A third of STATE_BYTES, so the
+ *  authority always fits inside a state response alongside the ticket's own
+ *  fields, whatever else the response carries. Enforced on write: a brief
+ *  that does not fit is refused with the overage, never truncated. */
+export const BRIEF_BYTES = 8_000;
+
 export const ACTOR_KINDS = ['agent', 'orchestrator', 'human'] as const;
 export type ActorKind = (typeof ACTOR_KINDS)[number];
 
@@ -391,6 +454,10 @@ export interface Ticket {
    *  that resolved one as done). Null is displayed as missing; no summary is
    *  ever derived from a title, a note or a done status. */
   completion_account: CompletionAccount | null;
+  /** The authoritative current record, or null where nobody has written one —
+   *  which is every ticket filed before the field existed. Null is served as
+   *  unrecorded; nothing is derived from the body. */
+  brief: Brief | null;
   workflow_attempt_id: string | null; // immutable workflow obligation; null preserves ordinary ticket semantics
   created_at: string;
   updated_at: string;

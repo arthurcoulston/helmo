@@ -21,7 +21,8 @@ import { join } from 'node:path';
 
 const { renderToStaticMarkup } = await import('react-dom/server');
 const React = await import('react');
-const { discoverAgents, seatRequiredContext } = await import('../../runtime/src/team.ts');
+const { discoverAgents, seatExecutionPolicy, seatRequiredContext } = await import('../../runtime/src/team.ts');
+const { gitConfigReader } = await import('../../runtime/src/execution-policy.ts');
 const { RequiredContext, TeamView, contractState } = await import('../src/TeamView.tsx');
 
 const LEADER = 'You are one of three in the leadership of a many-agent team. When you start, load crew\n`doctrine/leadership.md` and the chapters it lists; that expertise is yours to carry.\n';
@@ -57,6 +58,7 @@ function page({ profile, skills = [], doctrine, constitution: override }) {
         startup_tokens: 0, session_cap: null, unmeasured: ['the CLI prompt'], tokenizer: 'js-tiktoken o200k_base',
       },
       required_context: required,
+      execution_policy: seatExecutionPolicy(loop, gitConfigReader()),
       spend: { period: '7d', since: null, tokens: 0, usd: 0, sessions: 0, unknown_sessions: 0, by_model: [], by_day: [] },
     };
     const data = {

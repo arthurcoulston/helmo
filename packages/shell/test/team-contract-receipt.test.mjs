@@ -22,7 +22,8 @@ import { join } from 'node:path';
 
 const { renderToStaticMarkup } = await import('react-dom/server');
 const React = await import('react');
-const { seatRequiredContext } = await import('../../runtime/src/team.ts');
+const { seatExecutionPolicy, seatRequiredContext } = await import('../../runtime/src/team.ts');
+const { gitConfigReader } = await import('../../runtime/src/execution-policy.ts');
 const { recordContract } = await import('../../runtime/src/required-context.ts');
 const { contractEvidence } = await import('../../runtime/src/contract-receipt.ts');
 const { ContractReceipt, TeamView, contractState, evidenceState } = await import('../src/TeamView.tsx');
@@ -99,6 +100,7 @@ function page({ skills = ['leadership.md', 'agent-context.md'], recordContractAt
         startup_tokens: 0, session_cap: null, unmeasured: [], tokenizer: 'js-tiktoken o200k_base',
       },
       required_context: required, required_context_evidence: evidence,
+      execution_policy: seatExecutionPolicy(loop, gitConfigReader()),
       spend: { period: '7d', since: null, tokens: 0, usd: 0, sessions: 0, unknown_sessions: 0, by_model: [], by_day: [] },
     };
     const data = {

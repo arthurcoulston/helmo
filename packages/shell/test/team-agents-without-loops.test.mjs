@@ -22,7 +22,8 @@ import { join } from 'node:path';
 
 const { renderToStaticMarkup } = await import('react-dom/server');
 const React = await import('react');
-const { discoverAgents } = await import('../../runtime/src/team.ts');
+const { discoverAgents, seatExecutionPolicy } = await import('../../runtime/src/team.ts');
+const { gitConfigReader } = await import('../../runtime/src/execution-policy.ts');
 const { AgentsWithoutLoops, TeamView, agentContractState } = await import('../src/TeamView.tsx');
 
 const LEADER = 'You are leadership. When you start, load crew `doctrine/leadership.md` and the chapters it lists.\n';
@@ -59,6 +60,10 @@ function member(loop) {
       startup_tokens: 0, session_cap: null, unmeasured: ['the CLI prompt'], tokenizer: 'js-tiktoken o200k_base',
     },
     required_context: { contract: { agent: loop.name, authority: { path: loop.constitution, bytes: 1, sha256: 'a'.repeat(64), state: 'present' }, derivation: 'd', version: 'v', items: [], routes: [], unknown: null }, roster: { failures: [], advisories: [] }, ad_hoc: { failures: [], composes: [] } },
+    // Read by the real resolver over this fixture's own cwd, as the contract
+    // above would be: the row renders the authorship word, so a member
+    // without this field takes the whole page down rather than the one cell.
+    execution_policy: seatExecutionPolicy(loop, gitConfigReader()),
     spend: { period: '7d', since: null, tokens: 0, usd: 0, sessions: 0, unknown_sessions: 0, by_model: [], by_day: [] },
   };
 }

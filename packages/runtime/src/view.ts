@@ -11,7 +11,8 @@ import { revHome, loadRoster, stateDir, tokenLogPath } from './config.js';
 import { target } from './install.js';
 import { processObservation, sGet, sHas, sOwner, sValue } from './sentinels.js';
 import { contractEvidence } from './contract-receipt.js';
-import { isPeriod, readBounded, seatContext, seatRequiredContext, teamDocument, type Period } from './team.js';
+import { gitConfigReader } from './execution-policy.js';
+import { isPeriod, readBounded, seatContext, seatExecutionPolicy, seatRequiredContext, teamDocument, type Period } from './team.js';
 import { teamNow, type HeldWork, type TeamNowData } from './team-now.js';
 
 const port = Number(process.env['REV_VIEW_PORT'] ?? 4500);
@@ -312,6 +313,10 @@ export async function teamMember(name: string) {
     model: loop.model,
     context: await seatContext(loop),
     required_context: required,
+    // Every half the list row carries, because a consumer that reads one seat
+    // rather than the roster is asking the same questions about it. One reader
+    // for the one seat this route answers about.
+    execution_policy: seatExecutionPolicy(loop, gitConfigReader()),
     required_context_evidence: contractEvidence(required.contract, loop.name),
     body: profile === null ? 'No profile is configured.'
       : profile.ok ? profile.text + (profile.truncated ? '\n\n…bounded here; the file continues.' : '')

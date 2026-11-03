@@ -1003,8 +1003,8 @@ try {
      commits. Asserted here because the section can only be proved by running
      the surface — a resolver test green on five states says nothing about a
      block that renders nowhere, which is how the loop-counting heading went
-     unseen for six increments (H-3933). */
-  await page.getByRole('button', { name: 'well-found', exact: true }).click();
+     unseen for six increments (H-3933). The sheet is already open from the
+     click above; re-clicking the row button times out behind the dialog. */
   const policy = teamSheet.getByRole('region', { name: 'Execution policy' });
   /* The two fields, kept apart as git keeps them: the author is the machine's
      own identity at the seat's cwd, the committer is the seat. Reading the
@@ -1020,10 +1020,28 @@ try {
      that badged every correct seat would make the one finding invisible. */
   assert.equal(await policy.locator('[data-status-role]').count(), 0, 'an enforced authorship policy takes no colour');
   await page.keyboard.press('Escape');
+  /* Both readings on one table, which is the discrimination a single-state
+     fixture cannot give: `well-found` is the one seat with a repository and a
+     stated identity, and every other fixture seat resolves none under the
+     GIT_CONFIG_GLOBAL above — so an unpinned author is badged on the row, in
+     amber, and the enforced one is not badged at all. A surface that badged
+     every seat would bury the finding; one that badged none would hide it. */
+  const teamTable = page.getByRole('table', { name: 'Team', exact: true });
+  /* Rows are addressed by the member button they contain: TableRow carries
+     tanstack's own row id, which is the row INDEX unless a getRowId is set, so
+     `tr#pair` waits forever on an element that was never going to exist. */
+  const rowFor = (name) => teamTable.getByRole('row').filter({ has: page.getByRole('button', { name, exact: true }) });
+  const unpinned = rowFor('pair').locator('[data-status-role]').filter({ hasText: 'author not pinned' });
+  assert.equal(await unpinned.getAttribute('data-status-role'), 'attention', 'an unpinned author is amber: no session is broken, but nothing holds the field');
   assert.doesNotMatch(
-    await page.getByRole('table', { name: 'Team', exact: true }).innerText(),
-    /author not pinned|commits authored by an agent|no repository at its cwd/,
-    'no fixture seat is in an authorship failure state, so no row may claim one',
+    await rowFor('well-found').innerText(),
+    /author not pinned|author is an agent/,
+    'the one seat whose authorship is pinned must carry no authorship badge',
+  );
+  assert.doesNotMatch(
+    await teamTable.innerText(),
+    /author is an agent/,
+    'no fixture seat has a seat address in its author field, so no row may claim the red state',
   );
   await page.getByRole('button', { name: 'well-found', exact: true }).click();
 

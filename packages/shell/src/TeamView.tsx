@@ -564,10 +564,17 @@ export function authorshipState(policy: SeatExecutionPolicy): "seat_identity" | 
   return a.author.name.state === "unresolvable" || a.author.email.state === "unresolvable" ? "unresolvable" : "unset"
 }
 
+/* Short enough for the member column at 390, which is where the first words
+   written here were measured 8px over — and the longest of them was the RED
+   one, so the badge would have broken the layout exactly when it mattered.
+   `unset` and `unresolvable` share a word deliberately: on a scan surface they
+   have the same consequence, the author is left to the session, and two words
+   for one consequence reads as two different problems. The distinction is a
+   state worth having and it is in the sheet, which has the room for it. */
 const AUTHORSHIP_WORD: Record<string, string> = {
-  seat_identity: "commits authored by an agent",
+  seat_identity: "author is an agent",
   unset: "author not pinned",
-  unresolvable: "no repository at its cwd",
+  unresolvable: "author not pinned",
   enforced: "authorship pinned",
 }
 

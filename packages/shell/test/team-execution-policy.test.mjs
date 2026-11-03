@@ -199,13 +199,13 @@ describe('the row', () => {
   it('carries the finding onto the row, because the sheet is where it hid', () => {
     const { cwd } = repo({ 'user.name': 'mason', 'user.email': 'mason@crew.local' });
     const html = render(React.createElement(TeamView, { data: data(policyFor(cwd)), period: 'week', onPeriodChange: () => {} }));
-    assert.match(text(html), /commits authored by an agent/);
+    assert.match(text(html), /author is an agent/);
   });
 
   it('says nothing on the row when the policy is enforced', () => {
     const { cwd } = repo({ 'user.name': 'Arthur Coulston', 'user.email': 'arthur.coulston@gmail.com' });
     const html = render(React.createElement(TeamView, { data: data(policyFor(cwd)), period: 'week', onPeriodChange: () => {} }));
-    assert.doesNotMatch(text(html), /commits authored by an agent|author not pinned/);
+    assert.doesNotMatch(text(html), /author is an agent|author not pinned/);
   });
 });
 

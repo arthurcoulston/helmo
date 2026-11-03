@@ -250,6 +250,19 @@ longer.
 
 ### Fixes
 
+- The dashboard's accessibility and layout gate certifies again. Each of a
+  seat's three execution-policy axes now renders inside its own
+  `data-axis="<name>"`, and `verify-ui.mjs` addresses them one at a time. Its
+  claim that an *enforced* authorship policy takes no colour was written when
+  authorship was the only axis in that block and counted colour markers across
+  the whole of it, so the memory axis's correct amber — an open host-memory
+  channel at a cwd with no settings file — read as an authorship badge and
+  failed the run. The check that holds 48 layouts to WCAG 2 A/AA with axe-core
+  therefore certified nothing for two commits, including the one `2026.11-9`
+  serves. The claim is now scoped to the axis it is about, and the two axes
+  that had shipped with nothing on this surface asserting them are covered:
+  both memory readings, the launcher's override, the withheld-tool list as a
+  whole, and the served `axes` line.
 - A release activation no longer kills the loops of the fleet it replaces. The
   produced-check at the end of each iteration was the last Helmo read a loop
   made and the only unguarded one, so an activation landing mid-iteration took

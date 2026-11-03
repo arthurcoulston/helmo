@@ -382,6 +382,18 @@ than a literal of its own. The IDENTITY is the question and not the seat name:
 the server reads the `rev:` session stamp alone, because `kind` stays the
 caller's to state and that is how one gate was shed before H-3612.
 
+On the page all three axes render inside `data-axis="<name>"`, spelled with the
+same names `axes` serves, and `verify-ui.mjs` addresses each one through its own
+handle. Never the region: the block's one assertion that an axis takes no colour
+was written when authorship was the only axis in it, and once the memory axis
+shipped its correct amber the region-wide count read that badge as an authorship
+badge and failed the whole accessibility gate — 48 layouts certifying nothing for
+two commits (H-3946). A `data-status-role` marker is the right way to FIND a role
+and the wrong way to claim a region has none. The same check now asserts all
+three axes and the served `axes` line, so a fourth axis that renders without
+being declared, or declared without rendering, is a disagreement this surface
+sees rather than one it inherits.
+
 The claude host offers a session a memory
 directory of its own and names it in the system prompt, derived from the
 session's REPO ROOT while the project setting that closes it is read from the

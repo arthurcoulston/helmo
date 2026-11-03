@@ -650,55 +650,63 @@ function IdentityLine({ label, field }: { label: string; field: IdentityField })
 export function ExecutionPolicy({ policy }: { policy: SeatExecutionPolicy }) {
   const a = policy.authorship
   return <section className="flex flex-col gap-3" aria-label="Execution policy">
-    <div className="flex flex-wrap items-baseline gap-2">
-      <h3 className="text-xs font-medium tracking-wide uppercase">What the machine does when this seat commits</h3>
-      {a.author.enforced ? null : <StatusBadge status="attention">author not pinned</StatusBadge>}
-    </div>
-
-    {a.unknown ? <StatusAlert status="attention">
-      <AlertTitle>No authorship policy could be resolved</AlertTitle>
-      <AlertDescription>{a.unknown}</AlertDescription>
-    </StatusAlert> : null}
-
-    {a.author.email.state === "seat_identity" || a.author.name.state === "seat_identity" ? <StatusAlert status="failure">
-      <AlertTitle>Commits from this seat are attributed to an agent, not to Arthur</AlertTitle>
-      <AlertDescription>
-        The effective author identity at this cwd is this runtime's own committer address. Every commit made here
-        records an agent as the author of Arthur's work, in the one field no audit query reads (H-3898).
-      </AlertDescription>
-    </StatusAlert> : null}
-
-    <div className="flex flex-col gap-2">
-      <p className="text-muted-foreground text-xs">
-        <span className="text-foreground font-medium">Author</span> — whose work the commit is.
-        {a.author.enforced
-          ? " Pinned by the launcher from the machine's own git config at the directory below, so a session's own `git -c user.name=` cannot displace it. An explicit `--author=` still wins, correctly: `git am` and `git cherry-pick` have to preserve an outside contributor's author."
-          : " Not pinned: the launcher has no identity to pin here and will not invent one, so this field is left to whatever the session does."}
-      </p>
-      <IdentityLine label="user.name" field={a.author.name} />
-      <IdentityLine label="user.email" field={a.author.email} />
-    </div>
-
-    <div className="flex flex-col gap-2">
-      <p className="text-muted-foreground text-xs">
-        <span className="text-foreground font-medium">Committer</span> — who made the commit. Always the seat, so
-        <code> git log --committer={a.committer.name}</code> answers in any repository without depending on an agent
-        having read an instruction.
-      </p>
-      <div className="flex flex-wrap items-baseline gap-2 border-l pl-3">
-        <span className="text-sm font-medium [overflow-wrap:anywhere]">{a.committer.name} &lt;{a.committer.email}&gt;</span>
-        <Badge variant="outline">pinned</Badge>
+    {/* The authorship axis, wrapped so it is addressable by the name this
+        installation serves in `axes` — as the memory and capability axes below
+        already are. The region as a whole is three axes now, so a claim about
+        one of them ("an enforced authorship policy takes no colour") has to be
+        scoped to it or it reads the others' badges instead: that is exactly how
+        verify-ui.mjs went red on the memory axis's correct amber (H-3946). */}
+    <div className="flex flex-col gap-3" data-axis="authorship">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h3 className="text-xs font-medium tracking-wide uppercase">What the machine does when this seat commits</h3>
+        {a.author.enforced ? null : <StatusBadge status="attention">author not pinned</StatusBadge>}
       </div>
-    </div>
 
-    {/* The cwd actually read, and not the one the roster spells: a seat whose
-        cwd is a symlink into another checkout commits through that checkout's
-        config, and asking the spelled path is how a reader concludes the wrong
-        repository's identity governs. */}
-    <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
-      Read at <code>{a.real}</code>{a.real === a.cwd ? "" : <> (configured as <code>{a.cwd}</code>)</>}
-      {a.git_dir ? <>, committing through <code>{a.git_dir}</code></> : ", which is not inside a git repository"}. Derived by <code>{a.derivation}</code>.
-    </p>
+      {a.unknown ? <StatusAlert status="attention">
+        <AlertTitle>No authorship policy could be resolved</AlertTitle>
+        <AlertDescription>{a.unknown}</AlertDescription>
+      </StatusAlert> : null}
+
+      {a.author.email.state === "seat_identity" || a.author.name.state === "seat_identity" ? <StatusAlert status="failure">
+        <AlertTitle>Commits from this seat are attributed to an agent, not to Arthur</AlertTitle>
+        <AlertDescription>
+          The effective author identity at this cwd is this runtime's own committer address. Every commit made here
+          records an agent as the author of Arthur's work, in the one field no audit query reads (H-3898).
+        </AlertDescription>
+      </StatusAlert> : null}
+
+      <div className="flex flex-col gap-2">
+        <p className="text-muted-foreground text-xs">
+          <span className="text-foreground font-medium">Author</span> — whose work the commit is.
+          {a.author.enforced
+            ? " Pinned by the launcher from the machine's own git config at the directory below, so a session's own `git -c user.name=` cannot displace it. An explicit `--author=` still wins, correctly: `git am` and `git cherry-pick` have to preserve an outside contributor's author."
+            : " Not pinned: the launcher has no identity to pin here and will not invent one, so this field is left to whatever the session does."}
+        </p>
+        <IdentityLine label="user.name" field={a.author.name} />
+        <IdentityLine label="user.email" field={a.author.email} />
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <p className="text-muted-foreground text-xs">
+          <span className="text-foreground font-medium">Committer</span> — who made the commit. Always the seat, so
+          <code> git log --committer={a.committer.name}</code> answers in any repository without depending on an agent
+          having read an instruction.
+        </p>
+        <div className="flex flex-wrap items-baseline gap-2 border-l pl-3">
+          <span className="text-sm font-medium [overflow-wrap:anywhere]">{a.committer.name} &lt;{a.committer.email}&gt;</span>
+          <Badge variant="outline">pinned</Badge>
+        </div>
+      </div>
+
+      {/* The cwd actually read, and not the one the roster spells: a seat whose
+          cwd is a symlink into another checkout commits through that checkout's
+          config, and asking the spelled path is how a reader concludes the wrong
+          repository's identity governs. */}
+      <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+        Read at <code>{a.real}</code>{a.real === a.cwd ? "" : <> (configured as <code>{a.cwd}</code>)</>}
+        {a.git_dir ? <>, committing through <code>{a.git_dir}</code></> : ", which is not inside a git repository"}. Derived by <code>{a.derivation}</code>.
+      </p>
+    </div>
 
     <MemoryDestination policy={policy.memory} />
     <CapabilityScope policy={policy.capabilities} />

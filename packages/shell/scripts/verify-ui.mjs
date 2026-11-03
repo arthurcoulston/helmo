@@ -1006,19 +1006,68 @@ try {
      unseen for six increments (H-3933). The sheet is already open from the
      click above; re-clicking the row button times out behind the dialog. */
   const policy = teamSheet.getByRole('region', { name: 'Execution policy' });
+  /* Addressed per axis and never region-wide. This block is three axes now,
+     and the memory axis badges amber here correctly — so a region-wide count
+     read that badge as an authorship badge and failed this whole gate on it
+     for two commits (H-3946). The three handles are the three names the
+     installation itself serves in `axes`, asserted at the foot of the block. */
+  const axis = (name) => policy.locator(`[data-axis="${name}"]`);
+  const authorship = axis('authorship');
   /* The two fields, kept apart as git keeps them: the author is the machine's
      own identity at the seat's cwd, the committer is the seat. Reading the
      same name in both is the H-3898 defect. */
-  await policy.getByText('Fixture Owner').waitFor();
-  await policy.getByText('fixture-owner@example.com').waitFor();
-  await policy.getByText('well-found <well-found@crew.local>').waitFor();
-  await policy.getByText(/cannot displace it/).waitFor();
+  await authorship.getByText('Fixture Owner').waitFor();
+  await authorship.getByText('fixture-owner@example.com').waitFor();
+  await authorship.getByText('well-found <well-found@crew.local>').waitFor();
+  await authorship.getByText(/cannot displace it/).waitFor();
   /* One origin, named, so the reader can check where the answer came from —
      and that it is the fixture's config and not the machine's. */
-  assert.match(await policy.locator('[data-identity-field="user.name"]').innerText(), /one config file sets it — file:/);
-  /* Enforced takes no colour anywhere, and the row says nothing: a surface
-     that badged every correct seat would make the one finding invisible. */
-  assert.equal(await policy.locator('[data-status-role]').count(), 0, 'an enforced authorship policy takes no colour');
+  assert.match(await authorship.locator('[data-identity-field="user.name"]').innerText(), /one config file sets it — file:/);
+  /* Enforced takes no colour on its own axis, and the row says nothing: a
+     surface that badged every correct seat would make the one finding
+     invisible. */
+  assert.equal(await authorship.locator('[data-status-role]').count(), 0, 'an enforced authorship policy takes no colour');
+
+  /* The other two axes of the same block, which rendered for six increments
+     with nothing on this surface asserting them — the exact gap the comment
+     above says this section exists to close, reopened one axis over. */
+  const memory = axis('memory');
+  /* Both readings, which is the discrimination a single boolean would have
+     hidden: the launcher's env override closes the channel for every session it
+     starts whatever the cwd, while a desk session or a summon here is closed
+     only by this cwd's own project setting — and this fixture seat has no
+     settings file, so it is open. H-3899 ran unseen for 65 days because the
+     half that was closed was the half anyone looked at. */
+  await memory.getByText('host memory closed', { exact: true }).waitFor();
+  await memory.getByText('host memory open', { exact: true }).waitFor();
+  await memory.getByText(/CLAUDE_CODE_DISABLE_AUTO_MEMORY=1/).waitFor();
+  await memory.getByText(/does not walk up to the repo root/).waitFor();
+  const memoryBadge = memory.locator('[data-status-role]');
+  assert.equal(await memoryBadge.getAttribute('data-status-role'), 'attention',
+    'an open host-memory channel is amber: nothing is down, but it is the condition H-3899 ran under');
+  assert.match(await memoryBadge.innerText(), /host memory open here/);
+
+  const capabilities = axis('capabilities');
+  /* The work record's own declaration, through the page: the tools it refuses
+     this seat's loop identity, each with the reason. The list is asserted
+     whole, so narrowing the served catalogue without saying so here reds —
+     which is what went unsaid when it was narrowed (H-3900). */
+  assert.deepEqual(
+    await capabilities.locator('[data-withheld]').evaluateAll((els) => els.map((e) => e.getAttribute('data-withheld'))),
+    ['helmo_answer_ticket', 'helmo_set_workstream'],
+    'the page states exactly the tools the work record withholds',
+  );
+  await capabilities.getByText(/an answer is the human's decision/).waitFor();
+  await capabilities.getByText(/rev:well-found/).waitFor();
+  assert.equal(await capabilities.locator('[data-status-role]').count(), 0,
+    'a resolved capability scope takes no colour: a withheld capability is the system working');
+
+  /* The installation's own list of what it answers about, which is what tells a
+     consumer reading an older Helmo that it states fewer axes rather than that
+     nothing is enforced. Asserted here because it is derived from the served
+     object's keys, so a fourth axis that renders without being declared — or a
+     declaration without a block — is a disagreement only this surface sees. */
+  await policy.getByText('Axes stated by this installation: authorship, memory, capabilities.').waitFor();
   await page.keyboard.press('Escape');
   /* Both readings on one table, which is the discrimination a single-state
      fixture cannot give: `well-found` is the one seat with a repository and a

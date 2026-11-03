@@ -397,9 +397,15 @@ function supervised(actor: Actor): boolean {
  *  also asked for agent-kind was shed by claiming to be an orchestrator or
  *  the human himself — measured through the real MCP server, both landed an
  *  answer under a `rev:ward` environment (H-3612). A `rev:` stamp is an
- *  unattended iteration whatever the caller calls itself. */
-function revLoopIteration(actor: Actor): boolean {
-  return /^rev:/.test(actor.session?.trim() ?? '');
+ *  unattended iteration whatever the caller calls itself.
+ *
+ *  Exported because the tool surface withholds from a `rev:`-stamped client
+ *  the tools that refuse on this predicate (`buildServer`, tools.ts): one
+ *  reading of what a loop is, so the catalog and the refusal cannot drift
+ *  apart. It takes the nullable actor that surface holds — a server with no
+ *  bound identity, which is every remote caller, is not a loop. */
+export function revLoopIteration(actor: Actor | null | undefined): boolean {
+  return /^rev:/.test(actor?.session?.trim() ?? '');
 }
 
 /** The roadmap statuses that hold the human's go: Planned (nothing underway
@@ -4009,6 +4015,18 @@ export class Store {
     if ('goal' in input) {
       throw new HelmoError(
         'Workstream goals were retired (H-1186): standing prose in a store field is agent context outside caps and review. Intent lives in the seat\'s profile or the project body; steering here is budget_usd and seat only.',
+      );
+    }
+    // Before the stated kind, because `kind` stays the caller's to state and a
+    // gate that asked for it alone was shed by a loop calling itself an
+    // orchestrator — measured through the real MCP server on the answer gate
+    // (H-3612). Measured here too before this was used as a gate: of the 23
+    // workstream_set events the live record holds, 0 are `rev:`-stamped. Every
+    // one is attended — no session, or a desk/summon one — so this refuses
+    // nothing the record shows anyone legitimately doing (H-3933).
+    if (revLoopIteration(actor)) {
+      throw new HelmoError(
+        'A Rev loop iteration cannot steer a workstream, whatever kind it states: raising the budget of the stream you draw work from, or routing that stream to yourself, is the failure this field exists to prevent. Record what you think should change on the ticket and leave the steering to an attended session.',
       );
     }
     if (actor.kind === 'agent') {

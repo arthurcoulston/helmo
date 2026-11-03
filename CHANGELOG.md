@@ -110,6 +110,30 @@ longer.
 
 ### Behavior changes
 
+- **An unattended Rev loop is no longer offered the two tools Helmo refuses
+  it.** A `rev:`-stamped server omits `helmo_answer_ticket` and
+  `helmo_set_workstream` from `tools/list`: an answer records the human's
+  decision and nothing downstream can tell an agent's from his (H-3591,
+  H-3612), and steering the budget or seat of the stream you draw work from is
+  the failure that field exists to prevent. Measured across 194 unattended runs
+  before the change, the two were supplied 161 and 149 times and called zero;
+  they are 5,094 bytes — 8.2% of the Helmo catalog, ~1,733 tokens — that a loop
+  re-read on every call it made (H-3900). This is the H-3896 lesson applied to
+  tool schemas: stop advertising a delivery that cannot happen. Attended
+  sessions are untouched, and so are remote callers, which bind no identity.
+  The catalog reads the same predicate the store refuses on, so the two cannot
+  drift apart, and both refusals still stand for a loop reaching either through
+  the CLI.
+
+- **`set_workstream` now refuses an unattended loop on the server-bound
+  stamp**, not only on the stated actor kind. The kind is the caller's to
+  state, and that is exactly how the answer gate was shed before H-3612: a loop
+  calling itself an orchestrator passed. Measured on the live record before
+  this was used as a gate — of the 23 `workstream_set` events it holds, zero
+  are `rev:`-stamped; every one is a human or an attended orchestrator relay —
+  so it refuses nothing the record shows anyone legitimately doing. The
+  existing agent-kind refusal is unchanged beneath it.
+
 - **Every launched session now carries `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`**,
   which suppresses the claude host's offer of a memory directory of its own.
   The host derives that directory from the session's REPO ROOT and names it in

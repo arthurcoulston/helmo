@@ -1641,6 +1641,39 @@ Proof, and what it does not cover:
 Compatibility for callers outside this repo is the table in
 [COMPATIBILITY.md](../../COMPATIBILITY.md).
 
+## A loop is not offered what it will only be refused (R-56, H-3933)
+
+`buildServer` registers every tool, then removes two of them when the server's
+bound identity carries a `rev:` session stamp: `helmo_answer_ticket` and
+`helmo_set_workstream`. Both refuse that stamp in the store, so what a loop
+sees offered is now what a loop can actually use.
+
+- **The stamp, not the stated kind.** `revLoopIteration` (store.ts) is
+  exported for this and is the ONE reading of what a loop is. `kind` stays the
+  caller's to state — H-3612 measured an answer landing under a real `rev:ward`
+  server from a caller claiming to be an orchestrator — while `session` is
+  server-bound outside a pooled launch. `setWorkstream` now reads it too,
+  ahead of its older agent-kind refusal.
+- **Registered then removed, deliberately.** Two conditional registrations 300
+  lines apart is a surface where one of them quietly stops matching the store;
+  one removal line at the foot of `buildServer`, reading the store's own
+  predicate, is the whole of what a loop is not offered.
+- **Why it is worth doing at all.** 5,094 bytes, 8.2% of the catalog, ~1,733
+  tokens, re-read on every call a loop makes. H-3900 measured the two supplied
+  161 and 149 times across 194 unattended runs and called zero times.
+- **What is NOT trimmed, and why.** Only tools the store refuses outright.
+  `create_ticket` (13% of runs) and `return_to_human` (2%) stay: the rarest
+  tools are the ones whose absence strands a ticket or a question, and
+  rarely-called is not never-useful. Trimming by foresight was rejected in the
+  finding, not forgotten here.
+- **Who is untouched.** Attended sessions, and remote callers — `remote.ts`
+  builds with `null`, and `revLoopIteration` reads a missing identity as not a
+  loop. The CLI is untouched too: a loop reaching either command there gets the
+  store's refusal, which is the point of enforcing in the store as well.
+
+Cases: `test/loop-capabilities.test.ts`. The catalog case asserts the withheld
+set is EXACTLY those two, so a change that took a third tool with it reds.
+
 ## Neighbors
 
 Rev (formerly Capstan), a sibling project, supervises the bash loops that draw

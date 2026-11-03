@@ -2523,7 +2523,10 @@ describe('recurring templates (lazy materialization)', () => {
 describe('workstream steering (H-55)', () => {
   it('agents cannot set budgets; the human/orchestrator can', () => {
     const s = freshStore();
-    expect(() => s.setWorkstream(builder, { name: 'alpha', budget_usd: 50 })).toThrow(/operator steering/);
+    // The UNSTAMPED agent, so this case still proves the rule it names: a
+    // loop-stamped one is refused a step earlier, on its stamp (H-3933).
+    expect(() => s.setWorkstream(attended, { name: 'alpha', budget_usd: 50 })).toThrow(/operator steering/);
+    expect(() => s.setWorkstream(builder, { name: 'alpha', budget_usd: 50 })).toThrow(/cannot steer a workstream/);
     const w = s.setWorkstream(orch, { name: 'alpha', budget_usd: 50 });
     expect(w.budget_usd).toBe(50);
     expect(w.remaining_usd).toBe(50);
@@ -3797,7 +3800,9 @@ describe('workstream seats (H-1026)', () => {
   const pools = (s: Store) => s.hygiene().filter((f) => f.check === 'unseated_pool');
   it('an unassigned filing in a seated workstream is reserved to the seat at creation', () => {
     const s = freshStore();
-    expect(() => s.setWorkstream(builder, { name: 'rev-dev', seat: 'builder-loop' })).toThrow(/operator steering/);
+    expect(() => s.setWorkstream(attended, { name: 'rev-dev', seat: 'builder-loop' })).toThrow(/operator steering/);
+    // And a loop cannot route the stream to itself at all (H-3933).
+    expect(() => s.setWorkstream(builder, { name: 'rev-dev', seat: 'builder-loop' })).toThrow(/cannot steer a workstream/);
     expect(s.setWorkstream(orch, { name: 'rev-dev', seat: 'builder-loop' }).seat).toBe('builder-loop');
     const t = create(s, { workstream: 'rev-dev' }); // filed by builder-loop
     expect(t.assignee).toBe('builder-loop');

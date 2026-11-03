@@ -4,7 +4,7 @@ import type { IncidentPatch } from './incidents.js';
 import type { RecordedValue } from './issues.js';
 import { EVENT_PAGE } from './presentation.js';
 import { localRecordRef, qualifiedRecordRef } from './reference.js';
-import { Store } from './store.js';
+import { revLoopIteration, Store } from './store.js';
 import { Actor, ACTOR_KINDS, BLAST_RADII, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, CONFIDENCES, DEP_TYPES, EVIDENCE_ROLES, HelmoError, STATUSES, Ticket, writingActor } from './types.js';
 import { HELMO_VERSION } from '@helmo/core';
 
@@ -590,7 +590,7 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
     },
   );
 
-  server.registerTool(
+  const answerTool = server.registerTool(
     'helmo_answer_ticket',
     {
       description:
@@ -613,7 +613,7 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
     },
   );
 
-  server.registerTool(
+  const steerTool = server.registerTool(
     'helmo_set_workstream',
     {
       description:
@@ -756,6 +756,24 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
       }
     },
   );
+
+  // What this client will only ever be refused is not offered to it at all
+  // (H-3933, acting on H-3900's measurement). A `rev:`-stamped bound identity
+  // is an unattended loop iteration, and both of these refuse on that stamp in
+  // the store: an answer is the human's decision (H-3591/H-3612), and steering
+  // the stream you draw work from is the failure that field exists to prevent.
+  // Their schemas are ~1.5k tokens a loop re-reads on every call it makes, and
+  // across 194 measured runs they were offered 161 and 149 times and called
+  // zero. This is the H-3896 lesson applied to tool schemas: stop advertising a
+  // delivery that cannot happen.
+  //
+  // Registered and then removed, rather than registered conditionally, so the
+  // two definitions stay in their place in the one source of truth and the
+  // whole of what a loop is not offered is these three lines. It reads the same
+  // predicate the store refuses on, so the catalog and the refusal cannot drift
+  // apart; the refusals still stand for a loop reaching either through the CLI.
+  // Untouched: attended sessions, and remote callers, which bind no identity.
+  if (revLoopIteration(envActor)) for (const tool of [answerTool, steerTool]) tool.remove();
 
   return server;
 }

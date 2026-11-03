@@ -83,12 +83,26 @@ export type Member = {
   models: string[]; routing: string
   context: SeatContext; required_context: SeatRequiredContext; required_context_evidence?: ContractEvidence; spend: SeatSpend
 }
+/* A configured agent the roster gives no loop, mirrored from packages/runtime
+   `team.ts`. Not a Member: everything a member row carries — a live state, a
+   spend window, a measured inventory, a delivery receipt — comes from having a
+   loop, and reporting all of it as absent would be a row of blanks that reads
+   like a fault. What it has is a contract, and that is the half R-57 asks to
+   be visible for EVERY configured agent. */
+export type AgentWithoutLoop = {
+  id: string
+  constitution: string
+  contract: SeatRequiredContext["contract"]
+  ad_hoc: { failures: string[]; advisories: string[]; composes: string[] }
+}
+export type AgentDiscovery = { roots: string[]; without_loops: AgentWithoutLoop[]; incomplete: string[] }
 export type TeamData = {
   period: string
   periods: string[]
   basis: { dollars: string; tokens: string; coverage: string }
   tokenizer: string
   loops: Member[]
+  agents: AgentDiscovery
 }
 
 const PERIOD_LABEL: Record<string, string> = { "24h": "24 hours", "7d": "7 days", "30d": "30 days", all: "All time" }
@@ -234,10 +248,29 @@ function FileLine({ file, role, member }: { file: MeasuredFile; role: string; me
    derived here and coloured in Status.tsx. `refused` first, because a refusal
    is a loop that is already down and an advisory is a sentence Arthur settles
    when he next looks. */
-export function contractState(required: SeatRequiredContext): "refused" | "advisory" | "honoured" {
-  if (required.contract.unknown || required.roster.failures.length) return "refused"
-  if (required.roster.advisories.length || required.contract.items.some((item) => item.kind !== "required" && item.source.state !== "present")) return "advisory"
+/* One word for a contract, read from the enforced route's own findings.
+   Written once and shared, because a seat and an agent without a loop are
+   enforced on different routes and the word must still mean the same thing —
+   two spellings of this is how the same contract reads "refused" on one block
+   and "delivered as declared" on another. */
+function stateOf(
+  contract: SeatRequiredContext["contract"], failures: string[], advisories: string[],
+): "refused" | "advisory" | "honoured" {
+  if (contract.unknown || failures.length) return "refused"
+  if (advisories.length || contract.items.some((item) => item.kind !== "required" && item.source.state !== "present")) return "advisory"
   return "honoured"
+}
+
+/* A seated loop, on the roster route it launches from. */
+export function contractState(required: SeatRequiredContext): "refused" | "advisory" | "honoured" {
+  return stateOf(required.contract, required.roster.failures, required.roster.advisories)
+}
+
+/* An agent with no loop, on the ad-hoc route — the only one configured for it.
+   Reading it on the roster route would print a refusal whose remedy is a
+   roster line that cannot be written, which is the H-3912 mistake. */
+export function agentContractState(agent: AgentWithoutLoop): "refused" | "advisory" | "honoured" {
+  return stateOf(agent.contract, agent.ad_hoc.failures, agent.ad_hoc.advisories)
 }
 
 const CONTRACT_WORD: Record<string, string> = {
@@ -286,6 +319,45 @@ function ContractLine({ item }: { item: ContractItem }) {
    It is policy, not a receipt. Nothing here claims a session received
    anything; the contract version is printed so run evidence can say which
    reading of the policy it is evidence about. */
+/* The contract itself, drawn once and shared by every block that shows one.
+
+   What differs between a seated loop and an agent with no loop is the ROUTE
+   its findings come from, not the record: the items, the routes, the digests
+   and the version are the same derivation either way. A second rendering of
+   them is the same defect in presentation that two derivations were in
+   enforcement — the same bytes reading two ways on two blocks — so the
+   caller passes in its route's own alerts and keeps the record here. */
+function ContractBody({ contract, alerts, routeNote, footerNote }: {
+  contract: SeatRequiredContext["contract"]
+  alerts?: React.ReactNode
+  routeNote?: React.ReactNode
+  footerNote?: string
+}) {
+  return <>
+    {contract.unknown ? <StatusAlert status="failure">
+      <AlertTitle>This contract could not be derived</AlertTitle>
+      <AlertDescription>{contract.unknown}</AlertDescription>
+    </StatusAlert> : null}
+
+    {alerts}
+
+    {contract.items.length ? contract.items.map((item) => <ContractLine key={item.rel} item={item} />)
+      : contract.unknown ? null : <p className="text-muted-foreground text-xs">This profile names no estate instruction file, so the contract is empty — which is not the same as unknown.</p>}
+
+    <h4 className="text-xs font-medium tracking-wide uppercase">By the route it arrives on</h4>
+    {contract.routes.map((route) => <p key={route.route} className="text-muted-foreground text-xs">
+      <span className="text-foreground font-medium">{route.route}</span> — {route.configured ? "configured" : "not configured here"} · {route.rule}. {route.note}
+    </p>)}
+    {routeNote}
+
+    <p className="text-muted-foreground text-xs">
+      Contract {contract.version} · derivation {contract.derivation} · from {contract.authority.path}. This is the policy the launcher
+      enforces, not evidence that any session received it — a delivery receipt names this version to say which reading it is about.
+      {footerNote ? ` ${footerNote}` : null}
+    </p>
+  </>
+}
+
 export function RequiredContext({ required }: { required: SeatRequiredContext }) {
   const { contract } = required
   const state = contractState(required)
@@ -295,37 +367,103 @@ export function RequiredContext({ required }: { required: SeatRequiredContext })
       <StatusBadge status={requiredContextRole(state)}>{CONTRACT_WORD[state]}</StatusBadge>
     </div>
 
-    {contract.unknown ? <StatusAlert status="failure">
-      <AlertTitle>This contract could not be derived</AlertTitle>
-      <AlertDescription>{contract.unknown}</AlertDescription>
-    </StatusAlert> : null}
+    <ContractBody
+      contract={contract}
+      alerts={<>
+        {required.roster.failures.length ? <StatusAlert status="failure">
+          <AlertTitle>The launcher refuses this seat</AlertTitle>
+          <AlertDescription><ul className="list-disc pl-5">{required.roster.failures.map((failure) => <li key={failure}>{failure}</li>)}</ul></AlertDescription>
+        </StatusAlert> : null}
 
-    {required.roster.failures.length ? <StatusAlert status="failure">
-      <AlertTitle>The launcher refuses this seat</AlertTitle>
-      <AlertDescription><ul className="list-disc pl-5">{required.roster.failures.map((failure) => <li key={failure}>{failure}</li>)}</ul></AlertDescription>
-    </StatusAlert> : null}
+        {required.roster.advisories.length ? <StatusAlert status="attention">
+          <AlertTitle>A directive nothing can classify</AlertTitle>
+          <AlertDescription><ul className="list-disc pl-5">{required.roster.advisories.map((advisory) => <li key={advisory}>{advisory}</li>)}</ul></AlertDescription>
+        </StatusAlert> : null}
+      </>}
+      routeNote={required.ad_hoc.composes.length ? <p className="text-muted-foreground text-xs">
+        On the ad-hoc route the launcher composes {required.ad_hoc.composes.length} {required.ad_hoc.composes.length === 1 ? "body" : "bodies"} itself: {required.ad_hoc.composes.join(", ")}.
+      </p> : null}
+      footerNote="A body this configuration composes is also under what a session loads below, where it can be read."
+    />
+  </section>
+}
 
-    {required.roster.advisories.length ? <StatusAlert status="attention">
-      <AlertTitle>A directive nothing can classify</AlertTitle>
-      <AlertDescription><ul className="list-disc pl-5">{required.roster.advisories.map((advisory) => <li key={advisory}>{advisory}</li>)}</ul></AlertDescription>
-    </StatusAlert> : null}
+/* One configured agent the roster gives no loop.
 
-    {contract.items.length ? contract.items.map((item) => <ContractLine key={item.rel} item={item} />)
-      : contract.unknown ? null : <p className="text-muted-foreground text-xs">This profile names no estate instruction file, so the contract is empty — which is not the same as unknown.</p>}
+   The same contract block as a seat's, on the one route configured for it.
+   There is no roster entry, so the roster route's refusal — "add this line to
+   [loops.<agent>]" — is a remedy nobody can write here, and printing it would
+   send a reader to edit a section that does not exist (H-3912). What this
+   agent's launch actually does is compose, so that is what is shown.
 
-    <h4 className="text-xs font-medium tracking-wide uppercase">By the route it arrives on</h4>
-    {contract.routes.map((route) => <p key={route.route} className="text-muted-foreground text-xs">
-      <span className="text-foreground font-medium">{route.route}</span> — {route.configured ? "configured" : "not configured here"} · {route.rule}. {route.note}
-    </p>)}
-    {required.ad_hoc.composes.length ? <p className="text-muted-foreground text-xs">
-      On the ad-hoc route the launcher composes {required.ad_hoc.composes.length} {required.ad_hoc.composes.length === 1 ? "body" : "bodies"} itself: {required.ad_hoc.composes.join(", ")}.
-    </p> : null}
+   No state, no spend and no receipt: none of them exist without a loop, and
+   blanks in their place would read as a fault rather than as an absence. */
+function AgentWithoutLoopRecord({ agent }: { agent: AgentWithoutLoop }) {
+  const state = agentContractState(agent)
+  return <section className="flex flex-col gap-3 border-l pl-3" aria-label={`${agent.id} required context`} data-agent-without-loop={agent.id}>
+    <div className="flex flex-wrap items-baseline gap-2">
+      <h3 className="text-sm font-medium">{agent.id}</h3>
+      <Badge variant="outline">no Rev loop</Badge>
+      <StatusBadge status={requiredContextRole(state)}>{CONTRACT_WORD[state]}</StatusBadge>
+    </div>
 
+    <ContractBody
+      contract={agent.contract}
+      alerts={<>
+        {agent.ad_hoc.failures.length ? <StatusAlert status="failure">
+          <AlertTitle>A session described from this profile cannot be given what it claims</AlertTitle>
+          <AlertDescription><ul className="list-disc pl-5">{agent.ad_hoc.failures.map((failure) => <li key={failure}>{failure}</li>)}</ul></AlertDescription>
+        </StatusAlert> : null}
+
+        {agent.ad_hoc.advisories.length ? <StatusAlert status="attention">
+          <AlertTitle>A directive nothing can classify</AlertTitle>
+          <AlertDescription><ul className="list-disc pl-5">{agent.ad_hoc.advisories.map((advisory) => <li key={advisory}>{advisory}</li>)}</ul></AlertDescription>
+        </StatusAlert> : null}
+      </>}
+      routeNote={agent.ad_hoc.composes.length ? <p className="text-muted-foreground text-xs">
+        A session described from this profile is given {agent.ad_hoc.composes.length} {agent.ad_hoc.composes.length === 1 ? "body" : "bodies"} by the launcher itself: {agent.ad_hoc.composes.join(", ")}.
+      </p> : null}
+      footerNote="No run of this agent is measured here, because measurement follows a loop — the contract is policy, and nothing on this page claims a session received it."
+    />
+  </section>
+}
+
+/* Every configured agent with no loop, and the boundary of that claim.
+
+   The roster holds loops, so for every launch before this the page counted its
+   loops and called them the configured members — while four crew constitutions
+   and four of GP's had contracts no surface could read. The roots searched and
+   anything known to be missing are printed, so the completeness claim is one a
+   reader can check instead of take. */
+export function AgentsWithoutLoops({ agents }: { agents: AgentDiscovery | undefined }) {
+  return <section className="flex flex-col gap-3" aria-label="Configured agents with no Rev loop">
+    <h2 className="text-xs font-medium tracking-wide uppercase">Configured agents with no Rev loop</h2>
+    {/* A document assembled without this half is an UNKNOWN, and it must not
+        read as "every configured agent has a loop" — the same distinction the
+        contract keeps between an undeliverable one and an agent that requires
+        nothing. Named here rather than thrown, so one absent field does not
+        take the rest of the page down with it. */}
+    {!agents ? <StatusAlert status="attention">
+      <AlertTitle>This reading is missing from the document</AlertTitle>
+      <AlertDescription>
+        Whether this installation configures an agent with no Rev loop was not answered by the server that assembled this
+        document. That is unknown, not none — the table above is still every seat that has a loop.
+      </AlertDescription>
+    </StatusAlert> : <>
     <p className="text-muted-foreground text-xs">
-      Contract {contract.version} · derivation {contract.derivation} · from {contract.authority.path}. This is the policy the launcher
-      enforces, not evidence that any session received it — a delivery receipt names this version to say which reading it is about.
-      A body this configuration composes is also under what a session loads below, where it can be read.
+      {agents.without_loops.length === 0
+        ? "Every constitution configured beside the roster's own has a loop."
+        : `${agents.without_loops.length} ${agents.without_loops.length === 1 ? "constitution sits" : "constitutions sit"} beside the ones the roster names with no [loops.<agent>] entry of their own. They cannot be launched from the roster, so what each would be given is the ad-hoc reading below.`}
+      {" "}Found by searching {agents.roots.join(", ")} — the directory each configured constitution lives in. Nothing here takes a path from a request.
     </p>
+
+    {agents.incomplete.length ? <StatusAlert status="attention">
+      <AlertTitle>This list may be missing an agent</AlertTitle>
+      <AlertDescription><ul className="list-disc pl-5">{agents.incomplete.map((reason) => <li key={reason}>{reason}</li>)}</ul></AlertDescription>
+    </StatusAlert> : null}
+
+    {agents.without_loops.map((agent) => <AgentWithoutLoopRecord key={agent.constitution} agent={agent} />)}
+    </>}
   </section>
 }
 
@@ -545,6 +683,7 @@ export function TeamView({ data, period, onPeriodChange }: { data: TeamData; per
   ]).filter((file) => file.state === "over" || file.state === "unreadable")
   const refused = data.loops.filter((member) => contractState(member.required_context) === "refused")
   const contradicted = data.loops.filter((member) => evidenceState(member.required_context_evidence) === "contradicted")
+  const unseated = (data.agents?.without_loops ?? []).filter((agent) => agentContractState(agent) === "refused")
 
   return <>
     {/* The alert's role is the strongest of the roles its own files carry, read
@@ -574,8 +713,24 @@ export function TeamView({ data, period, onPeriodChange }: { data: TeamData; per
       <AlertDescription>{contradicted.map((member) => member.name).join("; ")} — open a member for the launch this is measured from and whether the configuration has changed since.</AlertDescription>
     </StatusAlert> : null}
 
+    {/* And an agent with no loop can be misconfigured too. Its own alert, not
+        folded into the seat refusal above: no loop is down, nothing is being
+        stopped right now, and the remedy is in the profile or the missing body
+        rather than in a roster line. Saying "seats are refused" about one
+        would send a reader looking for a stopped loop that does not exist. */}
+    {unseated.length ? <StatusAlert status="failure">
+      <AlertTitle>{unseated.length} configured {unseated.length === 1 ? "agent with no loop claims context it cannot be given" : "agents with no loop claim context they cannot be given"}</AlertTitle>
+      <AlertDescription>{unseated.map((agent) => agent.id).join("; ")} — no loop is stopped by this; a session described from one of these profiles would be. The detail is below the table.</AlertDescription>
+    </StatusAlert> : null}
+
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-muted-foreground text-sm">{data.loops.length} configured {data.loops.length === 1 ? "member" : "members"}</p>
+      {/* Two counts, because one of them used to stand for both: "configured
+          members" counted the loops while four configured agents had no row at
+          all, which is the completeness claim R-57 contradicts. */}
+      <p className="text-muted-foreground text-sm">
+        {data.loops.length} configured {data.loops.length === 1 ? "member" : "members"} with a Rev loop
+        {data.agents?.without_loops.length ? ` · ${data.agents.without_loops.length} configured without one` : null}
+      </p>
       <div className="flex flex-wrap gap-1" role="group" aria-label="Usage period">
         {data.periods.map((option) => <Button
           key={option}
@@ -623,16 +778,13 @@ export function TeamView({ data, period, onPeriodChange }: { data: TeamData; per
       Configured context is what a session is set up to load, not an observed live window; token figures are measured
       with {data.tokenizer} and exclude what no one here can count. {data.basis.dollars} {data.basis.coverage}
     </p>
-    {/* The boundary of "every configured agent", said rather than left to be
-        inferred from the count. A seat with no Rev loop is not configured here
-        at all, so its contract is derived from its constitution at the launch
-        that describes it — there is nothing for this page to be wrong about,
-        and claiming coverage of it would be. */}
-    <p className="text-muted-foreground text-xs">
-      Every seat the roster gives a Rev loop. A session described ad hoc — a meeting with a seat that has no loop — carries no
-      roster record here; its required-context contract is derived from its constitution at that launch, and the summon route
-      is served outside Helmo entirely.
-    </p>
+    {/* The boundary of "every configured agent" — now a section rather than a
+        sentence excusing its absence. The table above is every seat with a
+        loop, with its state, spend and receipts; this is every other
+        constitution this installation configures, with the one thing it
+        has. The summon route is still served outside Helmo, which each
+        contract's own route block says in its own words. */}
+    <AgentsWithoutLoops agents={data.agents} />
 
     <Sheet open={!!open} onOpenChange={(next) => { if (!next) setOpenId("") }}>
       <SheetContent

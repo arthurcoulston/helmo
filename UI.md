@@ -674,6 +674,22 @@ already fails. `tight` and `uncapped` stay neutral — a file deliberately kept
 near its cap is the system working. No whole-session cap is shown, because none
 is configured and a model's context window is not one.
 
+**Below the table, every configured agent the roster gives no loop.** Its own
+section rather than rows in the table, because none of the table's columns
+exists for one: no live state, no spend window, no measured inventory, no
+receipt. What it shows is the contract, drawn by the same `ContractBody` a
+seat's uses — one rendering, for the same reason there is one derivation: the
+same bytes must not read two ways on two blocks. The route readings are the
+caller's, so a refusal here never prints a roster line nobody can write, and
+the footer says no run of it is measured rather than leaving a reader to read
+silence as a clean receipt. The count beside the period buttons now states
+both numbers, because one of them used to stand for both. A refused agent gets
+its own page alert, not the seat alert: no loop is stopped by it, and "seats
+are refused" would send a reader looking for a stopped loop that does not
+exist. An absent `agents` field is drawn as an amber unknown — "unknown, not
+none" — since a page claiming every configured agent has a loop, on no basis,
+is the same complete-looking surface the incident was.
+
 **The four status colors are in.** Work's state and signal badges, Roadmap's
 state badges, the three awaiting-request chips, Runtime's supervisor, loop
 states and usage severities, and every alert now read in the approved roles;

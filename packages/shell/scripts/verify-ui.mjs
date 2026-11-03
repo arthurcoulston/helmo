@@ -52,7 +52,26 @@ writeFileSync(join(seatTree, 'memory/MEMORY.md'), '---\ncap_tokens: 1200\n---\nT
 /* Large enough that counting the corpus as startup context would be obvious on
    the page — which is the distinction the view exists to keep. */
 for (let i = 0; i < 12; i += 1) writeFileSync(join(seatTree, `memory/lesson-${i}.md`), `A fixture lesson about ${i}.\n`.repeat(60));
-writeFileSync(join(dir, 'runtime/constitutions/well-found.md'), '---\ncap_tokens: 400\n---\nA fixture seat whose configuration is in good order.');
+/* `well-found` lives where a real seat does — `agents/<name>/PROFILE.md`, with
+   a doctrine directory above it — because "every configured agent with no Rev
+   loop" is found by looking BESIDE the roster's own constitutions, and on a
+   roster whose constitutions sit in one flat directory that section renders
+   nothing and passes every assertion below by being absent. Relocating a seat
+   rather than adding one keeps the six seats every roster reading here counts.
+   The live installation has four such agents and GP's has four; this fixture
+   has two, one in each state that takes colour. */
+const estate = join(dir, 'runtime/estate');
+mkdirSync(join(estate, 'doctrine'), { recursive: true });
+writeFileSync(join(estate, 'doctrine/fixture-doctrine.md'), 'A fixture estate instruction body a profile can require.');
+for (const [name, text] of Object.entries({
+  'well-found': '---\ncap_tokens: 400\n---\nA fixture seat whose configuration is in good order.',
+  'fixture-no-loop': 'A fixture agent the roster gives no loop. When you start, load `doctrine/fixture-doctrine.md`.',
+  'fixture-no-loop-broken': 'A fixture agent whose claim nothing can answer. When you start, load `doctrine/absent-doctrine.md`.',
+})) {
+  mkdirSync(join(estate, 'agents', name), { recursive: true });
+  writeFileSync(join(estate, 'agents', name, 'PROFILE.md'), text);
+}
+const wellFound = JSON.stringify(join(estate, 'agents/well-found/PROFILE.md'));
 writeFileSync(join(dir, 'runtime/constitutions/fixture-skill.md'), 'A fixture roster skill, appended to the constitution at spawn.');
 writeFileSync(join(dir, 'runtime/constitutions/over-cap.md'), `---\ncap_tokens: 5\n---\n${'A fixture profile written past its ratified cap. '.repeat(30)}`);
 appendFileSync(join(dir, 'runtime/roster.toml'), [
@@ -62,7 +81,7 @@ appendFileSync(join(dir, 'runtime/roster.toml'), [
   `cwd = ${JSON.stringify(seatTree)}`,
   'runtime = "claude"',
   'model = "fixture-model"',
-  'constitution = "constitutions/well-found.md"',
+  `constitution = ${wellFound}`,
   'skills = ["constitutions/fixture-skill.md"]',
   `memory_dir = ${JSON.stringify(join(seatTree, 'memory'))}`,
   '',
@@ -99,14 +118,14 @@ appendFileSync(join(dir, 'runtime/roster.toml'), [
   `cwd = ${JSON.stringify(seatTree)}`,
   'runtime = "claude"',
   'model = "fixture-model"',
-  'constitution = "constitutions/well-found.md"',
+  `constitution = ${wellFound}`,
   '',
   '[loops.pair]',
   'workstream = "fixture"',
   `cwd = ${JSON.stringify(seatTree)}`,
   'runtime = "claude"',
   'model = "fixture-model"',
-  'constitution = "constitutions/well-found.md"',
+  `constitution = ${wellFound}`,
   '',
   // A second session in one seat. Its own writable checkout, because the
   // roster refuses to load two same-seat workers sharing one.
@@ -117,7 +136,7 @@ appendFileSync(join(dir, 'runtime/roster.toml'), [
   `cwd = ${JSON.stringify(join(dir, 'runtime/seat-2'))}`,
   'runtime = "claude"',
   'model = "fixture-model"',
-  'constitution = "constitutions/well-found.md"',
+  `constitution = ${wellFound}`,
   '',
 ].join('\n'));
 /* The live states. A marker naming a pid that is really alive — this process —
@@ -925,6 +944,40 @@ try {
   const skillsSegment = Number((await teamSheet.getByText(/^Skills [\d,]+$/).innerText()).match(/([\d,]+)/)[1].replace(/,/g, ''));
   assert.ok(framing > 0, 'the skill headers must be counted, not reported as a zero');
   assert.equal(skillsSegment, skillFile + framing, `the Skills segment (${skillsSegment}) must be the one fixture skill (${skillFile}) plus its header (${framing})`);
+
+  /* Every configured agent the roster gives NO loop, which the table above
+     cannot hold: a row's state, spend, inventory and receipt all come from
+     having a loop. The live roster has four of these and GP's has four, and
+     before this section the page counted its loops and called them the
+     configured members (H-3933). Asserted on the rendered page because an
+     absent section passes a JSON test by having nothing to disagree with. */
+  await page.keyboard.press('Escape');
+  const unseated = page.getByRole('region', { name: 'Configured agents with no Rev loop' });
+  await unseated.getByText(/2 constitutions sit beside the ones the roster names/).waitFor();
+  /* The honoured one: the ad-hoc route is the only one configured for it, and
+     what it would be GIVEN is stated — never a roster line to add, because
+     there is no [loops.<agent>] section to add it to (H-3912). */
+  const honoured = unseated.locator('[data-agent-without-loop="fixture-no-loop"]');
+  await honoured.getByText('no Rev loop').waitFor();
+  await honoured.getByText(/given 1 body by the launcher itself/).waitFor();
+  await honoured.getByText(/roster — not configured here/).waitFor();
+  await honoured.getByText(/summon — not configured here · unsupported/).waitFor();
+  await honoured.getByText(/No run of this agent is measured here/).waitFor();
+  assert.match(await honoured.getByText(/^Contract [0-9a-f]{16} ·/).innerText(), /derivation/, 'the version a receipt would name is on the page, or no evidence could say which reading it is about');
+  /* And the one whose claim nothing answers to — red, and at the top of the
+     page, so it does not need this section scrolled to. */
+  const broken = unseated.locator('[data-agent-without-loop="fixture-no-loop-broken"]');
+  assert.equal(
+    await broken.locator('[data-status-role]').filter({ hasText: /launch refused/ }).getAttribute('data-status-role'),
+    'failure', 'an agent whose required body nothing answers to is red on its own block',
+  );
+  const unseatedAlert = page.getByRole('alert').filter({ hasText: 'with no loop claims context it cannot be given' });
+  await unseatedAlert.getByText(/fixture-no-loop-broken/).waitFor();
+  assert.equal(await unseatedAlert.getAttribute('data-status-role'), 'failure');
+  /* Its own alert and not the seat refusal's: no loop is stopped by this, and
+     "seats are refused" would send a reader looking for one that is. */
+  assert.match(await unseatedAlert.innerText(), /no loop is stopped by this/);
+  await page.getByRole('button', { name: "well-found", exact: true }).click();
 
   /* The bounded file route, through the page: a file the inventory names reads,
      and the reading is the file rather than a summary of it. */

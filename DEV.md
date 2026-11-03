@@ -317,6 +317,33 @@ settled from inside itself (H-3911), and no shared cache is read because a
 cache cannot say which writer filled it (H-3627). `view.ts` attaches it rather
 than `team.ts` deriving it, because `startup-context.ts` already imports
 `team.ts` and deriving it there would close an import cycle.
+Beside `loops` and never inside it, the document carries `agents`: every
+constitution this installation configures that no loop launches. The roster
+holds only loops, so for every launch before this "every configured agent" and
+"every loop" were the same list, while four crew constitutions (herald, kron,
+moxie, walker) and four of GP's had contracts no surface could read — under a
+count that called the loops the configured members. A row is not a `Member`:
+state, spend, the measured inventory and a delivery receipt all come from
+having a loop, and reporting each as absent would be a line of blanks that
+reads like a fault. What it carries is the same `contract()` record, from the
+same resolver, at the same version string — crew's at-rest agreement check
+derives these four to the token, which is the cross-check that there is still
+one derivation.
+Only the `ad_hoc` route is configured for one of them. The roster route's
+refusal names the line that fixes it, and here there is no `[loops.<agent>]`
+to add, so reporting that remedy would send a reader to edit a section that
+does not exist (H-3912); `summon` is unsupported as it is everywhere.
+`discoverAgents` takes no path from a caller, because this route is polled and
+a path-taking file reader on it is what H-3004 refuses: the roots are the
+parent of each configured constitution's own directory, and what makes a
+directory an agent is a file by the same name as a configured constitution —
+so an estate that does not call it `PROFILE.md` still works. It claims
+completeness only for the roots it names, and `incomplete` carries every reason
+it may be missing one: a root it could not list, a root past
+`AGENT_DISCOVERY_CEILING`, and a symlinked directory it will not follow — "no
+agent there" and "this did not look" are different answers. A consumer that
+finds the field absent has a document assembled without this half, which the
+view reports as unknown rather than as an estate where every agent has a loop.
 No file's CONTENTS enter the app document: a body is served only by
 `/api/v1/team/members/<seat>/files/<path>`, and only for a path that seat's own
 inventory names, so there is no arbitrary-path reader and no way to reach a file

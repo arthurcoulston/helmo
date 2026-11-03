@@ -21,7 +21,7 @@ import { join } from 'node:path';
 
 const { renderToStaticMarkup } = await import('react-dom/server');
 const React = await import('react');
-const { seatRequiredContext } = await import('../../runtime/src/team.ts');
+const { discoverAgents, seatRequiredContext } = await import('../../runtime/src/team.ts');
 const { RequiredContext, TeamView, contractState } = await import('../src/TeamView.tsx');
 
 const LEADER = 'You are one of three in the leadership of a many-agent team. When you start, load crew\n`doctrine/leadership.md` and the chapters it lists; that expertise is yours to carry.\n';
@@ -63,6 +63,10 @@ function page({ profile, skills = [], doctrine, constitution: override }) {
       period: '7d', periods: ['7d'], tokenizer: 'js-tiktoken o200k_base',
       basis: { dollars: 'Notional.', tokens: 'Metered.', coverage: 'Metered sessions only.' },
       loops: [member],
+      // The real discovery over this fixture's own tree: `mason` is the only
+      // constitution in it, and it is seated. A hand-written empty here would
+      // make the page reading below a test of a stub.
+      agents: discoverAgents({ loops: { mason: loop } }),
     };
     return {
       required,

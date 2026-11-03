@@ -20,8 +20,8 @@
 //   - MEASURED vs UNMEASURED. The CLI's own system prompt, its tool schemas
 //     and the iteration prompt are real tokens nobody here can count. They are
 //     named in `unmeasured` rather than left to read as zero.
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import type { Tiktoken } from 'js-tiktoken';
 import { loadRoster, tokenLogPath, type Roster } from './config.js';
@@ -636,6 +636,130 @@ export function seatSpend(loop: string, period: Period, now = Date.now(), path =
 }
 
 // ---------------------------------------------------------------------------
+// Agents the roster does not seat
+// ---------------------------------------------------------------------------
+
+/** How many directories this surface will consider per root. An agents
+ *  directory holds one entry per agent, so the live estates sit at 14 and 13;
+ *  a root that reads as hundreds is a path pointed somewhere it should not be,
+ *  and deriving a contract for each of them is work a polled route must not do
+ *  on request. Hitting it is reported, never silently absorbed. */
+export const AGENT_DISCOVERY_CEILING = 64;
+
+/** A constitution this installation configures, that no roster loop launches.
+ *
+ *  R-57 asks the surface to show all CONFIGURED agents, and the roster holds
+ *  only loops — so before this, four crew constitutions (herald, kron, moxie,
+ *  walker) and four of GP's had contracts nobody could read on any surface,
+ *  under a heading that counted the loops and called them the members.
+ *
+ *  Only the ad-hoc route is configured for one of these: there is no
+ *  `[loops.<agent>]` entry, so the roster route's refusal — whose remedy is a
+ *  roster line — is not a reading that exists here (H-3912), and `summon` is
+ *  unsupported as it is everywhere. The same `contract()` record, the same
+ *  resolver, the same version string: a reader comparing one of these rows to
+ *  crew's at-rest agreement check gets the same 16 hex characters. */
+export interface AgentWithoutLoop {
+  /** The directory that holds the constitution — the name the estate calls it. */
+  id: string;
+  constitution: string;
+  contract: RequiredContextContract;
+  /** What `rev session-spec --constitution` would do: compose each required
+   *  body it resolves, and fail only on one it cannot. Carries advisories as
+   *  well as failures, because this is the ONLY configured route here — for a
+   *  seated loop the same wording defect is reported under `roster`. */
+  ad_hoc: { failures: string[]; advisories: string[]; composes: string[] };
+}
+
+export interface AgentDiscovery {
+  /** The agents directories searched: the parent of each configured
+   *  constitution's own directory. Printed so the completeness claim below is
+   *  one a reader can check rather than take. */
+  roots: string[];
+  without_loops: AgentWithoutLoop[];
+  /** Every reason this enumeration may be missing an agent. Empty means the
+   *  list is complete for the roots named, which is the only completeness
+   *  anything here claims. */
+  incomplete: string[];
+}
+
+/** Where agents live, according to the roster's own constitutions, and what a
+ *  constitution is called there.
+ *
+ *  No new configuration and no path from a caller: the roots are derived from
+ *  paths this installation already trusts enough to compose into a system
+ *  prompt. A resolver endpoint taking a constitution path would be a
+ *  path-taking file reader on a route the dashboard polls, which this surface
+ *  refuses by design (H-3004) — so what makes a directory an agent is that it
+ *  sits beside a configured one and holds a file by the same name. */
+export function agentRoots(roster: Roster): Map<string, Set<string>> {
+  const roots = new Map<string, Set<string>>();
+  for (const l of Object.values(roster.loops)) {
+    if (!l.constitution) continue;
+    const path = resolve(l.constitution);
+    const dir = dirname(path);
+    const root = dirname(dir);
+    // A constitution at a filesystem root, or directly inside one, names no
+    // directory of siblings — there is nothing to enumerate beside it.
+    if (root === dir || dir === path) continue;
+    const names = roots.get(root) ?? new Set<string>();
+    names.add(basename(path));
+    roots.set(root, names);
+  }
+  return roots;
+}
+
+/** Every configured agent with no loop, and what is known to be missing from
+ *  that list.
+ *
+ *  A symlinked directory is skipped rather than followed: `withFileTypes`
+ *  reports it as a link and not a directory, so a link planted in an agents
+ *  root cannot make this surface walk somewhere the roster never named. It is
+ *  counted in `incomplete` rather than passed over in silence, because "no
+ *  agent there" and "something there this will not follow" are different
+ *  answers. */
+export function discoverAgents(roster: Roster): AgentDiscovery {
+  const seated = new Set(Object.values(roster.loops)
+    .filter((l) => l.constitution).map((l) => resolve(l.constitution)));
+  const roots = agentRoots(roster);
+  const incomplete: string[] = [];
+  const found: AgentWithoutLoop[] = [];
+  for (const [root, filenames] of [...roots].sort(([a], [b]) => a.localeCompare(b))) {
+    let entries;
+    try {
+      entries = readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    } catch (e) {
+      incomplete.push(`${root} could not be listed, so any agent configured there is missing from this list: ${(e as Error).message}`);
+      continue;
+    }
+    const directories = entries.filter((e) => e.isDirectory());
+    // Only a link that COULD hold a constitution is reported. `statSync` reads
+    // the target's type without opening it, and a broken link throws and is
+    // not one — a linked README claiming the list might be missing an agent
+    // would be an incompleteness that cannot exist.
+    const links = entries.filter((e) => e.isSymbolicLink()).filter((e) => {
+      try { return statSync(join(root, e.name)).isDirectory(); } catch { return false; }
+    }).length;
+    if (links) incomplete.push(`${root} holds ${links} linked ${links === 1 ? 'directory' : 'directories'} this surface does not follow, so an agent reached only through one is not listed.`);
+    if (directories.length > AGENT_DISCOVERY_CEILING) {
+      incomplete.push(`${root} holds ${directories.length} directories, past the ${AGENT_DISCOVERY_CEILING} this surface enumerates — it was not searched, so no agent there is listed.`);
+      continue;
+    }
+    for (const entry of directories) {
+      for (const filename of [...filenames].sort()) {
+        const path = join(root, entry.name, filename);
+        if (seated.has(path) || !existsSync(path)) continue;
+        const io = boundedInstructionIO(path);
+        const c = contract({ name: entry.name, constitution: path }, io, ['ad_hoc']);
+        const adHoc = enforce(c, 'ad_hoc', [path]);
+        found.push({ id: entry.name, constitution: path, contract: c, ad_hoc: { failures: adHoc.failures, advisories: adHoc.advisories, composes: adHoc.compose } });
+      }
+    }
+  }
+  return { roots: [...roots.keys()].sort(), without_loops: found, incomplete };
+}
+
+// ---------------------------------------------------------------------------
 // The document
 // ---------------------------------------------------------------------------
 
@@ -684,6 +808,13 @@ export interface TeamDocument {
   tokenizer: string;
   measured_at: string;
   loops: TeamMemberRow[];
+  /** The configured agents `loops` cannot hold, because the roster only holds
+   *  loops. Beside `loops` and never merged into it: everything a row carries
+   *  — state, spend, the context inventory, a delivery receipt — comes from
+   *  having a loop, and an agent without one would have to report all of it as
+   *  absent. What it does have is a contract, which is the half R-57 asks to
+   *  be visible for every configured agent. */
+  agents: AgentDiscovery;
 }
 
 /** The Team document. `state` comes from the caller because loop state is the
@@ -719,5 +850,6 @@ export async function teamDocument(period: Period, state: (name: string) => stri
     tokenizer: TOKENIZER,
     measured_at: new Date().toISOString(),
     loops,
+    agents: discoverAgents(roster),
   };
 }

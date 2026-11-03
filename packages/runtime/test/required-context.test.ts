@@ -406,15 +406,36 @@ describe('the contract an operator is shown', () => {
     expect(enforce(c, 'roster', []).failures).toEqual([c.unknown]);
   });
 
-  it('declares every route, including the one it does not serve', () => {
+  it('declares every route, including the two it does not serve', () => {
     const c = of('mason');
 
+    // The EXACT list, deliberately: a route added here is a statement about
+    // this runtime's reach, and it should cost a test edit rather than appear.
     expect(c.routes.map((r) => [r.route, r.configured, r.rule])).toEqual([
       ['roster', true, 'refuse'],
       ['ad_hoc', true, 'compose'],
       ['summon', false, 'unsupported'],
+      ['desk', false, 'unsupported'],
     ]);
     expect(c.routes[2].note).toContain('Helmo does not serve the summon route');
+    // `desk` is here because its ABSENCE was the gap, not an omission: the
+    // surface was silent about a session Arthur starts himself, and silence is
+    // what let H-3896 run — an obligation nothing composed, refused or observed
+    // read exactly like a seat that needed nothing.
+    expect(c.routes[3].note).toContain('Helmo does not serve a desk session');
+    expect(c.routes[3].note).toContain('AGENTS.md');
+  });
+
+  it('does not move the contract version when a route is declared', () => {
+    // The one regression 11b could cause. `version` is over the authority and
+    // the items, so every receipt already recorded stays evidence about the
+    // same required set; a version that moved with the route list would mark
+    // every settled launch `mismatched` for a change that required nothing new.
+    const c = of('mason');
+    const narrower = { ...c, routes: c.routes.slice(0, 3) };
+
+    expect(c.version).toBe(narrower.version);
+    expect(c.version).toBe(of('mason').version);
   });
 
   it('is the record the launcher refuses from, not a list beside it', () => {

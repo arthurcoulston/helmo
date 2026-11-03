@@ -4,9 +4,18 @@
 // `required-context.ts` owns the delivery contract — the bodies a launch owes
 // a seat. This module owns the other half the commissioning body asks for:
 // effective policy at the actual cwd and execution boundary, resolved rather
-// than assumed. One axis so far, authorship, because that is the axis with a
-// measured incident behind it (H-3898: 70 off-contract author records among
-// 4,652 commits across nine repos, three seats and two months).
+// than assumed. Three axes, each with a measured incident behind it:
+// authorship (H-3898: 70 off-contract author records among 4,652 commits
+// across nine repos, three seats and two months), memory destination (H-3899:
+// a switch that read as closed for 65 days and applied to no seat session),
+// and capability write scope (H-3900: two tools a loop can never exercise,
+// offered to one on every call it made).
+//
+// All three were enforced before any but the first was visible. H-3933's own
+// closing review found the last two backend-only — proved at the real boundary,
+// stated nowhere a reader could see — which is the H-3896 lesson one layer up:
+// an enforcement nobody can see is indistinguishable from one that is not
+// there.
 //
 // Why a module and not two lines in the shim. The two lines are the easy half.
 // The hard half is that an authorship rule has three ways to be silently
@@ -16,6 +25,8 @@
 // alone. So the resolution is a record with states, the surface shows it, and
 // the pin is a projection of it.
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { writableDestination } from './config.js';
 import { LoopConfig } from './types.js';
 
@@ -274,4 +285,210 @@ export function authorshipEnv(p: AuthorshipPolicy): Record<string, string> {
     env['GIT_AUTHOR_EMAIL'] = p.author.email.value!;
   }
   return env;
+}
+
+// ---------------------------------------------------------------------------
+// The memory-destination axis (H-3899, R-56 item A1)
+// ---------------------------------------------------------------------------
+
+/** The host variable that closes its own memory channel, named once so the
+ *  launcher's env and this record cannot name different switches. */
+export const AUTO_MEMORY_VARIABLE = 'CLAUDE_CODE_DISABLE_AUTO_MEMORY';
+
+/** Where the host would read a project setting at a cwd. The host reads these
+ *  FROM THE SESSION'S OWN CWD ONLY — there is no walk up to the repo root —
+ *  while it derives the memory directory FROM the repo root, and that
+ *  two-root mismatch is the whole of H-3899: a switch sitting at a repo root
+ *  read as closed for 65 days and applied to no seat session. */
+const SETTINGS_FILES = ['settings.json', 'settings.local.json'];
+
+/** What the host reads at one cwd.
+ *
+ *  `closed` — a settings file there sets `autoMemoryEnabled` false.
+ *  `open` — one sets it to something else, which includes a truthy string: a
+ *    value that is not the boolean `false` does not close the channel, and
+ *    reading it as "set, therefore handled" is how a configuration passes a
+ *    check while the host ignores it.
+ *  `unset` — a settings file is there and is silent on the key.
+ *  `absent` — no settings file at this cwd at all.
+ *  `unreadable` — a file nobody can parse, which outranks a close: what the
+ *    host read is not knowable, and the honest answer is not green.
+ *  `no_cwd` — the directory does not exist, so nothing was read. */
+export type AutoMemoryState = 'closed' | 'open' | 'unset' | 'absent' | 'unreadable' | 'no_cwd';
+
+export interface AutoMemorySetting {
+  /** Whatever the effective settings file put under the key — `unknown` and not
+   *  `boolean`, because a value that is not the boolean `false` is exactly what
+   *  the `open` state is for, and a type claiming otherwise invites a consumer
+   *  to trust it as a switch. The STATE is the contract; this is shown so the
+   *  configuration can be inspected. */
+  value: unknown;
+  /** Every settings file that SETS the key, in the host's own precedence
+   *  order — the effective one is the LAST. Kept whole for the reason the
+   *  authorship origins are: an untracked `settings.local.json` that re-opens
+   *  the channel is invisible in the effective value, and no commit shows it.
+   *  The merge is BY KEY, so a local file silent on the key does not undo a
+   *  project file that closes it. */
+  origins: string[];
+  state: AutoMemoryState;
+  note: string;
+}
+
+/** Injectable for the same reason `GitConfigReader` is: stating a
+ *  configuration beats building nine directories to reach six states. */
+export type SettingsReader = (path: string) => string | null;
+
+function settingsReader(): SettingsReader {
+  return (path) => {
+    try {
+      return readFileSync(path, 'utf8');
+    } catch {
+      return null;
+    }
+  };
+}
+
+export function autoMemorySetting(dir: string, read: SettingsReader = settingsReader()): AutoMemorySetting {
+  if (!existsSync(dir)) return { value: null, origins: [], state: 'no_cwd', note: `${dir} does not exist, so nothing was read there.` };
+  const origins: string[] = [];
+  let value: unknown = null;
+  let present = false;
+  for (const name of SETTINGS_FILES) {
+    const file = join(dir, '.claude', name);
+    const text = read(file);
+    if (text === null) continue;
+    present = true;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch (e) {
+      return {
+        value: null,
+        origins,
+        state: 'unreadable',
+        note: `${file} is not valid JSON, so what the host read there is unknown: ${e instanceof Error ? e.message : String(e)}`,
+      };
+    }
+    if (parsed !== null && typeof parsed === 'object' && Object.hasOwn(parsed as object, 'autoMemoryEnabled')) {
+      value = (parsed as { autoMemoryEnabled: unknown }).autoMemoryEnabled;
+      origins.push(file);
+    }
+  }
+  if (origins.length && value === false) {
+    return { value, origins, state: 'closed', note: `autoMemoryEnabled is false in ${origins[origins.length - 1]}, so the host offers a session started here no memory directory of its own.` };
+  }
+  if (origins.length) {
+    return { value, origins, state: 'open', note: `${origins[origins.length - 1]} sets autoMemoryEnabled to ${JSON.stringify(value)}, which is not false, so the host still offers its own directory.` };
+  }
+  if (present) return { value, origins, state: 'unset', note: `a settings file at ${dir} does not set autoMemoryEnabled.` };
+  return { value, origins, state: 'absent', note: `no .claude/settings.json at ${dir}, and the host does not walk up to the repo root to find one.` };
+}
+
+/** Where a session at this seat is told to write durable learning, and by
+ *  what.
+ *
+ *  Two readings and not one, because the two entry routes are closed by
+ *  different things and only one of them ships with a release. `launched` is
+ *  every session THIS launcher starts, closed by the env override regardless
+ *  of cwd. `unlaunched` is a desk session or a summon, which no launcher
+ *  starts and which only the cwd's own project setting can close. A seat can
+ *  be closed on one and open on the other, and reporting a single boolean is
+ *  how 65 days of seat sessions read as covered. */
+export interface MemoryPolicy {
+  cwd: string;
+  real: string;
+  project_setting: AutoMemorySetting;
+  /** The launcher's own override — the record, of which the env the shim sets
+   *  is a projection. */
+  launcher: { variable: string; value: string };
+  launched: 'closed' | 'open';
+  unlaunched: 'closed' | 'open' | 'unknown';
+  unknown: string | null;
+  derivation: string;
+}
+
+/** Read at `real` and not at `l.cwd`, for the reason `authorshipPolicy` is: a
+ *  cwd that is a symlink into another checkout reads that checkout's settings,
+ *  and asking the spelled path is how a reader concludes the wrong directory's
+ *  configuration governs. */
+export function memoryPolicy(l: LoopConfig, read: SettingsReader = settingsReader()): MemoryPolicy {
+  let real = l.cwd;
+  let unknown: string | null = null;
+  try {
+    real = writableDestination(l.cwd).real;
+  } catch (e) {
+    unknown = `cwd '${l.cwd}' could not be resolved, so the project setting the host would read there is unknown: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  const setting = unknown === null
+    ? autoMemorySetting(real, read)
+    : { value: null, origins: [], state: 'no_cwd' as AutoMemoryState, note: unknown };
+  // The launcher's value, not a restatement of it: `memoryEnv` projects this
+  // field, so removing the override moves this reading rather than leaving the
+  // surface claiming a closure that no longer happens.
+  const launcher = { variable: AUTO_MEMORY_VARIABLE, value: '1' };
+  return {
+    cwd: l.cwd,
+    real,
+    project_setting: setting,
+    launcher,
+    launched: launcher.value === '1' ? 'closed' : 'open',
+    unlaunched: setting.state === 'closed' ? 'closed'
+      : setting.state === 'open' || setting.state === 'unset' || setting.state === 'absent' ? 'open'
+      : 'unknown',
+    unknown,
+    derivation: EXECUTION_POLICY_VERSION,
+  };
+}
+
+/** The environment the launcher sets to hold the policy above — a projection
+ *  of the record, never a second derivation of it.
+ *
+ *  Set for every runtime rather than the claude path alone: a claude-named
+ *  variable is inert in a codex session, and a seat whose choices rotate
+ *  between runtimes would otherwise be covered or not depending on which route
+ *  woke it. */
+export function memoryEnv(p: MemoryPolicy): Record<string, string> {
+  return { [p.launcher.variable]: p.launcher.value };
+}
+
+// ---------------------------------------------------------------------------
+// The capability-scope axis (H-3900, R-56 item B3)
+// ---------------------------------------------------------------------------
+
+/** What the work record withholds from one session identity, as the work
+ *  record itself declares it (`packages/work/src/loop-capabilities.ts`).
+ *
+ *  A reader and not an import: the runtime talks to the work record over a
+ *  process boundary (R-47 C1), so the composed app — which already loads both
+ *  — passes this in. A runtime-only view has no work record to ask and gets
+ *  `unknown`, which is the accurate state rather than a guess. */
+export type LoopCapabilityReader = (session: string) => {
+  unattended: boolean;
+  withheld: { tool: string; because: string }[];
+  derivation: string;
+} | null;
+
+export interface CapabilityPolicy {
+  /** The bound identity this seat's loop iterations carry. The server reads
+   *  this stamp alone — `kind` stays the caller's to state, which is how the
+   *  answer gate was shed before H-3612 — so the stamp is the whole question. */
+  session: string;
+  state: 'resolved' | 'unknown';
+  unattended: boolean | null;
+  withheld: { tool: string; because: string }[];
+  unknown: string | null;
+  derivation: string | null;
+}
+
+export function capabilityPolicy(session: string, read?: LoopCapabilityReader): CapabilityPolicy {
+  const unresolved = (why: string): CapabilityPolicy => ({ session, state: 'unknown', unattended: null, withheld: [], unknown: why, derivation: null });
+  if (!read) return unresolved('this surface is served without the work record, so what it withholds from this identity cannot be read here.');
+  let reading: ReturnType<LoopCapabilityReader>;
+  try {
+    reading = read(session);
+  } catch (e) {
+    return unresolved(`the work record could not answer what it withholds from '${session}': ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (!reading) return unresolved(`the work record this installation is configured against does not declare a capability scope, so nothing here can say what it withholds from '${session}'.`);
+  return { session, state: 'resolved', unattended: reading.unattended, withheld: reading.withheld, unknown: null, derivation: reading.derivation };
 }

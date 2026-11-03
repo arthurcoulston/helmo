@@ -4,6 +4,7 @@ import type { IncidentPatch } from './incidents.js';
 import type { RecordedValue } from './issues.js';
 import { EVENT_PAGE } from './presentation.js';
 import { localRecordRef, qualifiedRecordRef } from './reference.js';
+import { UNATTENDED_WITHHELD } from './loop-capabilities.js';
 import { revLoopIteration, Store } from './store.js';
 import { Actor, ACTOR_KINDS, BLAST_RADII, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, CONFIDENCES, DEP_TYPES, EVIDENCE_ROLES, HelmoError, STATUSES, Ticket, writingActor } from './types.js';
 import { HELMO_VERSION } from '@helmo/core';
@@ -769,11 +770,27 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
   //
   // Registered and then removed, rather than registered conditionally, so the
   // two definitions stay in their place in the one source of truth and the
-  // whole of what a loop is not offered is these three lines. It reads the same
+  // whole of what a loop is not offered is these lines. It reads the same
   // predicate the store refuses on, so the catalog and the refusal cannot drift
   // apart; the refusals still stand for a loop reaching either through the CLI.
   // Untouched: attended sessions, and remote callers, which bind no identity.
-  if (revLoopIteration(envActor)) for (const tool of [answerTool, steerTool]) tool.remove();
+  //
+  // Removed BY NAME from `UNATTENDED_WITHHELD`, which is also what the Team
+  // surface reports (H-3933 increment 11a): the declaration and the catalog are
+  // one list, so a tool named there without a registration here throws at
+  // server construction rather than being advertised as withheld while it is
+  // still served.
+  if (revLoopIteration(envActor)) {
+    const removable: Record<string, { remove: () => void }> = {
+      helmo_answer_ticket: answerTool,
+      helmo_set_workstream: steerTool,
+    };
+    for (const { tool } of UNATTENDED_WITHHELD) {
+      const registered = removable[tool];
+      if (!registered) throw new Error(`UNATTENDED_WITHHELD names '${tool}', which this server does not register — the declaration and the catalog have drifted.`);
+      registered.remove();
+    }
+  }
 
   return server;
 }

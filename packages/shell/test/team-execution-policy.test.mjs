@@ -25,6 +25,11 @@ const React = await import('react');
 const { seatExecutionPolicy } = await import('../../runtime/src/team.ts');
 const { gitConfigReader } = await import('../../runtime/src/execution-policy.ts');
 const { ExecutionPolicy, TeamView, authorshipState } = await import('../src/TeamView.tsx');
+// The work record's own declaration, which the composed server hands the Team
+// routes. Imported here rather than stated, for the same reason the git
+// identity is read rather than stubbed: a stated list would prove the fixture
+// renders, and the finding is that the surface showed no list at all.
+const { loopCapabilities } = await import('../../work/src/loop-capabilities.ts');
 
 const made = [];
 /** A real repository with a stated identity, because the resolver asks git and
@@ -48,7 +53,7 @@ function loop(cwd) {
   };
 }
 
-function policyFor(cwd) {
+function policyFor(cwd, caps) {
   // GIT_CONFIG_GLOBAL/NOSYSTEM so the machine running the test does not supply
   // the identity the fixture is meant to state — a test that passes because
   // Arthur's own `.gitconfig` answered proves nothing about a seat elsewhere.
@@ -56,7 +61,7 @@ function policyFor(cwd) {
   process.env.GIT_CONFIG_GLOBAL = join(tmpdir(), 'team-exec-no-such-gitconfig');
   process.env.GIT_CONFIG_NOSYSTEM = '1';
   try {
-    return seatExecutionPolicy(loop(cwd), gitConfigReader());
+    return seatExecutionPolicy(loop(cwd), gitConfigReader(), caps);
   } finally {
     if (prev.g === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = prev.g;
     if (prev.s === undefined) delete process.env.GIT_CONFIG_NOSYSTEM; else process.env.GIT_CONFIG_NOSYSTEM = prev.s;
@@ -210,3 +215,130 @@ describe('the row', () => {
 });
 
 process.on('exit', () => { for (const dir of made) rmSync(dir, { recursive: true, force: true }); });
+
+/** A `.claude` settings file at a cwd, written where the host would read it —
+ *  at the session's own directory, never at the repo root. */
+function settings(cwd, name, body) {
+  mkdirSync(join(cwd, '.claude'), { recursive: true });
+  writeFileSync(join(cwd, '.claude', name), body);
+}
+
+describe('the memory-destination axis, as a reader sees it (H-3899)', () => {
+  it('separates what the launcher closes from what only the cwd can close', () => {
+    // The reading that went unseen for 65 days. The launcher's own override
+    // covers every session it starts; a desk session or a summon here is
+    // closed by nothing, and a single answer for both is what let a switch at
+    // a repo root read as closed for a seat the host never read it for.
+    const { cwd } = repo({});
+    const out = text(render(React.createElement(ExecutionPolicy, { policy: policyFor(cwd) })));
+    assert.match(out, /sessions this launcher starts host memory closed/);
+    assert.match(out, /CLAUDE_CODE_DISABLE_AUTO_MEMORY=1/);
+    assert.match(out, /a desk session or a summon here host memory open/);
+    // And it says WHY, in the host's own rule rather than as a verdict.
+    assert.match(out, /does not walk up to the repo root/);
+  });
+
+  it('reads the switch at the cwd the host actually reads, not at the repo root', () => {
+    const { dir, cwd } = repo({});
+    settings(dir, 'settings.json', '{"autoMemoryEnabled": false}');
+    const atRoot = policyFor(cwd);
+    assert.equal(atRoot.memory.project_setting.state, 'absent');
+    assert.equal(atRoot.memory.unlaunched, 'open');
+    settings(cwd, 'settings.json', '{"autoMemoryEnabled": false}');
+    const atCwd = policyFor(cwd);
+    assert.equal(atCwd.memory.project_setting.state, 'closed');
+    assert.equal(atCwd.memory.unlaunched, 'closed');
+    const out = text(render(React.createElement(ExecutionPolicy, { policy: atCwd })));
+    assert.match(out, /a desk session or a summon here host memory closed/);
+  });
+
+  it('shows an untracked local file that re-opens the channel, rather than losing it in the answer', () => {
+    // `settings.local.json` is untracked, outranks `settings.json`, and no
+    // commit shows it — the same reason the authorship origins are kept whole.
+    const { cwd } = repo({});
+    settings(cwd, 'settings.json', '{"autoMemoryEnabled": false}');
+    settings(cwd, 'settings.local.json', '{"autoMemoryEnabled": true}');
+    const policy = policyFor(cwd);
+    assert.equal(policy.memory.project_setting.state, 'open');
+    assert.equal(policy.memory.project_setting.origins.length, 2);
+    const out = text(render(React.createElement(ExecutionPolicy, { policy })));
+    assert.match(out, /settings\.local\.json/);
+    assert.match(out, /Merged by key, last wins/);
+  });
+
+  it('does not let a local file silent on the key undo a committed close', () => {
+    // The host merges BY KEY. A local file that sets other things leaves the
+    // close standing, and reading whole-file precedence here would report a
+    // seat as open that is in fact closed.
+    const { cwd } = repo({});
+    settings(cwd, 'settings.json', '{"autoMemoryEnabled": false}');
+    settings(cwd, 'settings.local.json', '{"permissions": {}}');
+    assert.equal(policyFor(cwd).memory.project_setting.state, 'closed');
+  });
+
+  it('refuses to read a value that is not false as a closure', () => {
+    const { cwd } = repo({});
+    settings(cwd, 'settings.json', '{"autoMemoryEnabled": "false"}');
+    const policy = policyFor(cwd);
+    assert.equal(policy.memory.project_setting.state, 'open');
+    assert.match(text(render(React.createElement(ExecutionPolicy, { policy }))), /which is not false/);
+  });
+
+  it('says a settings file nobody can parse is unknown, never closed', () => {
+    const { cwd } = repo({});
+    settings(cwd, 'settings.json', '{oops');
+    const policy = policyFor(cwd);
+    assert.equal(policy.memory.project_setting.state, 'unreadable');
+    assert.equal(policy.memory.unlaunched, 'unknown');
+    const out = text(render(React.createElement(ExecutionPolicy, { policy })));
+    assert.match(out, /cannot be determined here/);
+    assert.match(out, /not valid JSON/);
+  });
+});
+
+describe('the capability-scope axis, as a reader sees it (H-3900)', () => {
+  it("names the tools the work record withholds, and why each is refused", () => {
+    const { cwd } = repo({});
+    const policy = policyFor(cwd, loopCapabilities);
+    assert.equal(policy.capabilities.state, 'resolved');
+    assert.equal(policy.capabilities.unattended, true);
+    const out = text(render(React.createElement(ExecutionPolicy, { policy })));
+    for (const tool of ['helmo_answer_ticket', 'helmo_set_workstream']) assert.match(out, new RegExp(tool));
+    assert.match(out, /an answer is the human's decision/);
+    assert.match(out, /steering the stream you draw work from/);
+    // The identity it is about, and the reason the stamp is the whole
+    // question — a surface naming a seat instead would describe an identity
+    // the fleet may not launch.
+    assert.match(out, /rev:mason/);
+    assert.match(out, /stating a different kind does not make an iteration/);
+    // And the escalation routes a loop does keep, so a reader does not read a
+    // narrowed catalog as a loop that cannot raise anything.
+    assert.match(out, /escalation routes a loop does have/);
+  });
+
+  it('says it cannot tell when it is served without the work record', () => {
+    // The state this axis exists to keep apart from a scope of none: a runtime
+    // serving Team without the work record has nothing to ask, and answering
+    // "nothing withheld" would be the invisible enforcement again, inverted.
+    const { cwd } = repo({});
+    const policy = policyFor(cwd);
+    assert.equal(policy.capabilities.state, 'unknown');
+    assert.deepEqual(policy.capabilities.withheld, []);
+    const markup = render(React.createElement(ExecutionPolicy, { policy }));
+    assert.match(markup, /attention/);
+    const out = text(markup);
+    assert.match(out, /capability scope unknown/);
+    assert.match(out, /served without the work record/);
+    assert.doesNotMatch(out, /helmo_answer_ticket/);
+  });
+
+  it('states the axes this installation answers about', () => {
+    // How increment 10 measured the gap by hand: every seat answered
+    // ["authorship"]. A consumer asking the same question about a fourth axis
+    // reads the list rather than inferring it from a missing field.
+    const { cwd } = repo({});
+    const policy = policyFor(cwd, loopCapabilities);
+    assert.deepEqual(policy.axes, ['authorship', 'memory', 'capabilities']);
+    assert.match(text(render(React.createElement(ExecutionPolicy, { policy }))), /Axes stated by this installation: authorship, memory, capabilities/);
+  });
+});

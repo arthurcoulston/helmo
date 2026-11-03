@@ -4,6 +4,7 @@ import { roadmapNow } from '../roadmap-now.mjs';
 import { appRequest, shellRequest } from '../../app/server.mjs';
 import { activitySnapshot, archiveCursor, checkInSnapshot, historySnapshot, incidentNoticesSnapshot, incidentSnapshot, incidentsSnapshot, issuesSnapshot, resultsSnapshot, runwaySnapshot, workHealth, workListening, workRequest, workSnapshot, workTickets } from '../../work/dist/view.js';
 import { resultDisplay, seatWork } from '../../work/dist/presentation.js';
+import { loopCapabilities } from '../../work/dist/loop-capabilities.js';
 import { roadmapHealth, roadmapRequest, roadmapSnapshot } from '../../roadmap/dist/view.js';
 import { AUTHORIZED, statusReading } from '../../roadmap/dist/types.js';
 import { runtimeRequest, runtimeSnapshot, teamFile, teamMember, teamNowSnapshot, teamPeriod, teamSnapshot } from '../../runtime/dist/view.js';
@@ -299,9 +300,15 @@ const running = await startAppServer(appConfig(), (request, response) => {
     const file = /^\/api\/v1\/team\/members\/([^/?]+)\/files\/([^/?]+)$/.exec(request.url ?? '');
     if (file) return answer(response, 'team', () => teamFile(decodeURIComponent(file[1]), decodeURIComponent(file[2])));
     const member = /^\/api\/v1\/team\/members\/([^/?]+)$/.exec(request.url ?? '');
-    if (member) return answer(response, 'team', () => teamMember(decodeURIComponent(member[1])));
+    // `loopCapabilities` is passed in rather than imported by the runtime: the
+    // runtime talks to the work record over a process boundary (R-47 C1), and
+    // this composed server is the one place that already loads both. Both Team
+    // routes get it, because `team-member-route.test.mjs` compares the two
+    // documents and a half served on one of them is the defect that test
+    // exists for (H-3933).
+    if (member) return answer(response, 'team', () => teamMember(decodeURIComponent(member[1]), loopCapabilities));
     if (/^\/api\/v1\/team(?:\?|$)/.test(request.url ?? '')) {
-      return answer(response, 'team', () => teamSnapshot(teamPeriod(request.url)));
+      return answer(response, 'team', () => teamSnapshot(teamPeriod(request.url), loopCapabilities));
     }
     if (/^\/api\/v1\/overview(?:\?|$)/.test(request.url ?? '')) {
       // Built before the header is written. Overview now counts the roster, and

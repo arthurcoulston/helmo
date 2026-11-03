@@ -291,6 +291,34 @@ export function authorshipRole(state: string): StatusRole | null {
   return null
 }
 
+/** The auto-memory destination at a seat's cwd (packages/runtime
+ *  `execution-policy.ts`).
+ *
+ *  Amber and never red, for every state but `closed`. Nothing is down: a seat
+ *  the launcher starts is closed by the env override whatever the cwd says, so
+ *  what these states govern is the routes no launcher starts — a desk session,
+ *  a summon. But an absence here is exactly the condition H-3899 ran under for
+ *  65 days, where the switch read as closed at a repo root the host never read,
+ *  so leaving it uncoloured is how it goes unlooked-at again. `unreadable` and
+ *  `no_cwd` share the amber: a reading we could not take must not read as a
+ *  closure. */
+export function autoMemoryRole(state: string): StatusRole | null {
+  return state === "closed" ? null : "attention"
+}
+
+/** What the work record withholds from a seat's loop identity
+ *  (packages/work `loop-capabilities.ts`).
+ *
+ *  `unknown` is amber: this surface was served without the work record, so it
+ *  cannot say what that record refuses — and an unanswered question about an
+ *  enforcement must not read like an enforcement of none, which is the whole
+ *  of why this axis is on the page. `resolved` takes no colour either way: a
+ *  withheld capability is the system working, and an attended identity being
+ *  offered everything is correct. */
+export function capabilityScopeRole(state: string): StatusRole | null {
+  return state === "unknown" ? "attention" : null
+}
+
 /** A usage window's severity, in the provider's own escalation words
  *  (packages/runtime `usage.ts`) — never a threshold of ours. "unknown" is a
  *  reading we could not take, which is worth seeing but is not a limit. */

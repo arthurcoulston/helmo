@@ -221,9 +221,18 @@ export interface ContractItem {
   source: ContextSource;
 }
 
-/** Every way a session can arrive. `summon` is here to be declared
- *  unsupported: Helmo neither composes nor observes it. */
-export type EntryRoute = 'roster' | 'ad_hoc' | 'summon';
+/** Every way a session can arrive. `summon` and `desk` are here to be declared
+ *  unsupported: Helmo neither composes nor observes either.
+ *
+ *  `desk` was added because its absence was the gap, not an omission (H-3933
+ *  increment 11b). The commissioning body names "non-roster and desk-route
+ *  guarantees" explicitly, and this surface was silent about a desk session —
+ *  neither supported nor declared unsupported. Silence is the state that let
+ *  H-3896 run for 65 days: an obligation nothing composed, refused or observed
+ *  read exactly like a seat that needed nothing. Declaring it unsupported is a
+ *  statement about this runtime's reach, not a claim about what governs the
+ *  route. */
+export type EntryRoute = 'roster' | 'ad_hoc' | 'summon' | 'desk';
 
 /** How the launch under examination was described, which decides what an
  *  undelivered body means (H-3912) — the two routes Helmo enforces.
@@ -239,7 +248,7 @@ export type EntryRoute = 'roster' | 'ad_hoc' | 'summon';
  *  uncreatable and this route can only fail. The derivation has already
  *  resolved each required body's absolute path, so deliver it instead: the
  *  caller composes what `compose` returns. */
-export type DeliveryRoute = Exclude<EntryRoute, 'summon'>;
+export type DeliveryRoute = Exclude<EntryRoute, 'summon' | 'desk'>;
 
 export interface RouteRule {
   route: EntryRoute;
@@ -272,9 +281,10 @@ const ROUTE_NOTE: Record<EntryRoute, string> = {
   roster: 'A [loops.<agent>] entry declares what arrives. A required body it omits refuses the launch (rc 78, apparatus) naming the line that fixes it, rather than starting a half-instructed session.',
   ad_hoc: 'rev session-spec --cwd --constitution describes the session itself, so there is no declaration to correct: the launcher composes each required body it resolves, and refuses only one it cannot read (H-3912).',
   summon: 'Helmo does not serve the summon route. crew tools/summon-mcp/compose.mjs composes the bodies in its response and crew tools/context-check/delivery.mjs checks that it does; nothing here observes that delivery.',
+  desk: 'Helmo does not serve a desk session: Arthur starts the host CLI himself in a working directory, so nothing here composes a required body, refuses a launch that omits one, or records what arrived. That route is governed by the repo\'s own AGENTS.md routing and its summon skill, and this runtime neither enforces nor observes them.',
 };
 
-const ROUTE_RULE: Record<EntryRoute, RouteRule['rule']> = { roster: 'refuse', ad_hoc: 'compose', summon: 'unsupported' };
+const ROUTE_RULE: Record<EntryRoute, RouteRule['rule']> = { roster: 'refuse', ad_hoc: 'compose', summon: 'unsupported', desk: 'unsupported' };
 
 function digest(text: string): ContextSource['sha256'] {
   return createHash('sha256').update(text, 'utf8').digest('hex');
@@ -363,7 +373,11 @@ export function contract(
     derivation: DERIVATION_VERSION,
     version: contractVersion(authority, items),
     items,
-    routes: (['roster', 'ad_hoc', 'summon'] as EntryRoute[]).map((route) => ({
+    // Every route, listed either way, so a reader learns which are unsupported
+    // rather than inferring coverage from silence. Adding one does NOT move
+    // `version`, which is over the authority and the items: a receipt naming
+    // an earlier contract is still evidence about the same required set.
+    routes: (['roster', 'ad_hoc', 'summon', 'desk'] as EntryRoute[]).map((route) => ({
       route,
       configured: routes.includes(route),
       rule: ROUTE_RULE[route],

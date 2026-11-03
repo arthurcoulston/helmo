@@ -29,7 +29,8 @@ import { contract, enforce, namedReader, type InstructionIO, type RequiredContex
 // Type-only: erased at compile time, so the receipt join can name its shape
 // here without this module importing it at runtime (see the field below).
 import type { ContractEvidence } from './contract-receipt.js';
-import { authorshipPolicy, gitConfigReader, type AuthorshipPolicy, type GitConfigReader } from './execution-policy.js';
+import { authorshipPolicy, capabilityPolicy, gitConfigReader, memoryPolicy, type AuthorshipPolicy, type CapabilityPolicy, type GitConfigReader, type LoopCapabilityReader, type MemoryPolicy, type SettingsReader } from './execution-policy.js';
+import { seatId } from './helm.js';
 import { skillHeader } from './shim.js';
 import type { LoopConfig } from './types.js';
 
@@ -538,18 +539,49 @@ export function seatRequiredContext(l: LoopConfig): SeatRequiredContext {
   };
 }
 
-/** The execution-policy half for one seat, as the surface shows it.
+/** The execution-policy half for one seat, as the surface shows it — all three
+ *  axes R-57 names, because an axis enforced and not shown is one no reader
+ *  can tell from an axis nobody enforced (H-3933 increment 11a).
  *
- *  A wrapper rather than the bare `AuthorshipPolicy`, because this is one axis
- *  of a half that R-57 names three for — authorship, memory destinations
- *  (H-3899) and capability write scope (H-3900). Naming the axis now means the
- *  next one is a field beside it rather than a reshape of every consumer. */
+ *  `axes` is served beside them and is derived from this object's own keys: a
+ *  consumer reading an older installation learns which axes that installation
+ *  states rather than reading a missing field as a policy of none. It is how
+ *  increment 10 measured the gap this closes — every seat on both routes
+ *  answered `["authorship"]` — so the measurement stays available to whoever
+ *  asks the same question about a fourth axis. */
 export interface SeatExecutionPolicy {
+  axes: string[];
   authorship: AuthorshipPolicy;
+  memory: MemoryPolicy;
+  capabilities: CapabilityPolicy;
 }
 
-export function seatExecutionPolicy(l: LoopConfig, read: GitConfigReader): SeatExecutionPolicy {
-  return { authorship: authorshipPolicy(l, read) };
+/** The settings reader for the memory axis, under this surface's bounds rather
+ *  than the launcher's, for the same reason `boundedInstructionIO` is: this
+ *  route is polled, and `readFileSync` on a fifo would hold every other request
+ *  behind it (H-3004, H-3011). A refused or truncated read answers "no file
+ *  here", so the axis reads the host's channel as OPEN rather than as closed —
+ *  the safe direction, since a settings file this installation cannot read is
+ *  not one it can show as a closure. The launcher keeps the plain reader: it is
+ *  not on a polled route, and it is about to act on the answer. */
+function boundedSettingsReader(): SettingsReader {
+  return (path) => {
+    const read = readBounded(path, MEASURE_BYTE_CEILING);
+    return read.ok && !read.truncated ? read.text : null;
+  };
+}
+
+/** @param caps the work record's own capability declaration, passed in because
+ *  the runtime does not import the work record (R-47 C1). Omitted by a
+ *  runtime-only caller, which gets an `unknown` capability state rather than a
+ *  list this file kept. */
+export function seatExecutionPolicy(l: LoopConfig, read: GitConfigReader, caps?: LoopCapabilityReader): SeatExecutionPolicy {
+  const policy = {
+    authorship: authorshipPolicy(l, read),
+    memory: memoryPolicy(l, boundedSettingsReader()),
+    capabilities: capabilityPolicy(seatId(l), caps),
+  };
+  return { axes: Object.keys(policy), ...policy };
 }
 
 // ---------------------------------------------------------------------------
@@ -842,7 +874,7 @@ export interface TeamDocument {
  *  view's own projection (sentinel precedence and pid identity), and a second
  *  derivation of it here is how two surfaces start disagreeing about whether a
  *  loop is running. */
-export async function teamDocument(period: Period, state: (name: string) => string): Promise<TeamDocument> {
+export async function teamDocument(period: Period, state: (name: string) => string, caps?: LoopCapabilityReader): Promise<TeamDocument> {
   const roster = loadRoster();
   // One pass for the whole document: a path several seats' walks share is
   // measured once, and the tokenizer budget is spent across all of them.
@@ -865,7 +897,7 @@ export async function teamDocument(period: Period, state: (name: string) => stri
     profile: `/api/v1/team/members/${encodeURIComponent(l.name)}`,
     context: await seatContext(l, pass),
     required_context: seatRequiredContext(l),
-    execution_policy: seatExecutionPolicy(l, git),
+    execution_policy: seatExecutionPolicy(l, git, caps),
     spend: seatSpend(l.name, period),
   })));
   return {

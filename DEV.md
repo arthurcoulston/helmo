@@ -292,8 +292,15 @@ the body, and this page showed a complete-looking composition the whole time.
 launcher refuses from, because a surface showing a list the enforcement does not
 use is the second derivation R-57 exists to remove. It is policy: neither route
 reading claims a session received anything, `contract.version` is what run
-evidence names to say which reading it is evidence about, and the `summon` route
-is listed as unsupported rather than left silent. `required-context.ts` shares
+evidence names to say which reading it is evidence about, and the `summon` and
+`desk` routes are listed as unsupported rather than left silent — `desk` because
+Arthur starts the host CLI himself and nothing here composes a required body,
+refuses a launch that omits one, or records what arrived. That route was a
+SILENCE on this surface until H-3933 named it, and silence is the state that let
+H-3896 run: an obligation nothing enforced read exactly like a seat that needed
+nothing. Adding a route does not move `contract.version`, which is over the
+authority and the items, so every receipt stays evidence about the same required
+set. `required-context.ts` shares
 its semantics with `crew:tools/context-check/required-set.mjs` deliberately —
 one runtime cannot import the other — so change one and change both; each
 side's cases are the other's.
@@ -321,10 +328,16 @@ Beside both, and never inside either, each seat carries `execution_policy`
 (`execution-policy.ts`): not what a launch delivers to a session, but what the
 machine DOES when that session acts, resolved at the cwd the seat really writes
 to. The contract and the receipt are about delivery; this is about effect, and a
-seat can satisfy either while failing the other. One axis so far — `authorship`
-— and the wrapper names the axis so R-57's memory-destination (H-3899) and
-capability write-scope (H-3900) halves land beside it rather than reshaping
-every consumer. AUTHOR is whose work the commit is and stays the machine's own
+seat can satisfy either while failing the other. THREE axes — `authorship`,
+`memory` and `capabilities` — with `axes` served beside them, derived from the
+record's own keys, so a consumer reading an older installation sees a shorter
+list rather than reading a missing field as a policy of none. All three were
+enforced before any but the first was visible, and H-3933's own closing review
+measured the result: every seat on both routes answered ["authorship"] while two
+axes were in force at the real boundary and stated nowhere. That is the H-3896
+lesson one layer up — an enforcement nobody can see is indistinguishable from one
+that is not there — and it is why an axis now ships with its surface or not at
+all. AUTHOR is whose work the commit is and stays the machine's own
 identity (H-787); COMMITTER is who made it and is the seat. The author half is
 a PIN and not a default because `GIT_COMMITTER_*` outranks `git -c user.name=`,
 so that command landed on the author instead and replaced Arthur in the one
@@ -335,9 +348,37 @@ a command line; `unset` and `unresolvable` are separated off git's own exit
 status; and nothing is invented where nothing resolves, because eight of those
 70 read "Arthur Coulston" with an address every name-based check accepts.
 
-One effect the launcher enforces WITHOUT a surface beside it, because there is
-nothing per-seat to show: every session's environment carries
-`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. The claude host offers a session a memory
+`memory` is where a session at this seat is told to write durable learning, and
+it is TWO readings because the two kinds of entry are closed by different things
+and only one of them ships with a release. `launched` is every session the
+launcher starts, closed by `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` regardless of
+cwd. `unlaunched` is a desk session or a summon, which no launcher starts and
+which only the cwd's own `.claude/settings.json` can close — read at the REAL
+cwd, with `settings.local.json` merged BY KEY in the host's own precedence, so an
+untracked file that re-opens the channel is visible and a local file silent on
+the key does not undo a committed close. A value that is not the boolean `false`
+reads `open`, never "set, therefore handled"; an unparseable file is
+`unreadable` and outranks a close, because what the host read is then not
+knowable. Reporting ONE answer for both kinds of entry is precisely what let a
+switch at a repo root read as closed for 65 days of seat sessions. The env half
+is the record's projection (`memoryEnv`), not a second statement of it, so
+removing the override moves the surface rather than leaving it claiming a
+closure that no longer happens.
+
+`capabilities` is what the work record withholds from this seat's loop identity,
+and the list is the WORK RECORD'S OWN declaration
+(`packages/work/src/loop-capabilities.ts`), passed in by the composed server —
+never a list the runtime keeps. The runtime does not import the work record
+(R-47 C1), so a runtime-only view answers `state: 'unknown'` with the reason,
+which is the accurate state and must never read as a scope of none. The same
+declaration is what `buildServer` removes BY NAME, so a tool named there with no
+registration to match throws at server construction, and
+`loop-capabilities.test.ts` asserts the served difference IS that list rather
+than a literal of its own. The IDENTITY is the question and not the seat name:
+the server reads the `rev:` session stamp alone, because `kind` stays the
+caller's to state and that is how one gate was shed before H-3612.
+
+The claude host offers a session a memory
 directory of its own and names it in the system prompt, derived from the
 session's REPO ROOT while the project setting that closes it is read from the
 session's own CWD — so an estate whose seats live in subdirectories of one repo
@@ -365,7 +406,8 @@ one derivation.
 Only the `ad_hoc` route is configured for one of them. The roster route's
 refusal names the line that fixes it, and here there is no `[loops.<agent>]`
 to add, so reporting that remedy would send a reader to edit a section that
-does not exist (H-3912); `summon` is unsupported as it is everywhere.
+does not exist (H-3912); `summon` and `desk` are unsupported as they are
+everywhere.
 `discoverAgents` takes no path from a caller, because this route is polled and
 a path-taking file reader on it is what H-3004 refuses: the roots are the
 parent of each configured constitution's own directory, and what makes a

@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Store } from '../src/store.js';
 import { buildServer } from '../src/tools.js';
+import { loopCapabilities, UNATTENDED_WITHHELD } from '../src/loop-capabilities.js';
 import { Actor } from '../src/types.js';
 
 // H-3933, acting on H-3900's measurement. Two of Helmo's tools can never be
@@ -55,9 +56,18 @@ describe('a loop is not offered what it will only be refused (H-3933)', () => {
     return names;
   }
 
-  const withheld = ['helmo_answer_ticket', 'helmo_set_workstream'];
+  // Derived, deliberately, and this is the one place in the repo where that is
+  // right: increment 11a made `UNATTENDED_WITHHELD` what the Team surface
+  // REPORTS, so the question is no longer "are these two tools withheld" but
+  // "is the declaration the surface shows the set the server actually
+  // withholds". A literal here would let the two drift in step.
+  const withheld = UNATTENDED_WITHHELD.map((w) => w.tool);
 
   it('withholds exactly the two refused tools from a rev-stamped server', async () => {
+    // The declaration itself, so a tool added to it without a registration to
+    // match is caught here and not by a surface claiming a withholding that
+    // does not happen.
+    expect(withheld).toEqual(['helmo_answer_ticket', 'helmo_set_workstream']);
     const attended = await offered(relay);
     const unattended = await offered(loop);
     expect(attended).toEqual(expect.arrayContaining(withheld));
@@ -84,5 +94,35 @@ describe('a loop is not offered what it will only be refused (H-3933)', () => {
     for (const name of ['helmo_withdraw_human_return', 'helmo_return_to_human', 'helmo_create_ticket']) {
       expect(unattended).toContain(name);
     }
+  });
+});
+
+describe('the declaration the Team surface reads (H-3933 increment 11a)', () => {
+  it('answers about the identity it was asked about, not about a seat name', () => {
+    const live = loopCapabilities('rev:mason:60074:2:1793724211278');
+    expect(live.unattended).toBe(true);
+    expect(live.withheld.map((w) => w.tool)).toEqual(['helmo_answer_ticket', 'helmo_set_workstream']);
+    // Every entry says why it is refused anyway: a surface that lists a
+    // withheld tool without the reason reads as a capability someone removed.
+    for (const w of live.withheld) expect(w.because.length).toBeGreaterThan(20);
+  });
+
+  it('withholds nothing from an attended identity, or from one that binds none', () => {
+    // The negative controls that matter. `null` is every remote caller, and
+    // reading a missing identity as a loop would narrow the phone's whole
+    // surface; a desk stamp is an attended session.
+    for (const session of [null, 'desk-2026-11-03', 'summon-mason-1']) {
+      const reading = loopCapabilities(session);
+      expect(reading.unattended).toBe(false);
+      expect(reading.withheld).toEqual([]);
+    }
+  });
+
+  it('reads the stamp the way the server does, whitespace and all', () => {
+    // One predicate, so a stamp the store would refuse on cannot read as
+    // attended here: `revLoopIteration` trims, and so must this.
+    expect(loopCapabilities(' rev:ward ').unattended).toBe(true);
+    expect(loopCapabilities('').unattended).toBe(false);
+    expect(loopCapabilities('not-rev:mason').unattended).toBe(false);
   });
 });

@@ -403,8 +403,13 @@ function supervised(actor: Actor): boolean {
  *  the tools that refuse on this predicate (`buildServer`, tools.ts): one
  *  reading of what a loop is, so the catalog and the refusal cannot drift
  *  apart. It takes the nullable actor that surface holds — a server with no
- *  bound identity, which is every remote caller, is not a loop. */
-export function revLoopIteration(actor: Actor | null | undefined): boolean {
+ *  bound identity, which is every remote caller, is not a loop.
+ *
+ *  Typed on the one field it reads rather than on `Actor`, so a caller holding
+ *  only an identity string — `loop-capabilities.ts`, reporting what a stamp
+ *  would be refused — asks the same predicate instead of restating the regex.
+ *  Every `Actor` still satisfies it. */
+export function revLoopIteration(actor: { session?: string } | null | undefined): boolean {
   return /^rev:/.test(actor?.session?.trim() ?? '');
 }
 

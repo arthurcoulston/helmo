@@ -30,7 +30,7 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { RecordTable, expandColumn, recordColumn, type RecordColumn } from "./RecordTable"
-import { StatusAlert, StatusBadge, authorshipRole, contextFileRole, contractEvidenceRole, loopStateRole, requiredContextRole, requiredItemRole } from "./Status"
+import { StatusAlert, StatusBadge, authorshipRole, autoMemoryRole, capabilityScopeRole, contextFileRole, contractEvidenceRole, loopStateRole, requiredContextRole, requiredItemRole } from "./Status"
 
 export type FileState = "ok" | "tight" | "over" | "uncapped" | "unreadable"
 export type MeasuredFile = { path: string; name: string; bytes: number; tokens: number; cap: number | null; state: FileState; error?: string }
@@ -70,9 +70,13 @@ export type ContractEvidence = {
 }
 /* The execution-policy half, mirrored from packages/runtime
    `execution-policy.ts`: not what a launch delivers to a session, but what the
-   machine does when that session acts. One axis so far — authorship — and the
-   wrapper names the axis so the memory-destination and capability ones land
-   beside it rather than reshaping this type. */
+   machine does when that session acts. All three axes R-57 names — authorship
+   (H-3898), memory destination (H-3899) and capability write scope (H-3900) —
+   because the first was shown while the other two were enforced and invisible,
+   and an enforcement nobody can see is indistinguishable from one that is not
+   there (H-3933 increment 11a). `axes` is the installation's own list of the
+   axes it states, so an older one reads as answering about fewer rather than
+   as a policy of none. */
 export type IdentityField = { value: string | null; origins: string[]; state: "resolved" | "overridden" | "seat_identity" | "unset" | "unresolvable" }
 export type AuthorshipPolicy = {
   cwd: string; real: string; git_dir: string | null
@@ -81,7 +85,34 @@ export type AuthorshipPolicy = {
   unknown: string | null
   derivation: string
 }
-export type SeatExecutionPolicy = { authorship: AuthorshipPolicy }
+export type AutoMemorySetting = {
+  value: unknown; origins: string[]
+  state: "closed" | "open" | "unset" | "absent" | "unreadable" | "no_cwd"
+  note: string
+}
+export type MemoryPolicy = {
+  cwd: string; real: string
+  project_setting: AutoMemorySetting
+  launcher: { variable: string; value: string }
+  launched: "closed" | "open"
+  unlaunched: "closed" | "open" | "unknown"
+  unknown: string | null
+  derivation: string
+}
+export type CapabilityPolicy = {
+  session: string
+  state: "resolved" | "unknown"
+  unattended: boolean | null
+  withheld: { tool: string; because: string }[]
+  unknown: string | null
+  derivation: string | null
+}
+export type SeatExecutionPolicy = {
+  axes: string[]
+  authorship: AuthorshipPolicy
+  memory: MemoryPolicy
+  capabilities: CapabilityPolicy
+}
 export type SeatSpend = {
   period: string
   since: string | null
@@ -668,7 +699,141 @@ export function ExecutionPolicy({ policy }: { policy: SeatExecutionPolicy }) {
       Read at <code>{a.real}</code>{a.real === a.cwd ? "" : <> (configured as <code>{a.cwd}</code>)</>}
       {a.git_dir ? <>, committing through <code>{a.git_dir}</code></> : ", which is not inside a git repository"}. Derived by <code>{a.derivation}</code>.
     </p>
+
+    <MemoryDestination policy={policy.memory} />
+    <CapabilityScope policy={policy.capabilities} />
+
+    {/* The installation's own list of the axes it states. A consumer reading an
+        older Helmo sees a shorter list rather than a missing field, which is
+        the distinction increment 10 had to measure by hand. */}
+    <p className="text-muted-foreground text-xs">
+      Axes stated by this installation: {policy.axes.join(", ")}.
+    </p>
   </section>
+}
+
+/* Where a session at this seat is told to write durable learning (H-3899).
+
+   Two readings and not one, because the two kinds of entry are closed by
+   different things and only one of them ships with a release. A session the
+   LAUNCHER starts is closed by its env override regardless of cwd. A desk
+   session or a summon is closed only by the cwd's own project setting — and
+   the host reads that setting from the session's cwd alone, with no walk up to
+   the repo root, while it derives the memory directory FROM the repo root.
+   That two-root mismatch is the incident: crew's switch sat at a repo root the
+   host never read for a seat session, so it read as closed for 65 days while
+   every seat was offered the one directory a guard denies every write to. A
+   single boolean here would report exactly the state that went unseen. */
+export function MemoryDestination({ policy }: { policy: MemoryPolicy }) {
+  const setting = policy.project_setting
+  return <div className="flex flex-col gap-2" data-axis="memory">
+    <div className="flex flex-wrap items-baseline gap-2">
+      <h3 className="text-xs font-medium tracking-wide uppercase">Where this seat writes durable learning</h3>
+      {autoMemoryRole(setting.state) === null ? null
+        : <StatusBadge status={autoMemoryRole(setting.state)}>{AUTO_MEMORY_WORD[setting.state]}</StatusBadge>}
+    </div>
+
+    {policy.unknown ? <StatusAlert status="attention">
+      <AlertTitle>No memory destination could be resolved</AlertTitle>
+      <AlertDescription>{policy.unknown}</AlertDescription>
+    </StatusAlert> : null}
+
+    <div className="flex flex-col gap-1 border-l pl-3">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="text-muted-foreground text-xs">sessions this launcher starts</span>
+        <span className="text-sm font-medium">{policy.launched === "closed" ? "host memory closed" : "host memory open"}</span>
+      </div>
+      <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+        The launcher sets <code>{policy.launcher.variable}={policy.launcher.value}</code> for every session of every
+        runtime it starts, whatever its cwd — a claude-named variable is inert in a codex session, and a seat whose
+        choices rotate between runtimes would otherwise be covered or not depending on which route woke it.
+      </p>
+    </div>
+
+    <div className="flex flex-col gap-1 border-l pl-3">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="text-muted-foreground text-xs">a desk session or a summon here</span>
+        <span className="text-sm font-medium">{UNLAUNCHED_WORD[policy.unlaunched]}</span>
+      </div>
+      <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+        No launcher starts those, so only this cwd's own project setting closes the channel — and the host reads it
+        at the cwd alone, never walking up to the repo root. {setting.note}
+        {setting.origins.length > 1 ? ` Merged by key, last wins: ${setting.origins.join(", ")}.` : ""}
+      </p>
+    </div>
+
+    <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+      Read at <code>{policy.real}</code>{policy.real === policy.cwd ? "" : <> (configured as <code>{policy.cwd}</code>)</>}. Derived by <code>{policy.derivation}</code>.
+    </p>
+  </div>
+}
+
+/* One word per auto-memory state, short enough for a badge beside a heading.
+   `unset` and `absent` share a word: on a scan surface they have the same
+   consequence — the host offers its own directory — and two words for one
+   consequence reads as two different problems. The distinction is a state
+   worth having and it is in the note below, which has the room for it. */
+const AUTO_MEMORY_WORD: Record<AutoMemorySetting["state"], string> = {
+  closed: "closed at this cwd",
+  open: "host memory open here",
+  unset: "host memory open here",
+  absent: "host memory open here",
+  unreadable: "settings unreadable",
+  no_cwd: "cwd not found",
+}
+
+const UNLAUNCHED_WORD: Record<MemoryPolicy["unlaunched"], string> = {
+  closed: "host memory closed",
+  open: "host memory open",
+  unknown: "cannot be determined here",
+}
+
+/* What the work record refuses this seat's loop identity, and therefore does
+   not offer it (H-3900).
+
+   The list is the work record's OWN declaration, passed to this surface by the
+   server that loads both — never a list this page keeps. That is the point of
+   the axis: increment 9c narrowed the served catalog and nothing said so
+   anywhere a reader could look, and a page that answered from a literal of its
+   own would be the second derivation R-57 exists to remove, one package over.
+   An installation served without the work record answers `unknown` rather than
+   implying a scope of none. */
+export function CapabilityScope({ policy }: { policy: CapabilityPolicy }) {
+  return <div className="flex flex-col gap-2" data-axis="capabilities">
+    <div className="flex flex-wrap items-baseline gap-2">
+      <h3 className="text-xs font-medium tracking-wide uppercase">What this seat's sessions are not offered</h3>
+      {capabilityScopeRole(policy.state) === null ? null
+        : <StatusBadge status={capabilityScopeRole(policy.state)}>capability scope unknown</StatusBadge>}
+    </div>
+
+    {policy.unknown ? <StatusAlert status="attention">
+      <AlertTitle>This installation cannot say what it withholds</AlertTitle>
+      <AlertDescription>{policy.unknown}</AlertDescription>
+    </StatusAlert> : null}
+
+    <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+      An unattended iteration binds the session identity <code>{policy.session}</code>, and the work record reads that
+      stamp alone: stating a different <code>kind</code> does not make an iteration an orchestrator or the human, which
+      is how one gate was shed before it read the stamp (H-3612).
+      {policy.state === "resolved" && !policy.unattended
+        ? " This identity is not read as an unattended iteration, so nothing is withheld from it."
+        : ""}
+    </p>
+
+    {policy.withheld.length ? <div className="flex flex-col gap-2">
+      {policy.withheld.map((w) => <div key={w.tool} className="flex flex-col gap-1 border-l pl-3" data-withheld={w.tool}>
+        <div className="flex flex-wrap items-baseline gap-2">
+          <code className="text-sm font-medium [overflow-wrap:anywhere]">{w.tool}</code>
+          <Badge variant="outline">not offered</Badge>
+        </div>
+        <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">{w.because}</p>
+      </div>)}
+      <p className="text-muted-foreground text-xs">
+        Withheld because they would only be refused. The escalation routes a loop does have — returning a ticket to
+        Arthur, withdrawing its own ask, filing a new one — are untouched. Derived by <code>{policy.derivation}</code>.
+      </p>
+    </div> : null}
+  </div>
 }
 
 function MemberRecord({ member, basis }: { member: Member; basis: TeamData["basis"] }) {

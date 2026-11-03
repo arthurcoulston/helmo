@@ -132,12 +132,17 @@ describe('required context, as a reader sees it', () => {
     assert.match(section, /not a launch obligation/);
   });
 
-  it('declares the route it does not serve rather than leaving it silent', () => {
+  it('declares the routes it does not serve rather than leaving them silent', () => {
     const { section } = page({ profile: LEADER, skills: ['leadership.md', 'agent-context.md'] });
 
     assert.match(section, /summon<\/span> — not configured here · unsupported/);
     assert.match(section, /Helmo does not serve the summon route/);
     assert.match(section, /roster<\/span> — configured · refuse/);
+    // The desk route, which this page did not mention at all until H-3933
+    // increment 11b — neither supported nor declared unsupported, which is the
+    // state a reader cannot tell from coverage.
+    assert.match(section, /desk<\/span> — not configured here · unsupported/);
+    assert.match(section, /Helmo does not serve a desk session/);
   });
 
   it('says the section is policy, never a receipt', () => {

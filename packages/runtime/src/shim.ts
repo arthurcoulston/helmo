@@ -11,7 +11,7 @@ import { claudeApiConfig, claudeApiSettings, usesClaudeApi } from './claude-api.
 import { reserveApiRun, settleApiRun } from './api-allocation.js';
 import { recordCodexUsage } from './usage.js';
 import { loopActor } from './helm.js';
-import { authorshipEnv, authorshipPolicy } from './execution-policy.js';
+import { authorshipEnv, authorshipPolicy, memoryEnv, memoryPolicy } from './execution-policy.js';
 import { instructionDeliveryReport } from './required-context.js';
 import { GlobalConfig, LoopConfig, ModelPrice, RunChoice, Runtime, SessionResult } from './types.js';
 
@@ -67,10 +67,13 @@ export function cleanEnv(): NodeJS.ProcessEnv {
 // runtime rather than the claude path alone: a claude-named variable is inert
 // in a codex session, and a seat whose choices rotate between runtimes would
 // otherwise be covered or not depending on which route woke it.
+// `execution-policy.ts` owns the resolution and its states — including the
+// cwd's own project setting, which is what governs the routes no launcher
+// starts — and this is a projection of that record, as the authorship pin is.
 export function sessionEnvOverrides(l: LoopConfig): Record<string, string> {
   return {
     ...authorshipEnv(authorshipPolicy(l)),
-    CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    ...memoryEnv(memoryPolicy(l)),
     REV_LOOP: l.name,
     REV_CLI: process.argv[1] ?? '',
     ...installationEnv(),

@@ -11,7 +11,7 @@ import { revHome, loadRoster, stateDir, tokenLogPath } from './config.js';
 import { target } from './install.js';
 import { processObservation, sGet, sHas, sOwner, sValue } from './sentinels.js';
 import { contractEvidence } from './contract-receipt.js';
-import { gitConfigReader } from './execution-policy.js';
+import { gitConfigReader, type LoopCapabilityReader } from './execution-policy.js';
 import { isPeriod, readBounded, seatContext, seatExecutionPolicy, seatRequiredContext, teamDocument, type Period } from './team.js';
 import { teamNow, type HeldWork, type TeamNowData } from './team-now.js';
 
@@ -233,8 +233,8 @@ export function runtimeSnapshot() {
 /** Team's own document. Loop state comes from `state()` here rather than being
  *  re-derived inside team.ts, so Runtime and Team can never disagree about
  *  whether a loop is running. */
-export async function teamSnapshot(period: Period = '7d') {
-  const doc = await teamDocument(period, state);
+export async function teamSnapshot(period: Period = '7d', caps?: LoopCapabilityReader) {
+  const doc = await teamDocument(period, state, caps);
   // The receipt half, attached here: the join reads startup receipts, and
   // startup-context.ts reads team.ts, so team.ts cannot derive it without an
   // import cycle. One pass per seat, over that seat's own receipts.
@@ -297,7 +297,7 @@ function seatLoop(name: string) {
 /** One member's configured profile and the inventory behind it. The `body` key
  *  is the reading this route has always offered, kept so the profile is one
  *  request away; `context` is the inventory the Team page draws. */
-export async function teamMember(name: string) {
+export async function teamMember(name: string, caps?: LoopCapabilityReader) {
   const loop = seatLoop(name);
   if (!loop) return null;
   const profile = loop.constitution ? readBounded(loop.constitution, TEAM_BODY_LIMIT) : null;
@@ -316,7 +316,7 @@ export async function teamMember(name: string) {
     // Every half the list row carries, because a consumer that reads one seat
     // rather than the roster is asking the same questions about it. One reader
     // for the one seat this route answers about.
-    execution_policy: seatExecutionPolicy(loop, gitConfigReader()),
+    execution_policy: seatExecutionPolicy(loop, gitConfigReader(), caps),
     required_context_evidence: contractEvidence(required.contract, loop.name),
     body: profile === null ? 'No profile is configured.'
       : profile.ok ? profile.text + (profile.truncated ? '\n\n…bounded here; the file continues.' : '')

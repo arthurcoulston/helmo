@@ -52,6 +52,15 @@ longer.
   work. The contract change for callers outside the repo is the two tables in
   [COMPATIBILITY.md](COMPATIBILITY.md).
 
+  `helmo work get` and `helmo work update` now DECLARE all of this in their
+  own `--help`. They already took it; the usage text named none of `get`'s
+  eleven flags and neither `--brief` nor `--uncertainty-note` on `update`, so
+  the paging and the refetch route were discoverable only by reading the
+  source — 18 flags across four commands, plus `delivery-scope`, which had no
+  usage line at all. The suite now checks each command's usage block against
+  the table of flags it accepts, so the help cannot drift behind the code
+  again.
+
   What finally made it fit is worth saying, because three plausible answers
   did not. Budgeting the two halves separately left the two readings and the
   response envelope uncounted; carrying whole elision markers in a reading as

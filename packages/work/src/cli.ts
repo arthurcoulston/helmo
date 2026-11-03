@@ -3,6 +3,7 @@
 // harnesses (Rev), scripts, and script-runner agents. Same actor rules as
 // the MCP server: writes require an identity (HELMO_ACTOR env or --actor JSON).
 // The binary is `helmo-cli`, matching its siblings `helmo-mcp` and `helmo-view`.
+import { COMMAND_FLAGS } from './cli-flags.js';
 import { installationRef, requireInstallation } from './install.js';
 import { localRecordRef } from './reference.js';
 import type { IncidentPatch } from './incidents.js';
@@ -12,57 +13,6 @@ import { Actor, DepType, HelmoError, writingActor } from './types.js';
 
 const args = process.argv.slice(2);
 const cmd = args.shift();
-
-// Every flag each command understands. The other half of the same silence
-// (R-39 Q9): an undeclared flag used to be dropped without a word, so
-// `create --project R-41` filed an untagged ticket and `update --assinee mason`
-// reserved nothing, both reporting success. The CLI genuinely has no flag for
-// several fields the MCP surface takes (H-2225) — a gap you could only find by
-// reading the source. Now it says so. `--actor` is understood everywhere; on
-// `verdicts` it names the reviewer to filter on rather than the writer.
-// The matching rule on the MCP side is the strict input schema in tools.ts.
-const COMMAND_FLAGS: Record<string, readonly string[]> = {
-  'wake-check': ['since-seq', 'workstream', 'assignee', 'lane', 'no-lane'],
-  'seat-check': ['assignee'],
-  leader: ['actor-name', 'off'],
-  'self-triage': ['on', 'off'],
-  'delivery-scope': ['roadmap-db', 'off'],
-  'launch-admit': ['workstream', 'assignee', 'launch-id'],
-  'missing-claim-inspect': ['ticket', 'session', 'generation'],
-  'missing-claim-reconcile': ['ticket', 'record'],
-  'ended-claim-reconcile': ['ticket', 'record'],
-  'launch-claim': ['workstream', 'assignee', 'launch-id', 'project', 'tickets', 'exclude-tickets', 'lane'],
-  'launch-receipt': ['admission-id', 'launch-id'],
-  'launch-revalidate': ['admission-id', 'launch-id'],
-  'launch-quarantine': ['admission-id', 'launch-id', 'reason'],
-  'purge-orphan': ['ticket', 'confirm'],
-  'actor-activity': ['name', 'since-seq', 'session', 'advancing'],
-  'actor-tickets': ['name', 'since-seq', 'session'],
-  'actor-spend': ['name', 'since-seq', 'session'],
-  answers: ['since-seq', 'session'],
-  verdicts: ['since-seq', 'workstream'],
-  hygiene: [],
-  'hygiene-dispose': ['check', 'ticket', 'reason'],
-  'incident-record': ['ticket', 'stage', 'owner', 'detected-by', 'detected-at', 'affected', 'happening-now', 'cause', 'cause-confidence', 'containment', 'fix', 'recovery-ref', 'recurrence-ref', 'acknowledge', 'remaining'],
-  'test-result-record': ['suite', 'failed', 'total', 'ref'],
-  workstream: ['name'],
-  'workstream-set': ['name', 'budget-usd', 'seat'],
-  'rename-workstream': ['from', 'to', 'note'],
-  'record-spend': ['ticket', 'tokens', 'cost-usd', 'cost-basis', 'note'],
-  list: ['ready', 'all-assignees', 'status', 'workstream', 'assignee', 'lane', 'limit'],
-  get: ['ticket', 'history', 'trace', 'cursor', 'limit', 'event', 'field', 'body', 'body-cursor', 'body-limit', 'state-field'],
-  'product-complete': ['ticket', 'artifacts', 'note'],
-  'acceptance-verdict': ['ticket', 'refs', 'verdict', 'note'],
-  'acceptance-check': ['ticket', 'refs'],
-  'acceptance-holds': ['repo', 'refs'],
-  'acceptance-coverage': ['refs'],
-  'release-handoff': ['ticket', 'record'],
-  create: ['title', 'body', 'workstream', 'type', 'priority', 'status', 'assignee', 'dep', 'dep-type', 'schedule', 'not-before', 'needs-human', 'sitting-with', 'lane', 'workflow-attempt', 'project'],
-  update: ['ticket', 'note', 'status', 'evidence-kind', 'evidence-ref', 'evidence-role', 'confidence', 'uncertainty-note', 'blast-radius', 'tokens', 'cost-usd', 'handoff-to', 'not-before', 'lane', 'needs-human', 'sitting-with', 'no-needs-human', 'takeover', 'body-append', 'body-old', 'body-new', 'completion-category', 'completion-summary', 'brief'],
-  return: ['ticket', 'situation', 'question', 'options', 'recommendation', 'if-unanswered'],
-  action: ['ticket', 'situation', 'action', 'why-human', 'if-unanswered'],
-  'action-report': ['ticket', 'did'],
-};
 
 // `--actor` says who is writing; `--installation` says which Helmo this command
 // is about (H-2474). Both are understood everywhere, so neither table entry has
@@ -635,6 +585,7 @@ try {
   seat-check     --assignee A                                  (in_progress holds in a name + claiming actor; rev's same-seat guard)
   leader         [--actor-name A | --off]                      (report, name or clear the installation leader, whose own filings skip self-triage)
   self-triage    [--on | --off]                                (report or set the installation's self-triage rule; on by default)
+  delivery-scope [--roadmap-db PATH | --off]                   (which roadmap's Ship Next bounds autonomous work; bare, it reports the bound a worker sees now)
   launch-admit   --workstream W --assignee A --launch-id ID     (atomic next-candidate workflow admission; read-only for ordinary tickets)
   launch-claim   --workstream W --assignee A --launch-id ID [--project P] [--tickets H-1,H-2 | --exclude-tickets H-3] [--lane L] (same admission AND an exclusive claim, written by the worker itself; --tickets is an exact allowlist, --exclude-tickets its complement; --lane takes only that lane's tickets, and without it only lane-null ones)
   missing-claim-inspect --ticket ID --session SESSION --generation ID (read-only exact checkpoint-strand eligibility and comparison token)
@@ -649,7 +600,9 @@ try {
   actor-spend    --name A --since-seq N [--session S]          (self-reported spend in the window, total + by_ticket)
   record-spend   --ticket H-n [--tokens N] [--cost-usd X --cost-basis provider_reported_metered|api_equivalent_estimate|legacy_mixed_unknown] --note N
   list           [--ready] [--all-assignees] [--status S] [--workstream W] [--assignee A] [--lane L] [--limit N]
-  get            <ticket-id>
+  get            <ticket-id> | --ticket H-n  [--body-cursor N] [--body-limit N] [--history [--cursor N] [--limit N]] | --trace
+                 (the same bounded state the MCP tool and the API serve; --history adds a page of the event log, newest first, both under one response budget. --trace is the thin event-shape read instead)
+                 --body | --state-field PATH | --event SEQ --field PATH   (one value whole on stdout, where no response budget applies; PATH and SEQ are on the elided marker that withheld it)
   action         --ticket H-n --situation S --action A --why-human W [--if-unanswered C]
   action-report  --ticket H-n --did D
   product-complete --ticket H-n --artifacts '[{"ref":"repo@<40hex>","author":"name"}]' --note N
@@ -668,8 +621,10 @@ try {
   workstream     --name W                                      (budget, seat, spend-to-date; read-only)
   rename-workstream --from X --to Y --note N   (relabel every ticket incl. closed; one evented rename)
   workstream-set --name W [--budget-usd X] [--seat A | --seat '']   (operator steering; actor kind human/orchestrator only; seat = agent unassigned filings are reserved to)
-  create         --title T --body B --workstream W --type TY [--priority P] [--status S] [--assignee A] [--workflow-attempt ID] [--dep H-n --dep-type TY] [--schedule 'every 30m' | '0 0 * * *'] [--not-before 2026-09-10] [--lane L] [--project P]
-  update         --ticket H-n --note N [--status S] [--completion-category C --completion-summary S] [--evidence-kind K --evidence-ref R [--evidence-role result|supporting|review]] [--body-append T | --body-old OLD --body-new NEW] [--confidence C] [--blast-radius B] [--tokens N] [--cost-usd X] [--handoff-to A] [--not-before 2026-09-10 | ''] [--lane L | ''] [--takeover]
+  create         --title T --body B --workstream W --type TY [--priority P] [--status S] [--assignee A] [--workflow-attempt ID] [--dep H-n --dep-type TY] [--schedule 'every 30m' | '0 0 * * *'] [--not-before 2026-09-10] [--lane L] [--project P] [--needs-human 'what the sitting needs, in one line' [--sitting-with A]]
+  update         --ticket H-n --note N [--status S] [--completion-category C --completion-summary S] [--evidence-kind K --evidence-ref R [--evidence-role result|supporting|review]] [--body-append T | --body-old OLD --body-new NEW] [--confidence C] [--blast-radius B] [--tokens N] [--cost-usd X] [--handoff-to A] [--not-before 2026-09-10 | ''] [--lane L | ''] [--takeover] [--uncertainty-note U]
+                 [--brief '{"objective":..,"obligations":[..],"acceptance":[..],"state":..,"blockers":[..]}' | --brief null] [--needs-human 'one line' [--sitting-with A] | --no-needs-human]
+                 --brief is the authoritative current record, written whole or not at all: every field is capped on write and refused rather than truncated, so it is always served whole
                  --status done needs --completion-category and --completion-summary: what the work produced, in your own words
   return         --ticket H-n --situation S --question Q --recommendation R [--options '[{"label":..,"consequence":..}]' (2-3, only for a real choice)] [--if-unanswered U]
 Writes read identity from HELMO_ACTOR env or --actor JSON. Installation from HELMO_HOME (default ~/.helmo) or HELMO_DB naming the store

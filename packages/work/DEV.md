@@ -622,7 +622,20 @@ Pinned releases accept both the historical three-component layout and C1's one
   R-41` filed an untagged ticket and `update --assinee mason` reserved nobody,
   both exiting 0. The lock runs both ways, so the table cannot drift behind the
   code: `flag()`/`has()` refuse a name their own command does not declare, which
-  reddens in the suite rather than in front of a caller. There are still fields
+  reddens in the suite rather than in front of a caller.
+  A THIRD direction was missing until H-3934, and it is the one a caller
+  actually meets: a flag the table admits but the usage text never names. The
+  help was silent about 18 of them across `get`, `create` and `update`, and
+  about `delivery-scope` entirely — `get` declared none of its eleven, so the
+  body paging and the elided-value route R-58 had just shipped were
+  undiscoverable from the CLI's own help, which is the H-3896 failure in
+  miniature: a delivery nothing advertises. `cli.test.ts` now runs the real
+  binary with no arguments and checks each command's own usage BLOCK — its line
+  plus the indented continuation lines under it — against the table, so a flag
+  explained in prose below the synopsis counts and one named under a different
+  command does not. The table moved to `cli-flags.ts` for it: `cli.ts` runs on
+  import, so nothing could read the table from there.
+  There are still fields
   the MCP surface takes and this one cannot (`capacity_hold`, `confidence` on
   create, an edge — H-2225); the refusal now says so instead of dropping them. Rev uses
   it for wake-checks, escalations, and spend write-back (`record-spend` +

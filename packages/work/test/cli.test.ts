@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { COMMAND_FLAGS } from '../src/cli-flags.js';
 import { Store } from '../src/store.js';
 import { Actor } from '../src/types.js';
 
@@ -434,6 +435,41 @@ describe('a flag the command has no field for (R-39 Q9)', () => {
     ok('update', '--ticket', ticket, '--note', 'clearing the marker', '--no-needs-human');
     ok('create', '--title', 'A recurring template', '--body', 'Goal: recur. Current state: none.',
       '--workstream', 'helmo-dev', '--type', 'ops', '--schedule', 'every 1d');
+  });
+
+  // H-3934. The table and the refusal above are only half the contract: a flag
+  // the table admits but the usage text never names is a feature nobody outside
+  // this file can find. Measured when this was written, the help was silent
+  // about 18 of them across four commands and about `delivery-scope` entirely —
+  // `get` declared NONE of its eleven, so the body paging and the elided-value
+  // route this release exists for were undiscoverable from the CLI's own help.
+  it('names in its own usage text every flag the table lets a command take', { timeout: 60_000 }, () => {
+    // The real help, from the real binary, rather than the source string: a
+    // usage block that is unreachable at runtime documents nothing.
+    const help = cli();
+    const text = help.stdout + help.stderr;
+    expect(text).toContain('usage: helmo-cli');
+
+    // A command's block is its own line plus the indented continuation lines
+    // under it, so a flag may be explained below rather than crammed into one
+    // line — and a flag named under a DIFFERENT command does not count.
+    const lines = text.split('\n');
+    const blockFor = (command: string): string | null => {
+      const start = lines.findIndex((line) => new RegExp(`^  ${command}(\\s|$)`).test(line));
+      if (start < 0) return null;
+      let end = start + 1;
+      while (end < lines.length && /^ {15,}\S/.test(lines[end])) end += 1;
+      return lines.slice(start, end).join('\n');
+    };
+
+    const undeclared: string[] = [];
+    for (const [command, flags] of Object.entries(COMMAND_FLAGS)) {
+      const block = blockFor(command);
+      if (block === null) { undeclared.push(`${command}: no usage line at all`); continue; }
+      const missing = flags.filter((f) => !block.includes(`--${f}`));
+      if (missing.length) undeclared.push(`${command}: ${missing.map((f) => '--' + f).join(' ')}`);
+    }
+    expect(undeclared).toEqual([]);
   });
 });
 

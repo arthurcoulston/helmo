@@ -26,6 +26,9 @@ import { homedir } from 'node:os';
 import type { Tiktoken } from 'js-tiktoken';
 import { loadRoster, tokenLogPath, type Roster } from './config.js';
 import { contract, enforce, namedReader, type InstructionIO, type RequiredContextContract } from './required-context.js';
+// Type-only: erased at compile time, so the receipt join can name its shape
+// here without this module importing it at runtime (see the field below).
+import type { ContractEvidence } from './contract-receipt.js';
 import { skillHeader } from './shim.js';
 import type { LoopConfig } from './types.js';
 
@@ -480,8 +483,9 @@ export async function seatContext(l: LoopConfig, pass: MeasurePass = measurePass
  *
  *  It is POLICY, not a receipt. `roster`/`ad_hoc` say what a launch from this
  *  configuration would do; neither claims a session received anything. Run
- *  evidence belongs to `context-coverage.ts` and names `contract.version` to
- *  say which reading of the policy it is evidence about. */
+ *  evidence belongs to `contract-receipt.ts`, which joins a launch's own
+ *  recorded `contract.version` to this one to say which reading of the policy
+ *  it is evidence about — and `view.ts` attaches it beside this field. */
 export interface SeatRequiredContext {
   contract: RequiredContextContract;
   /** The roster route as configured: what the launcher would refuse today. */
@@ -659,6 +663,17 @@ export interface TeamMemberRow {
    *  inventory of what is carried, the other the contract that says what must
    *  be. */
   required_context: SeatRequiredContext;
+  /** Whether a real run of this seat received what the contract above
+   *  demands. POLICY is `required_context`; this is the RECEIPT, and the two
+   *  are never merged: a correct configuration whose last launch predates it
+   *  must not read as a confirmed delivery.
+   *
+   *  Attached by `view.ts` rather than derived here, because the join reads
+   *  the startup receipts and `startup-context.ts` already reads this module —
+   *  deriving it here would close an import cycle. Optional for that reason,
+   *  and a consumer that finds it absent has a document assembled without the
+   *  receipt half, not a seat with no evidence (that is `stale`). */
+  required_context_evidence?: ContractEvidence;
   spend: SeatSpend;
 }
 

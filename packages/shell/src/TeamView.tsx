@@ -30,7 +30,7 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { RecordTable, expandColumn, recordColumn, type RecordColumn } from "./RecordTable"
-import { StatusAlert, StatusBadge, contextFileRole, loopStateRole, requiredContextRole, requiredItemRole } from "./Status"
+import { StatusAlert, StatusBadge, contextFileRole, contractEvidenceRole, loopStateRole, requiredContextRole, requiredItemRole } from "./Status"
 
 export type FileState = "ok" | "tight" | "over" | "uncapped" | "unreadable"
 export type MeasuredFile = { path: string; name: string; bytes: number; tokens: number; cap: number | null; state: FileState; error?: string }
@@ -55,6 +55,19 @@ export type SeatRequiredContext = {
   roster: { failures: string[]; advisories: string[] }
   ad_hoc: { failures: string[]; composes: string[] }
 }
+/* The receipt half, mirrored from packages/runtime `contract-receipt.ts`.
+   Separate from SeatRequiredContext on purpose: one is policy and one is what
+   a run's own records say about it. */
+export type ItemEvidence = { rel: string; kind: ContractItem["kind"]; contract_sha256: string | null; launch_sha256: string | null; state: "same_bytes" | "different_bytes" | "not_supplied" | "unretained" | "unresolvable"; detail: string }
+export type ContractEvidence = {
+  seat: string
+  current_version: string
+  launch: { id: string; recorded_at: string; settled_at: string; runtime: string; provider: string; model: string; outcome: string } | null
+  policy: { state: "matched" | "mismatched" | "unknown"; recorded_version: string | null; detail: string }
+  delivery: { state: "confirmed" | "contradicted" | "unconfirmed"; basis: "recorded" | "current"; supplied_confirmed: boolean | null; detail: string }
+  items: ItemEvidence[]
+  stale: string | null
+}
 export type SeatSpend = {
   period: string
   since: string | null
@@ -68,7 +81,7 @@ export type SeatSpend = {
 export type Member = {
   id: string; name: string; state: string; workstream: string; runtime: string; model: string
   models: string[]; routing: string
-  context: SeatContext; required_context: SeatRequiredContext; spend: SeatSpend
+  context: SeatContext; required_context: SeatRequiredContext; required_context_evidence?: ContractEvidence; spend: SeatSpend
 }
 export type TeamData = {
   period: string
@@ -316,6 +329,77 @@ export function RequiredContext({ required }: { required: SeatRequiredContext })
   </section>
 }
 
+/* What a run's own records say: one word, derived here and coloured in
+   Status.tsx. `stale` is its own word rather than folded into `unconfirmed`,
+   because "no launch has ever been measured" and "a launch was measured and
+   the host kept no prompt" are different things to do something about. */
+export function evidenceState(evidence: ContractEvidence | undefined): "contradicted" | "unconfirmed" | "stale" | "confirmed" | "unmeasured" {
+  if (!evidence) return "unmeasured"
+  if (evidence.stale) return "stale"
+  return evidence.delivery.state
+}
+
+const EVIDENCE_WORD: Record<string, string> = {
+  contradicted: "a run did not get it",
+  unconfirmed: "not confirmed by a run",
+  stale: "no run measured",
+  confirmed: "confirmed by a run",
+  unmeasured: "",
+}
+
+const ITEM_EVIDENCE_NOTE: Record<ItemEvidence["state"], string> = {
+  same_bytes: "the launch carried exactly these bytes",
+  different_bytes: "carried, but the bytes have moved on since",
+  not_supplied: "the launch did not carry it",
+  unretained: "carried, but no digest was recorded to compare",
+  unresolvable: "no body to compare against",
+}
+
+/* The receipt block: what one named settled launch's own records say about the
+   contract above. Never merged into that block — a correct configuration whose
+   newest evidence predates it must not read as a confirmed delivery, which is
+   the whole shape of H-3896. */
+export function ContractReceipt({ evidence }: { evidence: ContractEvidence | undefined }) {
+  if (!evidence) return null
+  const state = evidenceState(evidence)
+  return <section className="flex flex-col gap-3" aria-label="Required context evidence">
+    <div className="flex flex-wrap items-baseline gap-2">
+      <h3 className="text-xs font-medium tracking-wide uppercase">What a real run actually received</h3>
+      <StatusBadge status={contractEvidenceRole(state)}>{EVIDENCE_WORD[state]}</StatusBadge>
+    </div>
+
+    {evidence.stale ? <StatusAlert status="attention">
+      <AlertTitle>Nothing has been measured for this seat</AlertTitle>
+      <AlertDescription>{evidence.stale}</AlertDescription>
+    </StatusAlert> : <>
+      {evidence.delivery.state === "contradicted" ? <StatusAlert status="failure">
+        <AlertTitle>A run did not receive what the contract requires</AlertTitle>
+        <AlertDescription>{evidence.delivery.detail}</AlertDescription>
+      </StatusAlert> : <p className="text-muted-foreground text-xs">{evidence.delivery.detail}</p>}
+
+      {evidence.items.map((item) => <div key={item.rel} className="flex flex-wrap items-baseline gap-2 border-l pl-3" data-evidence-item={item.rel}>
+        <span className="text-sm font-medium [overflow-wrap:anywhere]">{item.rel}</span>
+        <Badge variant="outline">{item.state.replace(/_/g, " ")}</Badge>
+        <span className="text-muted-foreground text-xs">{ITEM_EVIDENCE_NOTE[item.state]}</span>
+      </div>)}
+
+      {/* The policy axis, stated in words rather than coloured: a contract
+          that moved since the launch is a doctrine edit, not a fault. */}
+      <p className="text-muted-foreground text-xs">
+        <span className="text-foreground font-medium">Which policy this is evidence about</span> — {evidence.policy.state}. {evidence.policy.detail}
+      </p>
+
+      <p className="text-muted-foreground text-xs">
+        Measured from launch <code>{evidence.launch?.id}</code>, settled {evidence.launch?.settled_at} on {evidence.launch?.runtime}/{evidence.launch?.model} ({evidence.launch?.outcome}).
+        It is a named settled launch and never "the latest": a seat's newest launch is usually the session doing the asking, which can never be settled from inside itself.
+        {evidence.delivery.basis === "current"
+          ? " This launch recorded no contract, so the comparison is against today's derivation — a weaker claim than one against the contract the launch itself ran under."
+          : " The comparison is against the contract this launch recorded at the time, so it holds whatever has happened to the files since."}
+      </p>
+    </>}
+  </section>
+}
+
 function MemberRecord({ member, basis }: { member: Member; basis: TeamData["basis"] }) {
   const { context, spend } = member
   const peak = Math.max(1, ...spend.by_day.map((day) => day.tokens))
@@ -345,6 +429,8 @@ function MemberRecord({ member, basis }: { member: Member; basis: TeamData["basi
       </section>
 
       <RequiredContext required={member.required_context} />
+
+      <ContractReceipt evidence={member.required_context_evidence} />
 
       <section className="flex flex-col gap-3" aria-label="Files">
         <h3 className="text-xs font-medium tracking-wide uppercase">What a session loads</h3>
@@ -423,6 +509,11 @@ function columnsFor(open: (id: string, from?: HTMLElement) => void): RecordColum
                 sheet to find it is how it stayed invisible for a month. */}
             {contractState(member.required_context) === "honoured" ? null
               : <StatusBadge status={requiredContextRole(contractState(member.required_context))}>{CONTRACT_WORD[contractState(member.required_context)]}</StatusBadge>}
+            {/* The receipt word beside the policy word, never instead of it: a
+                seat can be configured correctly and still have no run that
+                demonstrates it, and that is the pair a reader needs. */}
+            {evidenceState(member.required_context_evidence) === "contradicted"
+              ? <StatusBadge status={contractEvidenceRole("contradicted")}>{EVIDENCE_WORD["contradicted"]}</StatusBadge> : null}
           </div>
           <span className="text-muted-foreground text-xs [overflow-wrap:anywhere]">{member.workstream} · {configured(member)}</span>
         </div>
@@ -453,6 +544,7 @@ export function TeamView({ data, period, onPeriodChange }: { data: TeamData; per
     ...member.context.composed.skills, ...member.context.discovered.files,
   ]).filter((file) => file.state === "over" || file.state === "unreadable")
   const refused = data.loops.filter((member) => contractState(member.required_context) === "refused")
+  const contradicted = data.loops.filter((member) => evidenceState(member.required_context_evidence) === "contradicted")
 
   return <>
     {/* The alert's role is the strongest of the roles its own files carry, read
@@ -471,6 +563,15 @@ export function TeamView({ data, period, onPeriodChange }: { data: TeamData; per
     {refused.length ? <StatusAlert status="failure">
       <AlertTitle>{refused.length} {refused.length === 1 ? "seat is" : "seats are"} refused for missing required context</AlertTitle>
       <AlertDescription>{refused.map((member) => member.name).join("; ")} — open a member for the exact line that fixes it.</AlertDescription>
+    </StatusAlert> : null}
+
+    {/* And the receipt's own alert. A seat here is not necessarily misconfigured
+        now: its newest measured run may predate the fix. That is why this is a
+        separate alert from the refusal above rather than a louder version of
+        it — the two answer different questions and can disagree. */}
+    {contradicted.length ? <StatusAlert status="failure">
+      <AlertTitle>{contradicted.length} {contradicted.length === 1 ? "seat's measured run" : "seats' measured runs"} did not receive required context</AlertTitle>
+      <AlertDescription>{contradicted.map((member) => member.name).join("; ")} — open a member for the launch this is measured from and whether the configuration has changed since.</AlertDescription>
     </StatusAlert> : null}
 
     <div className="flex flex-wrap items-center justify-between gap-2">

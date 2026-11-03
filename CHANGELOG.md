@@ -34,6 +34,25 @@ longer.
   names `version` to say which reading of the policy it is evidence about.
   A conditional read whose path nothing answers to is now visible too — amber,
   not a refusal, because the profile made that read conditional (H-3915).
+- **And Team now shows whether a real run actually received it**, in its own
+  block beside that contract, because a correct configuration is not evidence
+  that any session was handed anything — which is precisely how H-3896 ran
+  unseen. Every launch now records the contract it ran under on its startup
+  receipt; the files a contract is derived from can be edited the minute a
+  session ends, so the launch is the only moment that reading can be taken.
+  The surface then joins one NAMED settled launch's records to the contract and
+  keeps two questions apart. Which policy the evidence is about — matched,
+  mismatched or unknown — where a mismatch means a doctrine file moved since
+  that launch and takes no colour. And whether the run got what was required —
+  confirmed, contradicted or unconfirmed — from the bodies in that launch's
+  composition and the host's own retained prompt. A seat with no settled launch
+  reads `no run measured` in amber rather than inheriting the contract's own
+  verdict, a host that retains no prompt reads unconfirmed rather than
+  confirmed, and a launch recorded before this release is compared against
+  today's derivation with that weaker basis stated — so a seat whose newest
+  evidence predates a roster fix is reported as possibly predating it, not as
+  broken now. A contradicted run shows on its row and in a page alert, kept
+  separate from the refusal alert because the two can disagree.
 - **Fixed** in the same derivation: a sentence classifier that could not see a
   line boundary. Two directives in consecutive bullets read as one sentence, so
   the second inherited the first's anchor — which would make a conditional read

@@ -238,6 +238,27 @@ export function requiredContextRole(state: string): StatusRole | null {
   return null
 }
 
+/** What a real run's records say about the contract above — the RECEIPT axis,
+ *  which does not borrow the policy colours, because the two fail for
+ *  unrelated reasons (`contract-receipt.ts`).
+ *
+ *  `contradicted` is red: the records say a launch did not get a body it was
+ *  required to have, and that is the incident H-3896 was. `unconfirmed` and
+ *  `stale` take AMBER rather than red and rather than nothing: no session is
+ *  broken, but an absence of evidence is the state that let the incident run
+ *  unseen, and leaving it uncoloured is how it goes unlooked-at again.
+ *  `confirmed` takes no colour — a requirement demonstrated in fact is the
+ *  system working.
+ *
+ *  Policy drift is deliberately NOT here. A `mismatched` contract version
+ *  means a doctrine file was edited since the launch; it is normal and it
+ *  colours nothing. */
+export function contractEvidenceRole(state: string): StatusRole | null {
+  if (state === "contradicted") return "failure"
+  if (state === "unconfirmed" || state === "stale") return "attention"
+  return null
+}
+
 /** One declared item, by what the contract owes it and what answered to its
  *  name. A `required` body nothing can deliver is the refusal above. A
  *  `conditional` one is amber rather than red: the profile made that read

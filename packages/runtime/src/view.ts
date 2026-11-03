@@ -10,6 +10,7 @@ import { buildReport, compare, loaded, parseMarker, snapshot } from './build.js'
 import { revHome, loadRoster, stateDir, tokenLogPath } from './config.js';
 import { target } from './install.js';
 import { processObservation, sGet, sHas, sOwner, sValue } from './sentinels.js';
+import { contractEvidence } from './contract-receipt.js';
 import { isPeriod, readBounded, seatContext, seatRequiredContext, teamDocument, type Period } from './team.js';
 import { teamNow, type HeldWork, type TeamNowData } from './team-now.js';
 
@@ -231,8 +232,12 @@ export function runtimeSnapshot() {
 /** Team's own document. Loop state comes from `state()` here rather than being
  *  re-derived inside team.ts, so Runtime and Team can never disagree about
  *  whether a loop is running. */
-export function teamSnapshot(period: Period = '7d') {
-  return teamDocument(period, state);
+export async function teamSnapshot(period: Period = '7d') {
+  const doc = await teamDocument(period, state);
+  // The receipt half, attached here: the join reads startup receipts, and
+  // startup-context.ts reads team.ts, so team.ts cannot derive it without an
+  // import cycle. One pass per seat, over that seat's own receipts.
+  return { ...doc, loops: doc.loops.map((row) => ({ ...row, required_context_evidence: contractEvidence(row.required_context.contract, row.id) })) };
 }
 /** The condensed roster behind Overview's Team now card (H-3091).
  *
@@ -295,6 +300,10 @@ export async function teamMember(name: string) {
   const loop = seatLoop(name);
   if (!loop) return null;
   const profile = loop.constitution ? readBounded(loop.constitution, TEAM_BODY_LIMIT) : null;
+  // One derivation, both readings: the policy shown and the contract the
+  // receipt join compares against must be the same record, or this route
+  // could report evidence about a version it did not display.
+  const required = seatRequiredContext(loop);
   return {
     id: loop.name,
     name: loop.seat ?? loop.name,
@@ -302,7 +311,8 @@ export async function teamMember(name: string) {
     runtime: loop.runtime,
     model: loop.model,
     context: await seatContext(loop),
-    required_context: seatRequiredContext(loop),
+    required_context: required,
+    required_context_evidence: contractEvidence(required.contract, loop.name),
     body: profile === null ? 'No profile is configured.'
       : profile.ok ? profile.text + (profile.truncated ? '\n\n…bounded here; the file continues.' : '')
       : `This profile cannot be read: ${profile.error}`,

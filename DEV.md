@@ -297,6 +297,26 @@ is listed as unsupported rather than left silent. `required-context.ts` shares
 its semantics with `crew:tools/context-check/required-set.mjs` deliberately —
 one runtime cannot import the other — so change one and change both; each
 side's cases are the other's.
+Beside the contract, `required_context_evidence` is the RECEIPT half
+(`contract-receipt.ts`): what one named settled launch's own records say about
+it. Every launch now records the contract it ran under on its startup receipt,
+because the files a contract is derived from can be edited the minute a session
+ends and the join is unanswerable afterwards otherwise. The reading keeps two
+axes apart deliberately. POLICY — `matched`, `mismatched` or `unknown` — says
+which reading of the contract the evidence is about, and `mismatched` is a
+doctrine edit rather than a fault, so it takes no colour. DELIVERY —
+`confirmed`, `contradicted` or `unconfirmed` — says whether the required bodies
+were in that launch's composition and whether the host's own retained prompt
+confirms it. A receipt written before the contract shipped carries none, which
+is reported as `unknown` with the delivery comparison falling back to today's
+derivation and saying so (`basis: 'current'`): that is a weaker claim, and a
+launch that predates a roster fix is reported as possibly predating it rather
+than as a live defect. Only a SETTLED launch is read, and it is named: a seat's
+newest launch is usually the session doing the asking, which can never be
+settled from inside itself (H-3911), and no shared cache is read because a
+cache cannot say which writer filled it (H-3627). `view.ts` attaches it rather
+than `team.ts` deriving it, because `startup-context.ts` already imports
+`team.ts` and deriving it there would close an import cycle.
 No file's CONTENTS enter the app document: a body is served only by
 `/api/v1/team/members/<seat>/files/<path>`, and only for a path that seat's own
 inventory names, so there is no arbitrary-path reader and no way to reach a file

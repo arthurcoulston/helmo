@@ -889,8 +889,13 @@ try {
      The alert above reads its role from that same function, so asserting only
      the alert would pass on a mapping flipped underneath it. */
   await page.getByRole('button', { name: 'cannot-be-read', exact: true }).click();
+  /* EXACT text, because this seat's dialog now holds three red things whose
+     words all contain "unreadable": the two required-context alerts, which
+     quote `constitution unreadable, so what … cannot be derived`, and the file
+     chip this assertion is about. A `hasText` substring resolved to all three
+     and failed strict mode (H-3933). The chip's whole text is the one word. */
   assert.equal(
-    await page.getByRole('dialog').locator('[data-status-role]').filter({ hasText: 'unreadable' }).getAttribute('data-status-role'),
+    await page.getByRole('dialog').locator('[data-status-role]').filter({ hasText: /^unreadable$/ }).getAttribute('data-status-role'),
     'failure', 'an unreadable configured file is red on the file itself, not only in the summary',
   );
   await page.keyboard.press('Escape');

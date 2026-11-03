@@ -277,9 +277,16 @@ describe('an underivable contract', () => {
     const c = contract(LOOP, io({}), ['roster']);
     expect(c.unknown).not.toBeNull();
     const e = contractEvidence(c, 'mason', [receipt({ supplied: DELIVERED })]);
-    // No required items means no per-item failures, so the verdict must rest
-    // on the contract being unknown rather than on an empty item list.
+    // No required items means no per-item failure can be found, and the host
+    // confirmed the composition — so an unguarded join reports `confirmed`
+    // for a seat whose requirements nobody knows. It must not.
     expect(e.items).toEqual([]);
     expect(e.current_version).toBe(c.version);
+    expect(e.delivery.state).toBe('unconfirmed');
+    expect(e.policy.state).toBe('unknown');
+    expect(e.delivery.detail).toContain('cannot be derived');
+    // And it is not stale: there IS a settled launch, it just cannot be judged.
+    expect(e.stale).toBeNull();
+    expect(e.launch).not.toBeNull();
   });
 });

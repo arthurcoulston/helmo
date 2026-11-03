@@ -167,6 +167,22 @@ export function contractEvidence(
     runtime: receipt.runtime, provider: receipt.provider, model: receipt.model, outcome: settled.outcome,
   };
 
+  // An UNDERIVABLE contract dominates both axes. With no derivable policy there
+  // are no required items, so every per-item check below passes vacuously and
+  // the host's agreement about the composition is about bytes nothing claimed
+  // were required — which would report `confirmed` for a seat whose
+  // requirements are unknown. That is the exact confusion this pair of records
+  // exists to prevent, and `enforce` refuses here for the same reason.
+  if (c.unknown) {
+    const why = `What this seat is required to start with cannot be derived, so no run of it can be confirmed against the contract: ${c.unknown}`;
+    return {
+      seat, current_version: c.version, launch,
+      policy: { state: 'unknown', recorded_version: recorded?.version ?? null, detail: why },
+      delivery: { state: 'unconfirmed', basis: recorded ? 'recorded' : 'current', supplied_confirmed: settled.supplied_confirmed, detail: why },
+      items: [], stale: null,
+    };
+  }
+
   // POLICY. Only the recorded version can answer this; today's derivation
   // cannot tell us what the launch was under.
   const policy: ContractEvidence['policy'] = !recorded

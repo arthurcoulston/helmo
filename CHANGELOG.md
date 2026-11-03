@@ -110,6 +110,25 @@ longer.
 
 ### Behavior changes
 
+- **Every launched session now carries `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`**,
+  which suppresses the claude host's offer of a memory directory of its own.
+  The host derives that directory from the session's REPO ROOT and names it in
+  the system prompt, while the project setting that closes it is read from the
+  session's own CWD — so an estate whose seats live in subdirectories of one
+  repository can have the switch configured at the root and have it apply to no
+  seat session at all, which is what crew measured over 65 days and roughly
+  2.75M tokens of instruction naming a destination its own guard denies
+  (H-3899). Suppression, not a refusal: it cannot stop a launch, it changes no
+  file, and a session whose own instructions name a corpus is unaffected. It
+  reaches every roster that adopts this release, including installations whose
+  operator may want the host channel. There is deliberately no per-seat
+  opt-out: the launcher's value outranks an ambient
+  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=0` in the environment it inherited, so the
+  way back is rolling the release back. Set for every runtime rather
+  than the claude path alone: the variable is inert in a codex session, and a
+  seat whose choices rotate between runtimes would otherwise be covered or not
+  depending on which route woke it.
+
 - `/api/v1/work` no longer carries a top-level `records` array, and
   `/api/v1/overview`'s `records` carries its four area cards alone instead of
   every ticket spread in behind them. The array held the whole store on both

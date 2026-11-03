@@ -55,9 +55,22 @@ export function cleanEnv(): NodeJS.ProcessEnv {
 // session that has to reach the harness — asking for a redeploy of the fix it
 // just landed (H-1046) — needs to name itself and to find the CLI whether or
 // not `rev` is on its PATH.
+// The claude host offers every session a memory directory of its own and names
+// it in the system prompt, derived from the session's REPO ROOT while the
+// project setting that closes it is read from the session's own CWD — so a
+// seat home under a repo is offered a destination the estate governing that
+// repo may deny writes to, and the switch sitting at the root never applies
+// (H-3899: 65 days, every crew seat session). The launcher is the one place
+// that sees every session of every installation regardless of cwd, so the
+// suppression belongs here; the per-cwd settings file is its pair and covers
+// the entrypoints no launcher starts (a desk session, a summon). Set for every
+// runtime rather than the claude path alone: a claude-named variable is inert
+// in a codex session, and a seat whose choices rotate between runtimes would
+// otherwise be covered or not depending on which route woke it.
 export function sessionEnvOverrides(l: LoopConfig): Record<string, string> {
   return {
     ...authorshipEnv(authorshipPolicy(l)),
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     REV_LOOP: l.name,
     REV_CLI: process.argv[1] ?? '',
     ...installationEnv(),

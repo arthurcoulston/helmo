@@ -429,6 +429,44 @@ describe('session git identity (H-787)', () => {
   });
 });
 
+// H-3899 / H-3933 item B2. The claude host offers every session a memory
+// directory keyed on its REPO ROOT and names it in the system prompt, while
+// the project setting that closes it is read from the session's own CWD — so
+// the switch an estate puts at its repo root never reaches a seat home under
+// it. Proved against the real CLI either side, in a disposable repo with no
+// settings file: without this variable the session named
+// ~/.claude/projects/-private-tmp-…/memory, with it set the same session
+// named no memory directory at all
+// (crew:agents/mason/workspace/h3933/9b-envvar-probe.txt).
+//
+// These cases read the OVERRIDES — the launcher's decision — for the reason
+// the authorship cases above now do: a merged environment can be supplied by
+// whoever ran the suite, and an assertion about it is not the same claim.
+describe('auto-memory suppression (H-3899)', () => {
+  const loop = { name: 'mason', runtime: 'claude', model: 'm', version: '0', cwd: '/tmp' } as LoopConfig;
+
+  it('is the launcher\'s decision for every session', () => {
+    expect(sessionEnvOverrides(loop)['CLAUDE_CODE_DISABLE_AUTO_MEMORY']).toBe('1');
+  });
+
+  // Deliberately not gated on the runtime: a claude-named variable is inert in
+  // a codex session, and a seat whose choices rotate would otherwise be
+  // covered or not depending on which route woke it.
+  it('is set for a codex seat too, so a rotation cannot uncover one', () => {
+    expect(sessionEnvOverrides({ ...loop, runtime: 'codex' })['CLAUDE_CODE_DISABLE_AUTO_MEMORY']).toBe('1');
+  });
+
+  it('outranks an ambient value in the environment the launcher inherited', () => {
+    const prev = process.env['CLAUDE_CODE_DISABLE_AUTO_MEMORY'];
+    process.env['CLAUDE_CODE_DISABLE_AUTO_MEMORY'] = '0';
+    try {
+      expect(sessionEnv(loop)['CLAUDE_CODE_DISABLE_AUTO_MEMORY']).toBe('1');
+    } finally {
+      if (prev === undefined) delete process.env['CLAUDE_CODE_DISABLE_AUTO_MEMORY']; else process.env['CLAUDE_CODE_DISABLE_AUTO_MEMORY'] = prev;
+    }
+  });
+});
+
 // H-1152: a meeting IS the seat's loop session with a different entry, so the
 // composition has to be one thing rev exports rather than two that drift.
 // These assert the parts a second consumer depends on and could not see.
@@ -493,6 +531,7 @@ describe('sessionSpec (H-1152)', () => {
       expect(spec.env).toEqual({
         GIT_COMMITTER_NAME: 'mason',
         GIT_COMMITTER_EMAIL: 'mason@crew.local',
+        CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
         REV_LOOP: 'mason',
         REV_CLI: process.argv[1] ?? '',
         ...(process.env['REV_HOME'] ? { REV_HOME: process.env['REV_HOME'] } : {}),

@@ -335,6 +335,21 @@ a command line; `unset` and `unresolvable` are separated off git's own exit
 status; and nothing is invented where nothing resolves, because eight of those
 70 read "Arthur Coulston" with an address every name-based check accepts.
 
+One effect the launcher enforces WITHOUT a surface beside it, because there is
+nothing per-seat to show: every session's environment carries
+`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. The claude host offers a session a memory
+directory of its own and names it in the system prompt, derived from the
+session's REPO ROOT while the project setting that closes it is read from the
+session's own CWD — so an estate whose seats live in subdirectories of one repo
+puts the switch at the root and never reaches a single seat session (H-3899: 65
+days of crew's). The launcher is the one place that sees every session of every
+installation regardless of cwd, which is why the suppression is here; a
+settings file per cwd is its pair and covers the entrypoints no launcher starts.
+Set for every runtime rather than the claude path alone: the variable is inert
+in a codex session, and a seat whose choices rotate would otherwise be covered
+or not depending on which route woke it. It is a suppression and not a refusal,
+so it cannot stop a launch, and it reaches every roster that adopts the release.
+
 Beside `loops` and never inside it, the document carries `agents`: every
 constitution this installation configures that no loop launches. The roster
 holds only loops, so for every launch before this "every configured agent" and

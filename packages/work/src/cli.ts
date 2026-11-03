@@ -50,7 +50,7 @@ const COMMAND_FLAGS: Record<string, readonly string[]> = {
   'rename-workstream': ['from', 'to', 'note'],
   'record-spend': ['ticket', 'tokens', 'cost-usd', 'cost-basis', 'note'],
   list: ['ready', 'all-assignees', 'status', 'workstream', 'assignee', 'lane', 'limit'],
-  get: ['ticket', 'history', 'trace'],
+  get: ['ticket', 'history', 'trace', 'cursor', 'limit', 'event', 'field'],
   'product-complete': ['ticket', 'artifacts', 'note'],
   'acceptance-verdict': ['ticket', 'refs', 'verdict', 'note'],
   'acceptance-check': ['ticket', 'refs'],
@@ -348,6 +348,18 @@ try {
       const id = ticketRefOpt(flag('ticket') ?? args[0]);
       if (!id) throw new HelmoError('get requires a ticket id');
       if (has('history') && has('trace')) throw new HelmoError('get takes either --history or --trace, not both');
+      // The route back to a value a history page elided. It prints the raw
+      // string on stdout rather than inside the JSON envelope every other
+      // command uses, because the whole point of it is a value too big to
+      // put in a response: on stdout the caller can pipe it, slice it or
+      // redirect it to a file (R-58, H-3897).
+      if (flag('event') !== undefined || flag('field') !== undefined) {
+        if (flag('event') === undefined || flag('field') === undefined) throw new HelmoError('get --event and --field are read together: --event names the event, --field the path inside its payload. Both are on the elided marker.');
+        const seq = Number(flag('event'));
+        if (!Number.isSafeInteger(seq)) throw new HelmoError(`get --event takes an event seq; "${flag('event')}" is not one.`);
+        process.stdout.write(store.getEventValue(id, seq, flag('field')!));
+        break;
+      }
       const deps = store.getDeps(id);
       const blockers = deps.outgoing
         .filter((dep) => dep.type === 'blocks')
@@ -367,10 +379,15 @@ try {
           })),
         });
       } else {
+        // Same bounded page the MCP tool and the API serve, so a caller that
+        // moves between surfaces reads one history rather than two.
+        const page = has('history')
+          ? store.getEventPage(id, { cursor: flag('cursor') === undefined ? undefined : Number(flag('cursor')), limit: flag('limit') === undefined ? undefined : Number(flag('limit')) })
+          : null;
         out({
           ...ticket, deps, last_answer: store.lastAnswer(id),
           agent_chain: store.agentChain(id), product_acceptance: store.productAcceptance(id),
-          ...(has('history') ? { events: store.getEvents(id), blockers } : {}),
+          ...(page ? { events: page.events, history_reading: page.reading, blockers } : {}),
         });
       }
       break;

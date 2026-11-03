@@ -15,8 +15,16 @@ export type Evidence = { kind: string; ref: string; note?: string; role?: string
 // items, so the heaviest evidence list does not cost the document twice.
 export type ResultRole = { at: number; inferred?: true; corrected?: true }
 export type ResultDisplay = { primary: ResultRole | null; others: ResultRole[]; supporting: ResultRole[]; review: ResultRole[]; unstated: ResultRole[] }
-type Event = { seq: number; ts: string; event_type: string; actor: { name: string; session?: string }; payload: { note?: string; question?: string; answer?: string } }
-type Detail = { ticket: { body: string; uncertainty_note?: string }; events: Event[]; deps: { outgoing: { type: string; to_id: string }[]; incoming: { type: string; from_id: string }[] } }
+// A value the server withheld from this page because it was too large to
+// serve (R-58). It arrives in place of the string, so anything that draws a
+// payload field has to expect either.
+type Elided = { elided: true; path: string; bytes: number; sha256: string; head: string; read: string }
+type Said = string | Elided | undefined
+type Event = { seq: number; ts: string; event_type: string; actor: { name: string; session?: string }; payload: { note?: Said; question?: Said; answer?: Said } }
+// `history_reading` is where the page says what it is: how far through the
+// newest-first log it sits, whether older events follow, and what it withheld.
+type HistoryReading = { cursor: number; returned: number; events_total: number; next_cursor: number | null; complete: boolean; elided: Elided[] }
+type Detail = { ticket: { body: string; uncertainty_note?: string }; events: Event[]; history_reading?: HistoryReading; deps: { outgoing: { type: string; to_id: string }[]; incoming: { type: string; from_id: string }[] } }
 type Row = {
   // `body` and `uncertainty_note` are not new: `view.ts` spreads the whole
   // ticket into every row, so the complete record is already in the document
@@ -74,6 +82,24 @@ export function CopyReference({ value }: { value: string }) {
   </>
 }
 
+/** What one event said, which is either a string or a server marker standing
+ *  in for a string too large to serve (R-58).
+ *
+ *  The marker matters here beyond tidiness: rendering an object as a React
+ *  child throws, so before this existed a single payload field over the
+ *  elision cap would have blanked the whole record rather than shown one
+ *  shortened note. The opening is drawn, with the size and the command that
+ *  prints the rest, because a reader deciding whether to go and get it needs
+ *  to know what it is. */
+function Said({ said }: { said?: string | Elided }) {
+  if (said === undefined) return <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"></p>
+  if (typeof said === "string") return <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{said}</p>
+  return <div className="flex flex-col gap-1">
+    <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{said.head}…</p>
+    <p className="text-muted-foreground text-xs">{said.bytes.toLocaleString()} bytes, shown to 400. Read it all with <code className="font-mono">{said.read}</code></p>
+  </div>
+}
+
 /** The dependencies and history of one record, read only for the record a
  *  reader has actually opened.
  *
@@ -84,17 +110,38 @@ export function CopyReference({ value }: { value: string }) {
  *  body this fetch brings. */
 export function TicketDetails({ id, revision, drawn }: { id: string; revision?: string; drawn?: boolean }) {
   const [state, setState] = React.useState<{ data?: Detail; error?: string }>({})
+  // Pages already read, newest first, so "Older history" grows the list a
+  // reader is looking at instead of replacing it. Reset whenever the record
+  // or its revision changes, because a cursor is an offset into one log at
+  // one moment and carrying it across records would show the wrong events.
+  const [older, setOlder] = React.useState<Event[]>([])
+  const [reading, setReading] = React.useState<HistoryReading | undefined>()
+  const [loadingOlder, setLoadingOlder] = React.useState(false)
   React.useEffect(() => {
     const controller = new AbortController()
+    setOlder([]); setReading(undefined)
     fetch(`/api/v1/work/tickets/${encodeURIComponent(id)}`, { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(`Could not read ${id} (${response.status})`)
         return (await response.json()).data as Detail
       })
-      .then((data) => setState({ data }))
+      .then((data) => { setState({ data }); setReading(data.history_reading) })
       .catch((error: Error) => { if (!controller.signal.aborted) setState((old) => ({ ...old, error: error.message })) })
     return () => controller.abort()
   }, [id, revision])
+  const loadOlder = () => {
+    const cursor = reading?.next_cursor
+    if (cursor === null || cursor === undefined || loadingOlder) return
+    setLoadingOlder(true)
+    fetch(`/api/v1/work/tickets/${encodeURIComponent(id)}?cursor=${cursor}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Could not read more of ${id} (${response.status})`)
+        return (await response.json()).data as Detail
+      })
+      .then((data) => { setOlder((have) => [...have, ...data.events]); setReading(data.history_reading) })
+      .catch((error: Error) => setState((old) => ({ ...old, error: error.message })))
+      .finally(() => setLoadingOlder(false))
+  }
   const data = state.data
   const deps = data ? [
     ...data.deps.outgoing.map((d) => ({ type: d.type === "blocks" ? "waits on" : d.type.replaceAll("_", " "), id: d.to_id })),
@@ -112,10 +159,21 @@ export function TicketDetails({ id, revision, drawn }: { id: string; revision?: 
       {deps.length ? <div className="flex flex-wrap gap-2">{deps.map((d, i) => <Badge key={i} variant="outline" asChild><a href={`?whole=1#${d.id}`}>{d.type} {d.id}</a></Badge>)}</div> : null}
       <div className="flex flex-col gap-3" aria-label={`${id} history`}>
         <h3 className="font-medium">History</h3>
-        {data.events.filter((e) => !["linked", "unlinked"].includes(e.event_type)).map((event) => <div key={event.seq} className="border-l pl-3">
+        {/* Newest first, and the count says so, because a page of twenty out
+            of a log of a hundred and thirty-two must not read as the whole
+            record (H-3897). */}
+        {reading ? <p className="text-muted-foreground text-xs">
+          {reading.complete
+            ? `${reading.events_total} ${reading.events_total === 1 ? "event" : "events"}, newest first`
+            : `Newest ${data.events.length + older.length} of ${reading.events_total} events`}
+        </p> : null}
+        {[...data.events, ...older].filter((e) => !["linked", "unlinked"].includes(e.event_type)).map((event) => <div key={event.seq} className="border-l pl-3">
           <p className="text-muted-foreground text-xs"><time dateTime={event.ts}>{time(event.ts)}</time> · {event.actor.name} · {event.event_type === "answered" && event.actor.session === "dashboard" ? "answered from the dashboard" : event.event_type.replaceAll("_", " ")}</p>
-          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{event.payload.note ?? event.payload.question ?? event.payload.answer ?? ""}</p>
+          <Said said={event.payload.note ?? event.payload.question ?? event.payload.answer} />
         </div>)}
+        {reading?.next_cursor !== null && reading !== undefined
+          ? <Button type="button" variant="outline" size="sm" className="self-start" onClick={loadOlder} disabled={loadingOlder}>{loadingOlder ? "Reading…" : "Older history"}</Button>
+          : null}
       </div>
     </>}
   </div>

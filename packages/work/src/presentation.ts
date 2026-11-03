@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AVATAR_MARKS } from './estate-avatars.generated.js';
-import { ActionRequest, ActivityEvents, ActorKind, CompletionCategory, Evidence, HumanRequest, Question, Ticket } from './types.js';
+import { ActionRequest, ActivityEvents, ActorKind, CompletionCategory, Evidence, HelmoEvent, HumanRequest, Question, Ticket } from './types.js';
 
 const MARKS = new Set<string>(AVATAR_MARKS);
 
@@ -109,6 +109,285 @@ export function archiveReading(all: Ticket[], archive: ArchivePage = {}) {
   const limit = Math.max(1, archive.limit ?? ARCHIVE_PAGE);
   const returned = Math.max(0, Math.min(limit, closed_total - cursor));
   return { cursor, limit, returned, closed_total, next_cursor: cursor + returned < closed_total ? cursor + returned : null };
+}
+
+// ---------- one page of a ticket's event log (R-58 / H-3897) ----------
+
+/* The event log was served whole, oldest first, with no limit — and on the
+ * record that found it that is a document with no ceiling. Measured in
+ * ~/.helmo on 2026-11-03: 31,870 events; H-3582 alone holds 132 of them
+ * totalling 12,020,662 bytes, and one single `updated` event is 476,798
+ * bytes. A `history` read of that ticket is two orders of magnitude past
+ * anything a tool response carries.
+ *
+ * Two separate defects, both fixed here:
+ *
+ * 1. ORDER. Oldest first means a reader that truncates keeps the oldest
+ *    events and loses the current ones — the opposite of what a reader
+ *    resuming work needs. Pages run newest first.
+ *
+ * 2. SIZE. A count limit does not bound bytes, because one event can be
+ *    larger than any page budget: p50 is 511 bytes, p95 9,201, p99 40,637,
+ *    max 476,971. So a page is bounded by BOTH a count and a byte budget,
+ *    and anything too large for the budget is elided to a marker naming its
+ *    size, its digest and the command that prints it — never silently cut,
+ *    and never able to stall the walk.
+ *
+ * The weight is not always in one big string, and a first pass that only
+ * capped strings was measured letting a 63,518-byte event through: its
+ * `diffs.evidence` was 61,068 bytes of items each individually small. So
+ * there are two passes, and the second one is the one that holds the budget:
+ * the standing per-string cap, then — only if the event is still over on its
+ * own — the largest remaining subtree, whatever shape it is, until it fits.
+ */
+
+/** Events per page. Twenty at the measured p50 of 511 bytes is ~10 KB, so
+ *  the count governs ordinary history and the byte budget governs the tail. */
+export const EVENT_PAGE = 20;
+
+/** Bytes a page of events may serialize to. Half of the 46,695-byte largest
+ *  result observed served inline (H-3897), because the rest of a `history`
+ *  response is the ticket's own state and that half is bounded separately. */
+export const EVENT_PAGE_BYTES = 24_000;
+
+/** Bytes a single string value inside a payload may carry before it is
+ *  elided. Above every note the record holds — 20,929 notes, p95 1,075
+ *  bytes, longest 8,284 — so this never touches the field a reader came for,
+ *  and only the body diffs that made the log unservable.  */
+export const EVENT_VALUE_BYTES = 10_000;
+
+/** A value withheld from a page because it did not fit, with everything a
+ *  reader needs to decide whether to go and get it, and the exact command
+ *  that prints it. `path` is the dotted route to it inside `payload`, and
+ *  `items` counts the members of a withheld list or object so a reader can
+ *  tell "one long string" from "forty evidence items" without fetching it. */
+export interface ElidedValue {
+  elided: true;
+  path: string;
+  bytes: number;
+  sha256: string;
+  head: string;
+  read: string;
+  items?: number;
+}
+
+const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? 'null');
+
+const isMarker = (node: unknown): node is ElidedValue =>
+  !!node && typeof node === 'object' && (node as { elided?: unknown }).elided === true;
+
+/** The text a value is withheld AS, which is what the digest covers and what
+ *  the `read` route prints: a string is itself, anything else is its JSON. */
+const textOf = (node: unknown): string => (typeof node === 'string' ? node : JSON.stringify(node));
+
+function marker(event: HelmoEvent, path: string, node: unknown): ElidedValue {
+  const text = textOf(node);
+  return {
+    elided: true,
+    path,
+    bytes: Buffer.byteLength(text),
+    sha256: createHash('sha256').update(text).digest('hex'),
+    head: text.slice(0, 400),
+    read: `helmo-cli get --ticket ${event.ticket_id} --event ${event.seq} --field ${path}`,
+    ...(typeof node === 'object' && node !== null
+      ? { items: Array.isArray(node) ? node.length : Object.keys(node).length }
+      : {}),
+  };
+}
+
+/** Replace a value at a dotted path with its marker, returning a new payload.
+ *  Written as a copy rather than a mutation so a served page can never share
+ *  structure with what the store holds. */
+function replaceAt(payload: Record<string, unknown>, path: string, made: ElidedValue): Record<string, unknown> {
+  const walk = (node: unknown, here: string): unknown => {
+    if (here === path) return made;
+    if (!path.startsWith(here) || isMarker(node)) return node;
+    if (Array.isArray(node)) return node.map((item, i) => walk(item, `${here}[${i}]`));
+    if (node && typeof node === 'object') {
+      return Object.fromEntries(Object.entries(node as Record<string, unknown>).map(([k, v]) => [k, walk(v, here ? `${here}.${k}` : k)]));
+    }
+    return node;
+  };
+  return walk(payload, '') as Record<string, unknown>;
+}
+
+/** Every value inside a payload that could be withheld, with its path and the
+ *  bytes withholding it would save. A marker and the inside of a marker are
+ *  not candidates: eliding an elision saves nothing. */
+function candidates(payload: Record<string, unknown>): { path: string; node: unknown; bytes: number }[] {
+  const found: { path: string; node: unknown; bytes: number }[] = [];
+  const walk = (node: unknown, path: string): void => {
+    if (isMarker(node) || node === null || typeof node === 'number' || typeof node === 'boolean') return;
+    if (path !== '') found.push({ path, node, bytes: bytesOf(node) });
+    if (Array.isArray(node)) node.forEach((item, i) => walk(item, `${path}[${i}]`));
+    else if (typeof node === 'object') Object.entries(node as Record<string, unknown>).forEach(([k, v]) => walk(v, path ? `${path}.${k}` : k));
+  };
+  walk(payload, '');
+  return found;
+}
+
+/** One event, bounded to `budget` bytes.
+ *
+ *  Two passes, and they answer different questions. The first is the standing
+ *  per-string cap: a 230 KB body diff is withheld whether or not this
+ *  particular page had room, so pages stay the size a reader expects. The
+ *  second runs only when the event is STILL over budget by itself, and takes
+ *  the largest remaining subtree — a 61 KB evidence array of individually
+ *  small items is invisible to a string cap and is exactly what got measured
+ *  through the first version of this.
+ *
+ *  Largest-first, one at a time, re-measuring between: that withholds the
+ *  fewest values, so what survives is the most of the event a reader can be
+ *  given. Keys are never touched, so which fields an `updated` event changed
+ *  stays as legible as it ever was — only the changed content is left behind,
+ *  and `fits` says whether even that was enough. */
+export function boundEvent(
+  event: HelmoEvent,
+  budget = EVENT_PAGE_BYTES,
+  cap = EVENT_VALUE_BYTES,
+): { event: HelmoEvent; elided: ElidedValue[]; fits: boolean } {
+  const raised: ElidedValue[] = [];
+  let payload = event.payload;
+
+  for (const { path, node } of candidates(payload)) {
+    if (typeof node !== 'string' || Buffer.byteLength(node) <= cap) continue;
+    const made = marker(event, path, node);
+    payload = replaceAt(payload, path, made);
+    raised.push(made);
+  }
+
+  // A marker costs around 600 bytes of its own, so withholding a value much
+  // smaller than that makes the event bigger. Below this there is nothing
+  // left worth taking, which is also what stops the loop.
+  const WORTH_TAKING = 700;
+  while (bytesOf({ ...event, payload }) > budget) {
+    // Smallest value that is ENOUGH, not biggest — ascending, so the first
+    // one that brings the event inside the budget is also the deepest, and
+    // the reader keeps everything beside it. Withholding the whole `diffs`
+    // when its `evidence` alone was the weight loses which fields changed,
+    // for nothing.
+    const sorted = candidates(payload).filter((c) => c.bytes >= WORTH_TAKING).sort((a, b) => a.bytes - b.bytes);
+    let taken: Record<string, unknown> | null = null;
+    let made: ElidedValue | null = null;
+    for (const candidate of sorted) {
+      made = marker(event, candidate.path, candidate.node);
+      const next = replaceAt(payload, candidate.path, made);
+      if (bytesOf(next) >= bytesOf(payload)) continue; // a path that did not resolve, or a marker costing more than it saved
+      taken = next;
+      if (bytesOf({ ...event, payload: next }) <= budget) break;
+    }
+    // Nothing left worth withholding: the weight is the event's own frame —
+    // seq, ts, actor, event_type — or a payload of many tiny values. Say so
+    // rather than spin.
+    if (!taken || !made) break;
+    payload = taken;
+    raised.push(made);
+  }
+
+  return { event: { ...event, payload }, elided: raised, fits: bytesOf({ ...event, payload }) <= budget };
+}
+
+export interface EventPageRequest {
+  cursor?: number;
+  limit?: number;
+}
+
+export interface EventPageReading {
+  order: 'newest_first';
+  cursor: number;
+  limit: number;
+  returned: number;
+  events_total: number;
+  next_cursor: number | null;
+  complete: boolean;
+  bytes: number;
+  byte_budget: number;
+  elided: ElidedValue[];
+  /** Events returned despite not fitting the budget even with everything
+   *  elidable withheld. Normally empty; never silent when it is not. */
+  over_budget: number[];
+}
+
+/** One page of a ticket's history, newest first and bounded in both count and
+ *  bytes.
+ *
+ *  `oldestFirst` is the log as the store holds it, so every existing caller
+ *  keeps the order it was written against and this function owns the
+ *  reversal.
+ *
+ *  The budget stops the page BEFORE the event that would breach it, so what
+ *  comes back fits. The one event that is admitted regardless is the first of
+ *  a page: refusing it would leave a reader unable to advance past it, and a
+ *  walk that cannot finish is a worse failure than a page that is honest
+ *  about being over. `boundEvent` has taken what it can out of it by then,
+ *  and `over_budget` names it if that was not enough. */
+export function eventPage(
+  oldestFirst: HelmoEvent[],
+  request: EventPageRequest = {},
+): { events: HelmoEvent[]; reading: EventPageReading } {
+  const events_total = oldestFirst.length;
+  const cursor = Math.max(0, Math.trunc(request.cursor ?? 0));
+  const limit = Math.min(EVENT_PAGE, Math.max(1, Math.trunc(request.limit ?? EVENT_PAGE)));
+  const newestFirst = [...oldestFirst].reverse();
+  const page: HelmoEvent[] = [];
+  const elided: ElidedValue[] = [];
+  const over_budget: number[] = [];
+  // The array's own brackets and commas are bytes on the wire too. Counting
+  // only the events let five pages of the real record out at up to 9 bytes
+  // over, which is harmless in itself and a reading that does not match what
+  // `JSON.stringify` returns, which is not: `bytes` is asserted against that.
+  const framed = (total: number, count: number) => (count === 0 ? 2 : 2 + total + (count - 1));
+  let sum = 0;
+  for (const raw of newestFirst.slice(cursor, cursor + limit)) {
+    // Bounded against the whole budget less its framing, not against what
+    // this page has left: an event must read the same wherever in the walk
+    // it falls. One that does not fit the remainder is left for the next
+    // page, where it gets the room rather than being elided down to nothing.
+    const bound = boundEvent(raw, EVENT_PAGE_BYTES - 2);
+    const size = bytesOf(bound.event);
+    if (page.length > 0 && framed(sum + size, page.length + 1) > EVENT_PAGE_BYTES) break;
+    page.push(bound.event);
+    elided.push(...bound.elided);
+    if (!bound.fits) over_budget.push(bound.event.seq);
+    sum += size;
+  }
+  const bytes = framed(sum, page.length);
+  const next = cursor + page.length;
+  return {
+    events: page,
+    reading: {
+      order: 'newest_first',
+      cursor,
+      limit,
+      returned: page.length,
+      events_total,
+      next_cursor: next < events_total ? next : null,
+      // Complete means this response carries the whole log with nothing
+      // withheld — not that the page is as long as it was asked for.
+      complete: cursor === 0 && next >= events_total && elided.length === 0,
+      bytes,
+      byte_budget: EVENT_PAGE_BYTES,
+      elided,
+      over_budget,
+    },
+  };
+}
+
+/** The value one `ElidedValue.path` names, as the text it was withheld as —
+ *  a string is itself, anything else is its JSON — so the `sha256` on the
+ *  marker covers exactly what this returns and a reader can prove it got the
+ *  thing the page withheld.
+ *
+ *  Returns undefined rather than throwing: a hand-edited path is a bad
+ *  question, and the caller turns that into its own refusal. */
+export function valueAtPath(payload: Record<string, unknown>, path: string): string | undefined {
+  let node: unknown = payload;
+  for (const step of path.split('.').flatMap((s) => s.split(/\[(\d+)\]/).filter((p) => p !== ''))) {
+    if (node === null || typeof node !== 'object') return undefined;
+    node = (node as Record<string, unknown>)[step];
+  }
+  if (node === undefined) return undefined;
+  return textOf(node);
 }
 
 // ---------- what the work produced (R-42 / H-2969) ----------

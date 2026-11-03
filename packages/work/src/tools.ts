@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { IncidentPatch } from './incidents.js';
 import type { RecordedValue } from './issues.js';
+import { EVENT_PAGE } from './presentation.js';
 import { localRecordRef, qualifiedRecordRef } from './reference.js';
 import { Store } from './store.js';
 import { Actor, ACTOR_KINDS, BLAST_RADII, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, CONFIDENCES, DEP_TYPES, EVIDENCE_ROLES, HelmoError, STATUSES, Ticket, writingActor } from './types.js';
@@ -158,13 +159,18 @@ export function buildServer(
     'helmo_get_ticket',
     {
       description:
-        `Fetch one ticket by ID. format "state" (default) returns current fields plus any pending question and the last human answer — enough to work. format "history" additionally returns the full event log (who did what, when, with diffs) — use it when resuming unfamiliar work, investigating, or preparing a meeting.\n\nA bare id means this installation's record, and every result says on its envelope which installation that is. The 'ref' field is that id qualified with it (H-42@dev.helmo) — quote THAT anywhere the reference may travel, because ids are minted per installation and the qualified form is REFUSED by any other rather than answered with its own unrelated H-42. Every tool here takes either spelling.`,
+        `Fetch one ticket by ID. format "state" (default) returns current fields plus any pending question and the last human answer — enough to work. format "history" additionally returns ONE PAGE of the event log (who did what, when, with diffs) — use it when resuming unfamiliar work, investigating, or preparing a meeting.\n\n` +
+        `The history page is NEWEST FIRST and bounded, because the log is not: the record this was measured on holds one ticket with 12 MB of events and single events of 477 KB, and served whole they came back as a failed tool call rather than as history (H-3897). Read 'history_reading' and believe it over the length of the page: 'events_total' is the whole log, 'next_cursor' is the cursor for the page of OLDER events after this one (null means you have reached the end), and 'complete' is true only when this response carries the entire log with nothing withheld. Pass 'cursor' to continue; walking next_cursor to null visits every event exactly once.\n\n` +
+        `A value too large for the page is replaced in place by {elided: true, path, bytes, sha256, head, read} and listed in 'history_reading.elided' — the event's own keys are untouched, so what changed stays legible and only the changed text is withheld. Nothing is ever silently cut. The 'read' field is the exact command that prints that value in full.\n\n` +
+        `A bare id means this installation's record, and every result says on its envelope which installation that is. The 'ref' field is that id qualified with it (H-42@dev.helmo) — quote THAT anywhere the reference may travel, because ids are minted per installation and the qualified form is REFUSED by any other rather than answered with its own unrelated H-42. Every tool here takes either spelling.`,
       inputSchema: strict({
         ticket_id: z.string(),
         format: z.enum(['state', 'history']).optional(),
+        cursor: z.number().int().min(0).optional().describe("Where to start in the newest-first log; pass the previous page's 'next_cursor'. Only read with format \"history\"."),
+        limit: z.number().int().min(1).optional().describe(`How many events to ask for, capped at ${EVENT_PAGE}. The byte budget may still return fewer; 'history_reading.returned' says how many came.`),
       }),
     },
-    async ({ ticket_id, format }) => {
+    async ({ ticket_id, format, cursor, limit }) => {
       try {
         const id = local(ticket_id);
         const t = store.getTicket(id);
@@ -189,7 +195,10 @@ export function buildServer(
             ? { workstream_steering: { budget_usd: ws.budget_usd, spent_usd: ws.spent_usd, remaining_usd: ws.remaining_usd } }
             : {}),
         };
-        if (format === 'history') return ok({ ...base, events: store.getEvents(id) });
+        if (format === 'history') {
+          const page = store.getEventPage(id, { cursor, limit });
+          return ok({ ...base, events: page.events, history_reading: page.reading });
+        }
         return ok(base);
       } catch (e) {
         return fail(e);

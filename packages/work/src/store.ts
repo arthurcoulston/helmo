@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import { boundNote } from '@helmo/core';
 import { projectAcceptance, standingVerdicts } from './acceptance.js';
 import { namesInstallation, type Installation } from './install.js';
-import { actionFingerprint, questionFingerprint } from './presentation.js';
+import { actionFingerprint, eventPage, questionFingerprint, valueAtPath, type EventPageReading, type EventPageRequest } from './presentation.js';
 import { parseSchedule } from './schedule.js';
 import { issueKey, replayIssues, type IssueDisposition, type IssueEvent, type IssueSubjectKind, type IssuesSnapshot, type RecordedValue } from './issues.js';
 import { assertIncident, blankIncident, incidentNoticeBoard, replayIncidents, type IncidentEvent, type IncidentNoticeBoard, type IncidentPatch, type IncidentRecord } from './incidents.js';
@@ -1902,6 +1902,35 @@ export class Store {
   getEvents(ticketId: string): HelmoEvent[] {
     const rows = this.db.prepare('SELECT * FROM events WHERE ticket_id = ? ORDER BY seq').all(ticketId) as Record<string, unknown>[];
     return rows.map(rowToEvent);
+  }
+
+  /** One bounded page of the log, newest first — what every served surface
+   *  reads, so the MCP tool, the CLI, the API and the dashboard cannot
+   *  disagree about what a ticket's history is (R-58, H-3897).
+   *
+   *  `getEvents` above is untouched and still whole: it is how the store
+   *  answers its own questions, and nothing internal has to page. The bound
+   *  belongs on the way out, where the response has a size.
+   *
+   *  The page is read from the whole log rather than with SQL OFFSET/LIMIT,
+   *  because the byte budget is measured on the serialized event and SQLite
+   *  cannot answer "as many as fit in 24,000 bytes". The log is one ticket's,
+   *  so the read is bounded by the record itself. */
+  getEventPage(ticketId: string, request: EventPageRequest = {}): { events: HelmoEvent[]; reading: EventPageReading } {
+    this.getTicket(ticketId);
+    return eventPage(this.getEvents(ticketId), request);
+  }
+
+  /** One value a page elided, served whole. The only route back to what a
+   *  page withheld, and the reason elision loses nothing: the `sha256` on the
+   *  marker and the text returned here are of the same value, or the caller
+   *  can prove they are not. */
+  getEventValue(ticketId: string, seq: number, path: string): string {
+    const event = this.getEvents(ticketId).find((e) => e.seq === seq);
+    if (!event) throw new HelmoError(`Ticket "${ticketId}" has no event with seq ${seq}. The 'read' line on an elided marker carries the seq that exists.`);
+    const value = valueAtPath(event.payload, path);
+    if (value === undefined) throw new HelmoError(`Event ${seq} of "${ticketId}" has nothing at payload path "${path}". Copy the 'path' field off the elided marker rather than spelling it by hand.`);
+    return value;
   }
 
   /** Current product acceptance for a ticket. Generic ticket status and type

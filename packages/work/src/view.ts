@@ -466,8 +466,14 @@ export function workRequest(req: IncomingMessage, res: ServerResponse) {
   if (detail && req.method === 'GET') {
     try {
       const ticket = store.getTicket(detail[1]!);
+      // The same bounded newest-first page the agent surfaces read. The
+      // dashboard is not exempt from it: a 12 MB event log is a worse
+      // experience in a browser than in a tool response, and two different
+      // answers to "what is this ticket's history" is the defect R-58
+      // exists to close (H-3897).
+      const page = store.getEventPage(ticket.id, { cursor: archiveCursor(apiUrl.searchParams) });
       res.writeHead(200, JSON_HEADERS);
-      res.end(apiJson('work', { ticket, deps: store.getDeps(ticket.id), events: store.getEvents(ticket.id) }));
+      res.end(apiJson('work', { ticket, deps: store.getDeps(ticket.id), events: page.events, history_reading: page.reading }));
     } catch {
       res.writeHead(404, JSON_HEADERS);
       res.end(JSON.stringify({ error: 'Ticket not found' }));

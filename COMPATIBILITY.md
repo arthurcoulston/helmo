@@ -196,3 +196,29 @@ npm install
 ```
 
 A clean clone, which is the documented install path, is unaffected.
+
+## A ticket's history is now a page, not the whole log
+
+`helmo_get_ticket` with `format: "history"`, `helmo work get --history`, and
+`GET /api/v1/work/tickets/H-n` used to return every event a ticket had, oldest
+first. They now return one bounded page, newest first, beside a
+`history_reading` that says where the page sits and whether more follows
+(R-58). This is a deliberate contract change, not a deprecation with a window:
+the old behaviour could not be kept, because above a host-owned size the whole
+log arrived as a failed tool call rather than as history — one ticket on the
+record that found it holds 12 MB of events (H-3897).
+
+What an unchanged caller sees:
+
+| A caller that | Still works | Because |
+|---|---|---|
+| reads `format: "state"` | yes, byte for byte | the state read is untouched; no field was added or removed |
+| reads `events` and iterates it | yes | `events` is still an array of whole events in the same shape |
+| assumes `events` is the complete log | **no** | it is a page; read `history_reading.events_total` and `next_cursor` |
+| assumes `events` is oldest first | **no** | pages are newest first, which is what a reader resuming work needs |
+| reads a payload field expecting a string | mostly | a value over its cap is replaced by `{elided: true, path, bytes, sha256, head, read}`; `read` is the command that prints it whole |
+| calls `store.getEvents(id)` in process | yes, unchanged | the whole log, oldest first, is still how the store answers its own questions |
+
+A caller that must have the entire log walks `next_cursor` until it is null:
+that visits every event exactly once. A caller that must have a withheld value
+runs the `read` command on its marker and checks the `sha256`.

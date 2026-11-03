@@ -1567,6 +1567,80 @@ this adds nothing interactive and cannot bring back `nested-interactive`
 (H-2447). `helmo-roadmap/src/view.ts` carries the same rule for project titles
 and proves it the same way.
 
+## A ticket's history is a bounded page (R-58, H-3897)
+
+The event log is append-only and unbounded, and for a long time every surface
+served all of it. On the record that found the defect — measured in `~/.helmo`
+on 2026-11-03 — that is 31,870 events, one ticket (H-3582) holding 132 of them
+across 12,020,662 bytes, and a single `updated` event of 476,798 bytes. Above
+a host-owned size a tool result does not arrive truncated; it arrives as a
+FAILED TOOL CALL with no preview, so agents fell back to shell excerpts of a
+saved file and read whatever the first few thousand characters happened to be.
+
+`store.getEventPage(id, {cursor, limit})` is the one reader all four served
+surfaces go through — `helmo_get_ticket` (`format: "history"`), `helmo work
+get --history`, `GET /api/v1/work/tickets/H-n`, and the dashboard's own
+history section. One reader on purpose: three independent answers to "what is
+this ticket's history" is how one of them ends up wrong, and the human view
+being tied to the agent-facing contract is the point, not a convenience.
+
+`store.getEvents(id)` is deliberately untouched — whole, oldest first. Nothing
+internal needs to page, hundreds of assertions read `.at(-1)` as the newest
+event, and the bound belongs on the way out, where a response has a size.
+
+Three properties, each measured rather than asserted:
+
+- **Newest first.** Oldest-first is the defect that made truncation worst: a
+  reader that loses the tail loses the obligations recorded since, and keeps
+  the opening it does not need.
+- **Bounded in bytes, not just in count.** `EVENT_PAGE` 20 and
+  `EVENT_PAGE_BYTES` 24,000, with every number in `presentation.ts` carrying
+  the measurement it came from. A count cannot bound bytes when p50 is 511
+  bytes and the max is 476,971.
+- **Nothing silently lost.** A value that does not fit is replaced in place by
+  `{elided: true, path, bytes, sha256, head, read, items?}` and listed in
+  `history_reading.elided`. Keys are never touched, so which fields an
+  `updated` event changed stays as legible as it was. `read` is the exact
+  command that prints the value whole, on stdout where no response budget
+  applies, and `sha256` lets the caller prove it got that value.
+
+`boundEvent` runs two passes and the second is the one that holds the budget.
+The first is the standing per-string cap (`EVENT_VALUE_BYTES` 10,000, above
+the longest note the record holds at 8,284, so it never touches the field a
+reader came for). The second runs only when an event is still over on its own
+and takes the **smallest** subtree that brings it inside — ascending, not
+greedy-largest, so the reader keeps everything beside it. Both halves were
+found by measurement: a first version capped only strings and let a
+63,518-byte event through, because its `diffs.evidence` was 61,068 bytes of
+individually small items; a greedy version then withheld the whole `diffs`,
+losing which fields changed for nothing.
+
+`history_reading.bytes` IS what the page serializes to, brackets and commas
+included — a test asserts it against `JSON.stringify`. `over_budget` names any
+event returned despite not fitting even with everything elidable withheld;
+that happens when the weight is many values each too small to be worth a
+marker, and the page says so rather than hiding it. The first event of a page
+is admitted regardless of budget, because a walk that cannot advance past one
+large event is a worse failure than a page that is honest about being over.
+
+Proof, and what it does not cover:
+
+- `test/history-page.test.ts` — the contract: order, the walk, the budget,
+  elision, retrieval, concurrent growth.
+- `test/history-surfaces.test.ts` — the four surfaces agreeing, on a replay of
+  H-3582's measured profile.
+- A sweep of a `.backup` copy of the live record: 3,943 tickets, 31,697
+  events, largest page 23,999 of 24,000, zero pages over budget, zero events
+  lost, duplicated or unreachable.
+- **Still open:** this bounds the LOG, not the ticket's own `body`. A
+  `history` read of H-3582 is still over the host's inline ceiling because its
+  body alone is 213,580 characters — cause A in H-3897, 145 of the 162
+  observed spills. `test/history-surfaces.test.ts` asserts that as a fact of
+  the current contract so nobody reports the incident closed on half a remedy.
+
+Compatibility for callers outside this repo is the table in
+[COMPATIBILITY.md](../../COMPATIBILITY.md).
+
 ## Neighbors
 
 Rev (formerly Capstan), a sibling project, supervises the bash loops that draw

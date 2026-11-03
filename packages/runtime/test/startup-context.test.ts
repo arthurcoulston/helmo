@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import {
   PRUNE_INTERVAL_MS, PRUNE_WRITE_GRACE_MS, RETENTION_DAYS, attachSettlement, blobDir, blobPath,
   buildReceipt, compareReceipts, launchAssociation, pruneBlobs, pruneRetainedContent, readReceipt,
+  latestSettledReceipt, receiptCount,
   reconstructComposed, recordStartupContext, resolveContent, retain, seatReceipts, startupReading,
 } from '../src/startup-context.js';
 import { claudeProjectSlug } from '../src/context-coverage.js';
@@ -825,5 +826,97 @@ describe('the reading', () => {
     const lost = startupReading(roster([l]));
     expect(lost.summary).toMatchObject({ complete: 1, partial: 0, lost: 1 });
     expect(lost.status).toBe('failed');
+  });
+});
+
+// A receipt that does not record which contract it launched under can never be
+// joined to policy afterwards, because the files the contract is derived from
+// can be edited the minute the session ends. So the recording is the launch's
+// one chance, and these cases are about it not being quietly skipped (R-57).
+describe('the required-context contract on a launch receipt', () => {
+  it('records the contract the launch ran under, with each required body identified', () => {
+    mkdirSync(join(tree, 'doctrine'), { recursive: true });
+    writeFileSync(join(tree, 'doctrine', 'leadership.md'), '# Leadership\n');
+    writeFileSync(join(tree, 'PROFILE.md'), 'When you start, load crew `doctrine/leadership.md`.\n');
+    const l = loop({ skills: [join(tree, 'doctrine', 'leadership.md')] });
+
+    capture(l, 'launch-contract');
+    const recorded = readReceipt('mason', 'launch-contract')!.required_context!;
+
+    expect(recorded.version).toMatch(/^[0-9a-f]{16}$/);
+    expect(recorded.derivation).toBe('required-context/1');
+    expect(recorded.route).toBe('roster');
+    expect(recorded.unknown).toBeNull();
+    expect(recorded.authority.path).toBe(join(tree, 'PROFILE.md'));
+    expect(recorded.items).toEqual([expect.objectContaining({
+      rel: 'doctrine/leadership.md', kind: 'required', via: 'directive',
+      path: join(tree, 'doctrine', 'leadership.md'), state: 'present',
+    })]);
+    // The digest is what makes the join able to say WHICH body moved.
+    expect(recorded.items[0]!.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('records an underivable contract as unknown rather than as an empty one', () => {
+    // Nothing answers to the constitution. A receipt with no items and no
+    // `unknown` would read later as a launch that required nothing.
+    const l = loop({ constitution: join(tree, 'absent', 'PROFILE.md') });
+    capture(l, 'launch-unknown');
+    const recorded = readReceipt('mason', 'launch-unknown')!.required_context!;
+    expect(recorded.unknown).not.toBeNull();
+    expect(recorded.items).toEqual([]);
+  });
+
+  it('finds the most recently settled launch without parsing a seat\'s whole history', () => {
+    // /api/v1/team is polled, a receipt is never pruned, and only one of them
+    // is wanted — so the lookup is ordered by mtime and stops at the first
+    // settled receipt. The reading must still be the right one.
+    const l = loop();
+    capture(l, 'old-settled');
+    attachSettlement(l, 'old-settled', session());
+    capture(l, 'new-settled');
+    attachSettlement(l, 'new-settled', session({ outcome: 'ok' }));
+    // An in-flight launch, newer than both, with no settlement: the shape a
+    // seat reading its own evidence always has.
+    capture(l, 'in-flight');
+
+    const found = latestSettledReceipt('mason');
+    expect(found?.launch_id).toBe('new-settled');
+    expect(found?.settled).toBeDefined();
+  });
+
+  it('keeps the recorded contract through settlement, which is the only state the join reads', () => {
+    // `attachSettlement` rewrites the receipt. The join reads SETTLED receipts
+    // only, so a settlement that dropped this field would make every reading
+    // `unknown` with nothing going red anywhere.
+    mkdirSync(join(tree, 'doctrine'), { recursive: true });
+    writeFileSync(join(tree, 'doctrine', 'leadership.md'), '# Leadership\n');
+    writeFileSync(join(tree, 'PROFILE.md'), 'When you start, load crew `doctrine/leadership.md`.\n');
+    const l = loop({ skills: [join(tree, 'doctrine', 'leadership.md')] });
+
+    capture(l, 'launch-settled');
+    const atLaunch = readReceipt('mason', 'launch-settled')!.required_context!;
+    attachSettlement(l, 'launch-settled', session());
+
+    const settled = readReceipt('mason', 'launch-settled')!;
+    expect(settled.settled).toBeDefined();
+    expect(settled.required_context).toEqual(atLaunch);
+  });
+
+  it('reports no settled launch rather than returning an unsettled one', () => {
+    const l = loop();
+    capture(l, 'only-in-flight');
+    expect(latestSettledReceipt('mason')).toBeNull();
+    // And the count is available without parsing, so "never launched" and
+    // "launched and never settled" stay distinguishable.
+    expect(receiptCount('mason')).toBe(1);
+    expect(receiptCount('nobody')).toBe(0);
+  });
+
+  it('still writes the launch receipt when the contract cannot be derived at all', () => {
+    // The capture is best-effort by design: a launch must not be lost
+    // because of the policy half.
+    const l = loop();
+    expect(capture(l, 'launch-survives').state).toBe('complete');
+    expect(readReceipt('mason', 'launch-survives')).not.toBeNull();
   });
 });

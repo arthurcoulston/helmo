@@ -21,7 +21,8 @@
 // a way to mislead:
 //   - POLICY vs DELIVERY. `contract()` says what is required and where its
 //     body is; it never claims a run received anything. Receipts belong to
-//     context-coverage and name `version` to say which reading they are about.
+//     `contract-receipt.ts`, where a launch's recorded `version` says which
+//     reading of this policy its evidence is about.
 //   - REQUIRED vs CONDITIONAL vs ADVISORY. Only the first is a launch
 //     obligation. The other two are shown because a conditional read aimed at
 //     a file nothing answers to is exactly the silent-nothing H-3915 found,
@@ -442,11 +443,64 @@ export function enforce(
   return { failures, advisories: c.items.map(itemAdvisory).filter((a): a is string => a !== null).map((a) => `${c.agent}: ${a}`), compose };
 }
 
-/** The launcher's question, answered from the contract rather than beside it. */
+/** The launcher's question, answered from the contract rather than beside it.
+ *
+ *  The contract comes back with the answer so a caller that wants to RECORD
+ *  which reading it enforced does not derive it a second time: two derivations
+ *  milliseconds apart could disagree across an edit, and then the record would
+ *  name a version the refusal was never taken against. */
 export function instructionDeliveryReport(
   l: { name: string; constitution: string; skills?: string[] },
   io: InstructionIO = instructionIO(l.constitution),
   route: DeliveryRoute = 'roster',
-): { failures: string[]; advisories: string[]; compose: string[] } {
-  return enforce(contract(l, io, [route]), route, [l.constitution, ...(l.skills ?? [])]);
+): { failures: string[]; advisories: string[]; compose: string[]; contract: RequiredContextContract } {
+  const c = contract(l, io, [route]);
+  return { ...enforce(c, route, [l.constitution, ...(l.skills ?? [])]), contract: c };
+}
+
+// ---------------------------------------------------------------------------
+// What a launch record keeps of the contract
+// ---------------------------------------------------------------------------
+
+/** The contract as a launch records it, so a later reading can say WHICH
+ *  reading of policy that launch's evidence is about (R-57).
+ *
+ *  A receipt that kept only the version string could say "the contract moved"
+ *  and nothing more. Keeping each item's name, kind and source digest as the
+ *  launch saw them lets the join name the body that moved, without needing the
+ *  old contract re-derived from files that have since changed — which is not
+ *  possible at all once one of them is edited.
+ *
+ *  It is deliberately NOT the whole contract: the sentences and the route notes
+ *  are prose that would be copied into every launch record for a seat, and a
+ *  receipt is written once per iteration. What the join needs is identity. */
+export interface RecordedContract {
+  version: string;
+  derivation: string;
+  /** The route this launch arrived by, because what an undelivered body means
+   *  depends on it (H-3912). */
+  route: DeliveryRoute;
+  authority: { path: string | null; sha256: string | null; state: ContextSource['state'] };
+  items: {
+    rel: string;
+    kind: ItemKind;
+    via: ContractItem['via'];
+    path: string | null;
+    sha256: string | null;
+    state: ContextSource['state'];
+  }[];
+  /** Carried so a launch under an underivable contract never reads, later, as
+   *  a launch that required nothing. */
+  unknown: string | null;
+}
+
+export function recordContract(c: RequiredContextContract, route: DeliveryRoute): RecordedContract {
+  return {
+    version: c.version,
+    derivation: c.derivation,
+    route,
+    authority: { path: c.authority.path, sha256: c.authority.sha256, state: c.authority.state },
+    items: c.items.map((i) => ({ rel: i.rel, kind: i.kind, via: i.via, path: i.source.path, sha256: i.source.sha256, state: i.source.state })),
+    unknown: c.unknown,
+  };
 }

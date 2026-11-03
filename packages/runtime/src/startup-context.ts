@@ -48,6 +48,7 @@ import { readLaunch, type LaunchJournalEntry } from './launch-journal.js';
 import { loaded } from './build.js';
 import { serviceLabel } from './service.js';
 import { mcpServers, skillHeader } from './shim.js';
+import { contract, instructionIO, recordContract, type DeliveryRoute, type RecordedContract } from './required-context.js';
 import { MEASURE_BYTE_CEILING, readBounded } from './team.js';
 import type { GlobalConfig, LoopConfig } from './types.js';
 
@@ -146,6 +147,18 @@ export interface StartupReceipt {
      *  so it is null here and filled by `attachSettlement`. */
     host_cli_version: string | null;
   };
+  /** Which reading of the required-context contract was in force when this
+   *  launch was recorded (R-57). The contract says what the seat is REQUIRED
+   *  to start with; `sources` below says what this launch was actually handed.
+   *  Joining them is the only way to ask whether a run received what policy
+   *  demanded — and the join is answerable only if the launch wrote down which
+   *  policy it was under, because the files it was derived from can be edited
+   *  the minute afterwards.
+   *
+   *  Absent on every receipt written before this release. That absence is a
+   *  real state and `contract-receipt.ts` reports it as `unknown`: it must
+   *  never be read as a launch whose contract matched. */
+  required_context?: RecordedContract;
   sources: ReceiptSource[];
   composed: {
     sha256: string | null;
@@ -379,6 +392,50 @@ export function seatReceipts(seat: string): StartupReceipt[] {
   return out.sort((a, b) => b.recorded_at.localeCompare(a.recorded_at));
 }
 
+/** How many receipts this seat has, without parsing any of them — enough to
+ *  tell "no launch was ever recorded" from "launches were recorded and none of
+ *  them settled", which are different things to do something about. */
+export function receiptCount(seat: string): number {
+  try { return readdirSync(receiptDir(seat)).filter((n) => n.endsWith('.json')).length; }
+  catch { return 0; }
+}
+
+/** The most recently SETTLED receipt, parsing as few as possible.
+ *
+ *  `seatReceipts` parses every file a seat has, and `/api/v1/team` — which the
+ *  dashboard polls — needs exactly one of them. That is 460 parses per poll on
+ *  this installation today, and a receipt is never pruned (only the retained
+ *  bytes behind it are), so the cost grows for as long as the fleet runs. The
+ *  directory is ordered by mtime instead and parsing stops at the first settled
+ *  receipt, which is the first or second file in practice.
+ *
+ *  mtime is the right key and not merely the cheap one: `attachSettlement`
+ *  rewrites a receipt when its launch ends, so for a settled receipt mtime IS
+ *  its settlement. Taking the first settled file in mtime order therefore
+ *  answers "the most recently settled launch", which is the reading wanted —
+ *  an unsettled receipt keeps its launch-time mtime and is skipped. The only
+ *  case that still parses everything is a seat with no settled launch at all,
+ *  which is the case with nothing to report. */
+export function latestSettledReceipt(seat: string): StartupReceipt | null {
+  let names: string[];
+  try { names = readdirSync(receiptDir(seat)).filter((n) => n.endsWith('.json')); } catch { return null; }
+  const dated: { name: string; at: number }[] = [];
+  for (const name of names) {
+    try { dated.push({ name, at: statSync(join(receiptDir(seat), name)).mtimeMs }); }
+    catch { /* vanished between the listing and the stat */ }
+  }
+  dated.sort((a, b) => b.at - a.at);
+  for (const { name } of dated) {
+    const read = readBounded(join(receiptDir(seat), name), RECEIPT_BYTE_CEILING);
+    if (!read.ok || read.truncated) continue;
+    try {
+      const parsed = JSON.parse(read.text) as StartupReceipt;
+      if (parsed.format === 1 && parsed.schema === 'helmo.startup-context.v1' && parsed.settled !== undefined) return parsed;
+    } catch { /* a corrupt file is skipped, not fatal to the reading */ }
+  }
+  return null;
+}
+
 // ------------------------------------------------------------------- capture
 
 /** Which work a launch is for, and on what evidence — never a guess.
@@ -456,6 +513,10 @@ export function buildReceipt(
     installation?: string;
     now?: Date;
     discovered?: string[];
+    /** How this launch was described, which decides what an undelivered body
+     *  means (H-3912). A roster loop is the default because that is the only
+     *  route that reaches this recorder today. */
+    route?: DeliveryRoute;
   },
 ): StartupReceipt {
   const installation = opts.installation ?? serviceLabel();
@@ -527,6 +588,27 @@ export function buildReceipt(
   const prompt = keep(opts.iterationPrompt, 'read');
   const build = loaded();
 
+  // The contract is derived HERE rather than taken from the caller, so no
+  // call site can leave a receipt without one: an absent record is reported
+  // as `unknown` forever, and a launch is the only moment this reading can be
+  // taken. A derivation failure is an error on the receipt, never a throw —
+  // the whole capture is best-effort by design, and a launch must not be lost
+  // because a doctrine file became unreadable.
+  //
+  // It uses the LAUNCHER's reader, not the bounded one team.ts uses. The bound
+  // there exists because the dashboard polls that route (H-3004, H-3011); here
+  // the point is to record the contract the launcher actually refuses from, and
+  // a reader that resolved a body the launcher cannot — or refused one it can —
+  // would make this a record of a different contract than the one enforced. The
+  // launcher reads these same files whole moments later in the same iteration,
+  // so this adds no exposure it did not already have.
+  let required_context: RecordedContract | undefined;
+  try {
+    required_context = recordContract(contract(l, instructionIO(l.constitution), [opts.route ?? 'roster']), opts.route ?? 'roster');
+  } catch (e) {
+    errors.push(`the required-context contract could not be derived, so this receipt records no policy to join run evidence to: ${`${e instanceof Error ? e.message : String(e)}`.split('\n')[0]!.slice(0, 160)}`);
+  }
+
   const receipt: StartupReceipt = {
     schema: 'helmo.startup-context.v1', format: 1,
     id: `${installation}:${l.name}:${opts.launchId}`,
@@ -540,6 +622,7 @@ export function buildReceipt(
       adapter: opts.runtime, adapter_route: adapterRoute(opts.runtime),
       host_cli_version: null,
     },
+    ...(required_context ? { required_context } : {}),
     sources,
     composed: {
       sha256: composedText === null ? null : sha256(composedText),

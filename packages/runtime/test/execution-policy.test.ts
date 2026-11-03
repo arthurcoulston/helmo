@@ -208,6 +208,21 @@ describe('the launcher environment', () => {
 // so what matters is not that the rule is written down but that the command
 // no longer does anything.
 describe('against real git', () => {
+  // Every commit below states the identity it is about, and the runner's own
+  // is stripped first. From release 2026.11-5 every Rev session is launched
+  // WITH the pin — this suite's own launcher sets GIT_AUTHOR_* — and an
+  // inherited GIT_AUTHOR_* outranks `git -c user.name=` exactly as the pin
+  // does. So a case that let the environment supply the field under test
+  // became a case about who ran it: `is the state before the pin` read red
+  // inside the fleet and green in CI, which carries no pin, and `defeats that
+  // exact command once the author is pinned` stayed GREEN with the pin
+  // removed, because the runner's own author was doing its work.
+  function withoutRunnerIdentity(): NodeJS.ProcessEnv {
+    const env = { ...process.env };
+    for (const k of ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL']) delete env[k];
+    return env;
+  }
+
   function repo(name = 'repo'): string {
     const dir = join(root, name);
     mkdirSync(dir, { recursive: true });
@@ -224,7 +239,7 @@ describe('against real git', () => {
   function commit(dir: string, env: Record<string, string>, extra: string[]): { author: string; committer: string } {
     execFileSync('git', ['-C', dir, ...extra, 'commit', '-q', '-m', 'subject'], {
       stdio: 'ignore',
-      env: { ...process.env, ...env, GIT_CONFIG_NOSYSTEM: '1' },
+      env: { ...withoutRunnerIdentity(), ...env, GIT_CONFIG_NOSYSTEM: '1' },
     });
     const out = execFileSync('git', ['-C', dir, 'log', '-1', '--format=%an <%ae>%n%cn <%ce>'], { encoding: 'utf8' });
     const [author, committer] = out.trim().split('\n');
@@ -274,7 +289,7 @@ describe('against real git', () => {
     const dir3 = repo('repo3');
     execFileSync('git', ['-C', dir3, 'commit', '-q', '-m', 's', '--author', 'Outside Person <outside@example.com>'], {
       stdio: 'ignore',
-      env: { ...process.env, ...env, GIT_CONFIG_NOSYSTEM: '1' },
+      env: { ...withoutRunnerIdentity(), ...env, GIT_CONFIG_NOSYSTEM: '1' },
     });
     const out = execFileSync('git', ['-C', dir3, 'log', '-1', '--format=%an <%ae>%n%cn <%ce>'], { encoding: 'utf8' });
     expect(out.trim().split('\n')[0]).toBe('Outside Person <outside@example.com>');

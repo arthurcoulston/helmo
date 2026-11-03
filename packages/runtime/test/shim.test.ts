@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { codexArgs, codexFailureLine, codexMcpArg, notionalCost, parseCodexEvents, runSession, sessionEnv, sessionSpec, spawnSession, systemPrompt, tomlString } from '../src/shim.js';
+import { codexArgs, codexFailureLine, codexMcpArg, notionalCost, parseCodexEvents, runSession, sessionEnv, sessionEnvOverrides, sessionSpec, spawnSession, systemPrompt, tomlString } from '../src/shim.js';
 import type { GlobalConfig, LoopConfig } from '../src/types.js';
 import { parse } from 'smol-toml';
 import { execFileSync, spawn } from 'node:child_process';
@@ -367,16 +367,47 @@ describe('session git identity (H-787)', () => {
     expect(env['PATH']).toBe(process.env['PATH']); // still the cleaned parent env
   });
 
-  it('invents no author where git can resolve none', () => {
-    // A `.git` that is not a gitfile: git reads no configuration at all here,
-    // so there is nothing to pin and the launcher pins nothing. The states
-    // and their reasons are test/execution-policy.test.ts.
+  // A `.git` that is not a gitfile: git reads no configuration at all here,
+  // so there is nothing to pin. The states and their reasons are
+  // test/execution-policy.test.ts.
+  function unresolvableCwd(): string {
     const dir = mkdtempSync(join(tmpdir(), 'rev-git-none-'));
     writeFileSync(join(dir, '.git'), 'a boundary, not a repository\n');
-    const env = sessionEnv({ ...loop, cwd: dir });
-    expect(env['GIT_COMMITTER_NAME']).toBe('mason');
-    expect(env['GIT_AUTHOR_NAME']).toBeUndefined();
-    expect(env['GIT_AUTHOR_EMAIL']).toBeUndefined();
+    return dir;
+  }
+
+  it('invents no author where git can resolve none', () => {
+    // The launcher's DECISION is the overrides, which is where this reads.
+    // It used to read the merged env, and that assertion was not the same
+    // claim: it held only while no runner carried an author of its own.
+    const over = sessionEnvOverrides({ ...loop, cwd: unresolvableCwd() });
+    expect(over['GIT_COMMITTER_NAME']).toBe('mason');
+    expect(over['GIT_AUTHOR_NAME']).toBeUndefined();
+    expect(over['GIT_AUTHOR_EMAIL']).toBeUndefined();
+  });
+
+  // Characterization, not approval: this is the gap the pin still has, and
+  // the case exists so it is visible rather than discovered twice. Pinning
+  // nothing is not the same as the session receiving nothing — sessionEnv is
+  // cleanEnv() plus the overrides, and cleanEnv() keeps the launcher's own
+  // GIT_AUTHOR_*. So where git resolves none, a session launched FROM a
+  // pinned session inherits an author resolved at somebody else's cwd, while
+  // the policy surface says enforced=false. It is latent on this estate: all
+  // 19 seats across both rosters resolve, so the launcher always sets the
+  // field explicitly and the inherited value is never the one that lands.
+  // Closing it means cleanEnv() dropping the identity pair, which is a
+  // behaviour change in shared runtime code and belongs to the enforcement
+  // increment with its own declaration, not to a test fix.
+  it('passes a launcher\'s own author through where it pins none — a half-pin by inheritance', () => {
+    const dir = unresolvableCwd();
+    const prev = process.env['GIT_AUTHOR_NAME'];
+    process.env['GIT_AUTHOR_NAME'] = 'Someone Else';
+    try {
+      expect(sessionEnvOverrides({ ...loop, cwd: dir })['GIT_AUTHOR_NAME']).toBeUndefined();
+      expect(sessionEnv({ ...loop, cwd: dir })['GIT_AUTHOR_NAME']).toBe('Someone Else');
+    } finally {
+      if (prev === undefined) delete process.env['GIT_AUTHOR_NAME']; else process.env['GIT_AUTHOR_NAME'] = prev;
+    }
   });
 
   it('a real session commit carries the seat as committer and the human as author', async () => {

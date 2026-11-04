@@ -489,9 +489,23 @@ The upgrade steps, the backup boundary and the recovery route are in
 - `@modelcontextprotocol/sdk` ^1.32.0, `vite` ^8.3.3 and `vitest` ^4.1.12 are
   the new floors, and the lockfile re-resolves `ip-address`, `zod`, `undici`,
   `body-parser`, `fast-uri`, `shadcn` and `@vitest/mocker` onto their patched
-  versions. `npm audit` reads zero. The vite and vitest advisories are
-  dev-server and browser-mode issues that no install path runs; the
-  per-advisory reasoning for each is recorded with the release.
+  versions. The vite and vitest advisories are dev-server and browser-mode
+  issues that no install path runs; the per-advisory reasoning for each is
+  recorded with the release.
+
+  **The audit reading this release ships with is dated, because an audit
+  always is** — advisories are published on their registry's clock, not on
+  this repository's. At the release candidate on 2026-11-04, `npm audit`
+  reads **0 vulnerabilities over the production tree** (`--omit=dev`) and
+  **6 with dev dependencies included** (2 low, 4 moderate): `shadcn` →
+  `@shadcn/registry` → `deepmerge` prototype poisoning, whose only fix is a
+  semver-major `shadcn`, and `ts-morph` → `@ts-morph/common` → `minimatch`
+  glob amplification, whose fix is available and not taken here. Both chains
+  are build-and-generate tooling that no install path and no running service
+  loads, and neither is bundled: nothing in `dist` resolves either. They are
+  deliberately not fixed inside a frozen release candidate — a dependency
+  move is its own batch with its own suite — and an installation that wants
+  the dev tree clean can take `npm audit fix` on the second chain itself.
 
 ### Fixed
 

@@ -611,10 +611,18 @@ stage and starts no installation migration or activation.
   ten runnable threads per core. There that headroom is gone — CI took work red
   at load 80 on a case measuring 2032ms when nothing else runs (H-3354) — and
   the answer had been to hand-declare a timeout on each case as it got bitten.
-  A per-case `{ timeout: … }` is for cases genuinely slower than the floor, so
-  the floor is no higher than the smallest one anyone declared on purpose;
+  A per-case budget is for cases genuinely slower than the floor, so the floor
+  is no higher than the smallest one anyone declared on purpose;
   `scripts/test-env.test.mjs` fails if the floor is unset or if a declaration
-  falls below it, which would read as extra room while granting less.
+  falls below it, which would read as extra room while granting less. It reads
+  both forms a case can declare in — the `{ timeout: … }` bag and the trailing
+  positional, `}, 600_000);` — by parsing each file whole, because the
+  positional's number sits on the line the case closes on, where the
+  line-anchored matcher could never reach it — so the check read only the bag,
+  which nothing in this repo writes (H-3914). Hook budgets are out of scope on
+  purpose: `hookTimeout` is unset, so there is no shared hook floor for one to
+  undercut, and the scan asserts it stays unset rather than quietly going out
+  of date.
   Where a whole FILE is slow by construction, every case in it declares the
   budget and a case added without one is the defect — the floor can never be
   right for any of them. `packages/work/test/api-floor.test.ts` builds two

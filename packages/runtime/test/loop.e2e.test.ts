@@ -1796,6 +1796,12 @@ mock_cmd = '${CAPTURE_PROMPT}'
     expect(prompt).toContain('prevent that unchanged ticket waking it again');
   });
 
+  // The three heaviest cases in this block: each drives the CLI several times
+  // over a real store, and on the estate's own eight-core box under the fleet
+  // they measured 65s and 96s against the block's 60s ceiling (H-3620). The
+  // assertions are not what the clock is testing, so they declare their own
+  // room — two and a half times the slowest reading — rather than reporting a
+  // loaded machine as a product failure.
   it('routes three silent declines through team coordination without inventing a human dependency', () => {
     const e = setup(`[loops.decline-loop]
 workstream = "rev-test"
@@ -1838,7 +1844,7 @@ mock_cmd = 'echo no-disposition'
     expect(coordination()).toHaveLength(1);
     expect(routingNotes()).toBe(1);
     expect(readFileSync(join(e.home, 'state', 'decline-loop', 'events.log'), 'utf8').match(/silent-decline-escalated/g)).toHaveLength(1);
-  });
+  }, 240_000);
 
   it('retries a failed coordination write before marking declined work as routed', () => {
     const e = setup(`[loops.retry-loop]
@@ -1882,7 +1888,7 @@ process.exit(result.status ?? 1);
     rev(e, ['run', 'retry-loop', '--count', '1']);
     expect(coordination()).toHaveLength(1);
     expect(readFileSync(join(dir, 'events.log'), 'utf8').match(/silent-decline-escalated/g)).toHaveLength(1);
-  });
+  }, 240_000);
 
   it('a second seat routing its own declines reuses no human channel and files its own team record', () => {
     // Unseen seat and ticket: the behaviour is the seat's, not a fixture's name.
@@ -1906,7 +1912,7 @@ mock_cmd = 'echo no-disposition'
     expect(records.map((t) => t.title).sort()).toEqual(["Loop 'decline-a' silently declined ready work three times", "Loop 'decline-b' silently declined ready work three times"]);
     expect((helm(e, ['list', '--status', 'awaiting_human']) as { tickets: unknown[] }).tickets).toHaveLength(0);
     for (const id of [first, second]) expect((helm(e, ['get', id]) as { needs_human: boolean }).needs_human).toBe(false);
-  });
+  }, 240_000);
 
   it('work already routed to team coordination does not buy an hourly resync until it changes', async () => {
     // Containment without a human marker. Before this change the needs_human marker

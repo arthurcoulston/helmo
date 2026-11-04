@@ -409,11 +409,16 @@ authority, and a project reshaped before this release records no basis rather
 than claiming one.
 
 **A code-only rollback to v1.0.0 is supported**, which is the difference
-between this boundary and the 1.0 one. v1.0.0 reads a store this release wrote:
-the two columns are invisible to it, and a completion carrying the owner's own
-assurance projects as `pending` / `missing_verdict` — the reading that gap had
-before the state existed, so a publication gate on the old build holds such an
-offer again rather than misreading it. Rolling back also returns the two
+between this boundary and the 1.0 one, and it was measured rather than reasoned
+from the absence of a destructive migration: the v1.0.0 build was run over a
+store this release had written. It reads the ticket without refusing; the new
+`brief` column comes back through its ticket read as the raw stored text, which
+nothing in that build keys on; a completion carrying the owner's own assurance
+projects as `pending` / `missing_verdict` with the completion itself present —
+the reading that gap had before the state existed, so a publication gate on the
+old build holds such an offer again rather than misreading it, and
+`acceptance-check` exits 1 there as it does here; and that build's own writes to
+the same ticket leave the brief intact. Rolling back also returns the two
 withheld tools to an unattended loop, returns `session-spec` to warning, and
 stops the launcher setting `CLAUDE_CODE_DISABLE_AUTO_MEMORY`. Select the
 retained release, restore the entry-point pins and activate it; preserve the

@@ -40,7 +40,10 @@ consumer coming from v1.0.0 reads the breaking section first.
   before this release reads `brief: null` with `state_reading.authority:
   "body"`. This release's two schema changes are both additive nullable
   columns — `tickets.brief` in Work and `projects.readiness_basis` in
-  Roadmap — and v1.0.0 reads a store carrying either without noticing.
+  Roadmap — and v1.0.0 reads a store carrying them: measured against the
+  v1.0.0 build, a ticket read carries `brief` through as the raw stored text,
+  nothing in that build keys on it, and that build's own writes leave it
+  intact.
 
 - **An unattended loop is no longer offered, or allowed, two of the tools.** A
   server bound to a `rev:<seat>` session omits `helmo_answer_ticket` and

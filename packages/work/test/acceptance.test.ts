@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { projectAcceptance } from '../src/acceptance.js';
 import { Store } from '../src/store.js';
 import { Actor } from '../src/types.js';
 
@@ -455,5 +456,147 @@ describe('acceptance coverage: who has judged a commit', () => {
     expect(s.acceptanceCoverage([sha('a')]).map((r) => r.ref)).toEqual([sha('a')]);
     expect(() => s.acceptanceCoverage([])).toThrow(/Say which commits/);
     expect(() => s.acceptanceCoverage(['helmo@abc1234'])).toThrow(/not immutable/);
+  });
+});
+
+describe("the owner's own assurance, where the independent review was retired", () => {
+  const ward: Actor = { name: 'ward', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4', session: 'rev:ward' };
+  const assurance = {
+    checks: [
+      'Full helmo suite, 58 files / 1213 passed / exit 0, on exactly these refs.',
+      'scan.mjs clean on the complete outgoing range; no cleared baseline applied.',
+    ],
+    direction: {
+      decided_by: 'Arthur Coulston',
+      source: 'H-3895@dev.rev',
+      quote: 'Removing the supervision has worked great in GP.',
+    },
+  };
+
+  function assure(s: Store, id: string, refs: string[], owner_assurance: unknown = assurance) {
+    return s.recordProductCompletion(builder, {
+      ticket_id: id,
+      artifacts: refs.map((ref) => ({ ref, author: builder.name })),
+      note: 'Complete, checked, and nobody independent is operating to judge it.',
+      owner_assurance: owner_assurance as typeof assurance,
+    });
+  }
+
+  it('reads as its own state and never as accepted, so an existing gate still refuses it', () => {
+    const s = new Store(':memory:');
+    const t = ticket(s);
+    const a = assure(s, t.id, [sha('a')]);
+
+    expect(a).toMatchObject({ state: 'owner_assured', reason: 'owner_assured', verdict: null, verdicts: [] });
+    expect(a.state).not.toBe('accepted');
+    expect(a.completion!.owner_assurance).toEqual(assurance);
+    // The whole point of the separate state: the one condition every reader
+    // written before this existed is keyed on.
+    expect(s.productAcceptance(t.id).state === 'accepted').toBe(false);
+  });
+
+  it('is not a hold — nobody is waiting on a verdict — and coverage says it carries no reviewer', () => {
+    const s = new Store(':memory:');
+    const assured = ticket(s);
+    assure(s, assured.id, [sha('a')]);
+    const bare = ticket(s);
+    complete(s, bare.id, sha('b'));
+
+    expect(s.unresolvedCompletions({ repo: 'helmo' }).map((h) => h.ticket_id)).toEqual([bare.id]);
+    const [row] = s.acceptanceCoverage([sha('a')]);
+    expect(row.completions).toEqual([{
+      ticket_id: assured.id,
+      state: 'owner_assured',
+      reason: 'owner_assured',
+      completion_seq: expect.any(Number),
+      reviewers: [],
+    }]);
+  });
+
+  it('assures the refs it was recorded on and no others', () => {
+    const s = new Store(':memory:');
+    const t = ticket(s);
+    assure(s, t.id, [sha('a')]);
+
+    expect(s.productAcceptance(t.id, [sha('a')])).toMatchObject({ state: 'owner_assured' });
+    expect(s.productAcceptance(t.id, [sha('a'), sha('b')])).toMatchObject({ state: 'pending', reason: 'stale_verdict' });
+  });
+
+  it('yields to a review: a verdict against the completion takes the decision off the owner', () => {
+    const s = new Store(':memory:');
+    const failed = ticket(s);
+    assure(s, failed.id, [sha('a')]);
+    s.recordAcceptanceVerdict(ward, { ticket_id: failed.id, refs: [sha('a')], verdict: 'fail', note: 'A secret is reachable from this range.' });
+    expect(s.productAcceptance(failed.id)).toMatchObject({ state: 'failed', reason: 'review_failed' });
+
+    const passed = ticket(s);
+    assure(s, passed.id, [sha('b')]);
+    s.recordAcceptanceVerdict(ward, { ticket_id: passed.id, refs: [sha('b')], verdict: 'pass', note: 'Reviewed and cleared.' });
+    // Independent review is strictly better than an assurance, and says so.
+    expect(s.productAcceptance(passed.id)).toMatchObject({ state: 'accepted', reason: 'independently_accepted' });
+  });
+
+  it("keeps the author's own PASS refused at the door, assurance or not", () => {
+    const s = new Store(':memory:');
+    const t = ticket(s);
+    assure(s, t.id, [sha('a')]);
+    expect(() => s.recordAcceptanceVerdict(builder, { ticket_id: t.id, refs: [sha('a')], verdict: 'pass', note: 'Passing my own work.' }))
+      .toThrow(/cannot accept it/);
+    expect(s.productAcceptance(t.id)).toMatchObject({ state: 'owner_assured' });
+  });
+
+  it('stands down for a verdict that did not qualify, in the rebuilt log where one can exist', () => {
+    // Both non-qualifying shapes are refused at the door, so this pairing is
+    // reachable only through a log written before those refusals or rebuilt
+    // from one — which is why `qualifies` is re-checked in the projection at
+    // all. The assurance answers the gap where NOBODY judged the offer; a
+    // verdict that exists and does not count is not that gap, and reporting
+    // why it does not count refuses more than an assurance would.
+    const actor: Actor = builder;
+    const events = [
+      { seq: 1, ts: '2026-11-04T00:00:00.000Z', ticket_id: 'H-1', event_type: 'product_completed', actor, payload: { artifacts: [{ ref: sha('a'), author: 'mason' }], note: 'Offered.', owner_assurance: assurance } },
+      { seq: 2, ts: '2026-11-04T00:01:00.000Z', ticket_id: 'H-1', event_type: 'acceptance_verdict', actor: ward, payload: { refs: [sha('b')], verdict: 'fail', note: 'Named the wrong range.' } },
+    ] as unknown as Parameters<typeof projectAcceptance>[0];
+
+    expect(projectAcceptance(events)).toMatchObject({ state: 'pending', reason: 'stale_verdict' });
+    expect(projectAcceptance([events[0]])).toMatchObject({ state: 'owner_assured', reason: 'owner_assured' });
+  });
+
+  it('is superseded with its completion: a new offer needs its own assurance', () => {
+    const s = new Store(':memory:');
+    const t = ticket(s);
+    assure(s, t.id, [sha('a')]);
+    complete(s, t.id, sha('b'));
+
+    expect(s.productAcceptance(t.id)).toMatchObject({ state: 'pending', reason: 'missing_verdict' });
+    expect(s.productAcceptance(t.id).completion!.owner_assurance).toBeUndefined();
+  });
+
+  it('is refused whole when any field is missing, so an absent one never reads as unstated', () => {
+    const s = new Store(':memory:');
+    const t = ticket(s);
+
+    expect(() => assure(s, t.id, [sha('a')], { direction: assurance.direction })).toThrow(/checks is required/);
+    expect(() => assure(s, t.id, [sha('a')], { checks: [], direction: assurance.direction })).toThrow(/checks is required/);
+    expect(() => assure(s, t.id, [sha('a')], { checks: ['tests'], direction: assurance.direction })).toThrow(/is one word/);
+    expect(() => assure(s, t.id, [sha('a')], { checks: assurance.checks })).toThrow(/direction is required/);
+    for (const field of ['decided_by', 'source', 'quote'] as const) {
+      const direction = { ...assurance.direction, [field]: '  ' };
+      expect(() => assure(s, t.id, [sha('a')], { checks: assurance.checks, direction })).toThrow(new RegExp(`direction.${field} is required`));
+    }
+    expect(() => assure(s, t.id, [sha('a')], 'cleared')).toThrow(/must be an object/);
+    // Nothing was written by any of those refusals.
+    expect(s.productAcceptance(t.id)).toMatchObject({ state: 'not_requested', reason: 'no_completion' });
+  });
+
+  it('leaves an ordinary completion exactly as it was', () => {
+    const s = new Store(':memory:');
+    const t = ticket(s);
+    const pending = complete(s, t.id);
+
+    expect(pending).toMatchObject({ state: 'pending', reason: 'missing_verdict' });
+    expect(pending.completion!.owner_assurance).toBeUndefined();
+    expect(s.recordAcceptanceVerdict(proof, { ticket_id: t.id, refs: [sha('a')], verdict: 'pass', note: 'Independently cleared.' }))
+      .toMatchObject({ state: 'accepted', reason: 'independently_accepted' });
   });
 });

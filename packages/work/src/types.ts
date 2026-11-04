@@ -185,6 +185,35 @@ export interface ProductCompletion {
   actor: Actor;
   artifacts: ProductArtifact[];
   note: string;
+  /** Present only where the owner published under their own assurance
+   *  because no independent reviewer was operating. See `OwnerAssurance`. */
+  owner_assurance?: OwnerAssurance;
+}
+
+/** The owner's own statement that a completion is fit to ship, recorded where
+ *  the independent review it would otherwise wait on has been retired.
+ *
+ *  It is deliberately NOT a verdict. It carries no reviewer, it reads as its
+ *  own acceptance state rather than as `accepted`, and it names the authority
+ *  that retired the review — so every reader that meant "someone other than
+ *  the author judged this" keeps refusing, and only a reader taught about this
+ *  state lets it through (H-3895). The alternative was the author recording a
+ *  PASS on their own work, which is the one thing `recordAcceptanceVerdict`
+ *  exists to refuse.
+ *
+ *  The store cannot verify that `checks` were run; nothing in a record can.
+ *  What it does is make the claim explicit, attributed and immutable, so the
+ *  mechanical half stays where it can actually be enforced — in the
+ *  publication gate that re-runs the scanners against the same refs. */
+export interface OwnerAssurance {
+  /** The substantive checks the owner actually ran on exactly these refs, one
+   *  statement each, with the evidence a reader would go and look at. */
+  checks: string[];
+  /** Who retired the independent review for this record, where that is on the
+   *  record, and in their own words. The same shape, and the same reason, as
+   *  Roadmap's `operator_direction`: a decision that happened is recorded with
+   *  its provenance instead of being dressed as independence (H-3932). */
+  direction: { decided_by: string; source: string; quote: string };
 }
 
 export interface AcceptanceVerdict {
@@ -197,13 +226,18 @@ export interface AcceptanceVerdict {
 }
 
 export interface ProductAcceptance {
-  state: 'not_requested' | 'pending' | 'failed' | 'accepted';
+  /** `owner_assured` is a fourth terminal answer, not a flavour of
+   *  `accepted`: the work was offered, nobody independent judged it, and the
+   *  owner stated it is fit to ship under a recorded authority. It is its own
+   *  value so that every existing `state === 'accepted'` reader refuses it —
+   *  the only direction a gate may be wrong in (H-3895). */
+  state: 'not_requested' | 'pending' | 'failed' | 'accepted' | 'owner_assured';
   /** `contested` is deliberately distinct from `review_failed`: the release
    *  path treats them identically — neither ships — but a human reading the
    *  dashboard needs to know whether the reviewers agree it failed or whether
    *  they disagree. Agreement between agents is cheap; disagreement is the
    *  expensive signal, and collapsing the two would lose it (R-34 §0.4). */
-  reason: 'no_completion' | 'missing_verdict' | 'stale_verdict' | 'self_authored_verdict' | 'review_failed' | 'contested' | 'independently_accepted';
+  reason: 'no_completion' | 'missing_verdict' | 'stale_verdict' | 'self_authored_verdict' | 'review_failed' | 'contested' | 'independently_accepted' | 'owner_assured';
   completion: ProductCompletion | null;
   /** The verdict that GOVERNS: the earliest standing FAIL if one exists, and
    *  otherwise the newest PASS. Readers that predate the verdict set keep
@@ -221,8 +255,11 @@ export interface ProductAcceptance {
  *  verdict exactly as a live one does (H-3008). */
 export interface UnresolvedCompletion {
   ticket_id: string;
-  /** Narrower than `ProductAcceptance['state']` by construction: `accepted`
-   *  and `not_requested` are not holds and are never returned. */
+  /** Narrower than `ProductAcceptance['state']` by construction: `accepted`,
+   *  `owner_assured` and `not_requested` are not holds and are never
+   *  returned. An owner assurance is an answer, so nothing is waiting on a
+   *  verdict; whether that answer is enough stays the caller's policy, read
+   *  off `acceptanceCoverage`. */
   state: 'pending' | 'failed';
   reason: ProductAcceptance['reason'];
   /** Which of the asked-about refs this ticket's CURRENT completion names, in
@@ -240,9 +277,10 @@ export interface UnresolvedCompletion {
  *  asked a second" (H-3031). */
 export interface CoveringCompletion {
   ticket_id: string;
-  /** Every state a completion can be in, `accepted` included — the one
-   *  `UnresolvedCompletion` cannot carry, and the one a publication gate has
-   *  to see to know a review happened at all. */
+  /** Every state a completion can be in, `accepted` and `owner_assured`
+   *  included — the ones `UnresolvedCompletion` cannot carry, and the ones a
+   *  publication gate has to see to know whether a review happened at all,
+   *  and whether anyone other than the author did it. */
   state: Exclude<ProductAcceptance['state'], 'not_requested'>;
   reason: ProductAcceptance['reason'];
   /** `seq` of that completion — when the work was offered. */

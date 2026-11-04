@@ -9,7 +9,7 @@ import { assertIncident, blankIncident, incidentNoticeBoard, replayIncidents, ty
 import type { HistoryInput } from './history.js';
 import {
   ActionReport, ActionRequest, Actor, ActorKind, ACTOR_KINDS, Answer, AnswerEvent, BlastRadius, BLAST_RADII, Brief, BriefInput, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, BRIEF_ITEMS_MAX, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
-  AcceptanceCoverage, ActivityEvents, CauseOnset, CoveringCompletion, EventType, HelmoError, HelmoEvent, HumanRequest, LastAnswer, Notice, ProductAcceptance, ProductArtifact, Question, QuestionInput, ReleaseHandoff, Status, Ticket, TicketProgress, UnresolvedCompletion, VerdictEvent, Workstream, WorkstreamInfo,
+  AcceptanceCoverage, ActivityEvents, CauseOnset, CoveringCompletion, EventType, HelmoError, HelmoEvent, HumanRequest, LastAnswer, Notice, OwnerAssurance, ProductAcceptance, ProductArtifact, Question, QuestionInput, ReleaseHandoff, Status, Ticket, TicketProgress, UnresolvedCompletion, VerdictEvent, Workstream, WorkstreamInfo,
 } from './types.js';
 
 const STALE_CLAIM_HOURS = 24;
@@ -684,6 +684,51 @@ function normalizeRepo(input: string | undefined): string {
   if (!repo) throw new HelmoError('Asking by repo requires its name: the part of an artifact ref before the "@".');
   if (/[\s@]/.test(repo)) throw new HelmoError(`"${repo}" is not a repo name. It is the part of an artifact ref before the "@", so it contains neither "@" nor whitespace.`);
   return repo;
+}
+
+/** The owner's own statement, validated whole or refused whole.
+ *
+ *  Nothing here can establish that the checks were run — no record can — so
+ *  this is not a quality bar and does not pretend to be one. It refuses the
+ *  two shapes that would make the claim worthless as a record: an incomplete
+ *  one, where a missing field would read as an unstated check rather than as a
+ *  broken write; and a one-word gesture, where "ok" or "done" would stand in
+ *  the place a reader goes to find out what was actually checked. The bar that
+ *  bites is in the publication gate, which re-runs the mechanical checks
+ *  against the same refs.
+ *
+ *  Every field is required once the key is present, as Roadmap's
+ *  `operator_direction` is (H-3932): an assurance missing its authority is a
+ *  seat asserting its own, which is the one thing the provenance exists to
+ *  prevent.
+ */
+function normalizeOwnerAssurance(input: OwnerAssurance | undefined): OwnerAssurance | undefined {
+  if (input === undefined || input === null) return undefined;
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    throw new HelmoError('owner_assurance must be an object: {checks: ["…"], direction: {decided_by, source, quote}}.');
+  }
+  const checks = (input.checks ?? []).map((c) => (typeof c === 'string' ? c.trim() : ''));
+  if (!checks.length) {
+    throw new HelmoError('owner_assurance.checks is required: say which substantive checks you actually ran on exactly these refs, one statement each, with the evidence a reader would go and look at. An assurance naming no checks is a signature on an empty page.');
+  }
+  for (const check of checks) {
+    if (!check) throw new HelmoError('Every owner_assurance.checks entry must say something; an empty one was supplied.');
+    if (!/\S\s+\S/.test(check)) {
+      throw new HelmoError(`owner_assurance.checks entry ${JSON.stringify(check)} is one word. A reader asking what was checked needs the statement, not the label.`);
+    }
+  }
+  const direction = input.direction;
+  if (!direction || typeof direction !== 'object' || Array.isArray(direction)) {
+    throw new HelmoError('owner_assurance.direction is required: {decided_by, source, quote} — who retired the independent review for this record, where that decision is on the record, and in their own words.');
+  }
+  const fields: Record<string, string> = {};
+  for (const name of ['decided_by', 'source', 'quote'] as const) {
+    const value = typeof direction[name] === 'string' ? direction[name].trim() : '';
+    if (!value) throw new HelmoError(`owner_assurance.direction.${name} is required. An assurance recorded without its full provenance is refused whole, so an absent field can never read as an unstated one.`);
+    fields[name] = value;
+  }
+  rejectSwallowedMarkup({ quote: fields.quote, source: fields.source, decided_by: fields.decided_by, ...Object.fromEntries(checks.map((c, i) => [`checks[${i}]`, c])) });
+  return { checks, direction: { decided_by: fields.decided_by, source: fields.source, quote: fields.quote } };
 }
 
 function normalizeRefs(input: string[] | undefined): string[] {
@@ -4099,16 +4144,24 @@ export class Store {
 
   /** Record the exact source snapshots a builder says are complete. This is
    *  separate from closing a ticket: generic reviews retain their ordinary
-   *  lifecycle, while product acceptance gains a deliberately invoked gate. */
-  recordProductCompletion(actor: Actor, input: { ticket_id: string; artifacts: ProductArtifact[]; note: string }): ProductAcceptance {
+   *  lifecycle, while product acceptance gains a deliberately invoked gate.
+   *
+   *  `owner_assurance` is the owner's own statement that this offer is fit to
+   *  ship, for the case where the independent review it would otherwise wait
+   *  on has been retired and no reviewer exists to record a verdict. It rides
+   *  on the completion rather than arriving as a second event, so it can never
+   *  drift from the refs it assures: a different manifest is a new offer, and
+   *  a new offer needs its own assurance. */
+  recordProductCompletion(actor: Actor, input: { ticket_id: string; artifacts: ProductArtifact[]; note: string; owner_assurance?: OwnerAssurance }): ProductAcceptance {
     validateActor(actor);
     this.getTicket(input.ticket_id); // terminal tickets remain writable through this append-only record
     if (!input.note?.trim()) throw new HelmoError('note is required on product completion: say what is ready for independent review.');
     rejectSwallowedMarkup({ note: input.note });
     const artifacts = normalizeArtifacts(input.artifacts);
+    const owner_assurance = normalizeOwnerAssurance(input.owner_assurance);
     this.refuseForeignExecution(actor, input.ticket_id, 'Recording completion');
     return this.db.transaction(() => {
-      const seq = this.append(now(), input.ticket_id, 'product_completed', actor, { artifacts, note: input.note });
+      const seq = this.append(now(), input.ticket_id, 'product_completed', actor, { artifacts, note: input.note, ...(owner_assurance ? { owner_assurance } : {}) });
       this.invalidateReleaseHandoffs(input.ticket_id, `product completion moved at event ${seq}`);
       return this.productAcceptance(input.ticket_id);
     }).immediate();

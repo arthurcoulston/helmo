@@ -1,4 +1,4 @@
-import { AcceptanceVerdict, HelmoEvent, ProductAcceptance, ProductCompletion } from './types.js';
+import { AcceptanceVerdict, HelmoEvent, OwnerAssurance, ProductAcceptance, ProductCompletion } from './types.js';
 
 /** The acceptance projection, as one pure function over the event log.
  *
@@ -11,7 +11,9 @@ import { AcceptanceVerdict, HelmoEvent, ProductAcceptance, ProductCompletion } f
  *  The rule itself is VERDICT-SET-CONTRACT.md §2 (R-39 A1, H-2426/H-2427): a
  *  completion carries a verdict SET, a reviewer's latest verdict is theirs
  *  alone, the strictest verdict governs, and a FAIL is cleared only by a new
- *  completion. What it replaced selected the governing verdict with .at(-1),
+ *  completion. §2.7 adds the one answer that is not a verdict: where no
+ *  reviewer judged the offer at all, an owner assurance recorded on the
+ *  completion itself reads as `owner_assured` rather than as `accepted`. What it replaced selected the governing verdict with .at(-1),
  *  so on H-94 a PASS 557 ms after a FAIL erased the FAIL from the release
  *  path — safety was a property of who typed second.
  */
@@ -45,12 +47,14 @@ export function standingVerdicts(qualifying: AcceptanceVerdict[]): AcceptanceVer
 }
 
 function toCompletion(event: HelmoEvent): ProductCompletion {
+  const assurance = event.payload['owner_assurance'] as OwnerAssurance | undefined;
   return {
     seq: event.seq,
     ts: event.ts,
     actor: event.actor,
     artifacts: event.payload['artifacts'] as ProductCompletion['artifacts'],
     note: event.payload['note'] as string,
+    ...(assurance ? { owner_assurance: assurance } : {}),
   };
 }
 
@@ -93,6 +97,21 @@ export function projectAcceptance(events: HelmoEvent[], expectedRefs?: string[])
     // look at to understand why it does not count.
     const last = inRound.at(-1);
     if (!last) {
+      // Nobody has judged this offer. An owner assurance answers exactly that
+      // gap and only that gap (§2.7, H-3895): it stands where no verdict was
+      // recorded against this completion at all, and a verdict — any verdict,
+      // qualifying or not — takes the decision back off the owner. So an
+      // assurance can never argue with a review, and the states below keep
+      // saying precisely why a review did not count.
+      if (completion.owner_assurance) {
+        // The caller's manifest question is asked of an assurance exactly as
+        // it is asked of a pass: an assurance of other refs assures nothing
+        // about these.
+        if (expectedRefs && sortedRefs(expectedRefs) !== sortedRefs(completion.artifacts.map((a) => a.ref))) {
+          return { state: 'pending', reason: 'stale_verdict', completion, verdict: null, verdicts: [] };
+        }
+        return { state: 'owner_assured', reason: 'owner_assured', completion, verdict: null, verdicts: [] };
+      }
       const anyEarlierVerdict = events.some((e) => e.event_type === 'acceptance_verdict');
       return {
         state: 'pending',

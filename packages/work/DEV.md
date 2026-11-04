@@ -518,6 +518,9 @@ Pinned releases accept both the historical three-component layout and C1's one
   event log: `product_completed` names immutable full `repo@commit` refs and
   their authors; `acceptance_verdict` records a non-author PASS or FAIL against
   exactly the latest refs. A new completion makes every older verdict stale.
+  A `product_completed` may also carry `owner_assurance`, the owner's own
+  statement for an offer with no reviewer to judge it (H-3895); it projects as
+  `owner_assured`, which is not `accepted` and is not a hold.
   The projection itself lives in `acceptance.ts`, not here, because the replay
   that gates its rollout has to run the real decision rather than a copy.
   Ticket status and type are deliberately outside this calculation, so generic
@@ -708,7 +711,12 @@ Pinned releases accept both the historical three-component layout and C1's one
   hand rather than re-queried.
   `acceptance-check --ticket H-n --refs '["repo@<40hex>"]'` is the release
   process seam: it exits zero only when an independent PASS covers that exact
-  manifest. `product-complete` and `acceptance-verdict` record the two halves.
+  manifest. `product-complete` and `acceptance-verdict` record the two halves,
+  and `product-complete --owner-assurance` records the third answer, for the
+  offer with no reviewer to judge it (H-3895). `owner_assured` exits NON-zero
+  here with every other non-accepted state, deliberately: whether an owner's
+  own assurance suffices is the reading gate's policy, and an exit code here
+  would answer it for every caller at once.
   `acceptance-holds --repo R | --refs '[...]'` is that gate asked by COMMIT
   (`Store.unresolvedCompletions`, `helmo_acceptance_holds`), for the caller who
   holds a branch head and no ticket id: it exits zero only when no recorded
@@ -1158,6 +1166,19 @@ Pinned releases accept both the historical three-component layout and C1's one
   `failed`; only a current non-author PASS is `accepted`. A caller checking a
   different release manifest gets `pending/stale_verdict`, even if the record
   still contains an accepted older candidate.
+- A completion may carry the owner's own `owner_assurance`, for the offer no
+  independent reviewer can judge because the standing reviewer role was retired
+  (H-3895, contract §2.7). It reads as a fourth state, `owner_assured`, and
+  deliberately never as `accepted`: every reader keyed on `accepted` means
+  "somebody other than the author judged this" and still refuses, so a gate
+  that honours an assurance says so in its own code. Any verdict against the
+  completion takes the decision back off the owner — a qualifying PASS is
+  `accepted/independently_accepted`, a FAIL is `failed`, a non-qualifying one
+  keeps its own `pending` reason. It rides on the completion event, so it
+  cannot drift from the refs it assures, and it is refused whole if any of its
+  `checks` or `direction` fields are missing. The store cannot establish that
+  the checks were run; it makes the claim explicit and attributed, and the
+  enforceable half stays in the publication gate that re-runs the scanners.
 - A completion carries a verdict SET, not its newest verdict (H-2432, R-39 A1,
   crew `projects/r39/VERDICT-SET-CONTRACT.md` §2). Within one completion a
   reviewer's latest verdict is theirs and replaces their own earlier one;

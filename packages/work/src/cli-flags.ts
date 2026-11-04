@@ -40,7 +40,7 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   'record-spend': ['ticket', 'tokens', 'cost-usd', 'cost-basis', 'note'],
   list: ['ready', 'all-assignees', 'status', 'workstream', 'assignee', 'lane', 'limit'],
   get: ['ticket', 'history', 'trace', 'cursor', 'limit', 'event', 'field', 'body', 'body-cursor', 'body-limit', 'state-field'],
-  'product-complete': ['ticket', 'artifacts', 'note'],
+  'product-complete': ['ticket', 'artifacts', 'note', 'owner-assurance'],
   'acceptance-verdict': ['ticket', 'refs', 'verdict', 'note'],
   'acceptance-check': ['ticket', 'refs'],
   'acceptance-holds': ['repo', 'refs'],

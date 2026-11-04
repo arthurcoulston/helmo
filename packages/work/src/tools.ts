@@ -676,11 +676,19 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
     'helmo_record_product_completion',
     {
       description:
-        `Record that a product build is ready for independent acceptance. This is separate from ticket status: closing a generic review remains legitimate, while a product ship gate reads only this explicit record. Name every reviewed source snapshot as repo@ plus the full 40-character commit hash and name that commit's author. A later completion supersedes every earlier verdict and returns acceptance to pending, which is the remediation handback. This write is append-only and is allowed on terminal tickets.`,
+        `Record that a product build is ready for independent acceptance. This is separate from ticket status: closing a generic review remains legitimate, while a product ship gate reads only this explicit record. Name every reviewed source snapshot as repo@ plus the full 40-character commit hash and name that commit's author. A later completion supersedes every earlier verdict and returns acceptance to pending, which is the remediation handback. This write is append-only and is allowed on terminal tickets.\n\nUse owner_assurance ONLY where the independent review this offer would wait on has been retired and no reviewer exists to record a verdict — never as a shortcut past one who does. It is your own statement, and it reads as its own state, owner_assured: every reader that means "somebody other than the author judged this" still refuses it, so it unblocks nothing silently. Say which substantive checks you actually ran on exactly these refs, each with the evidence a reader would go and look at, and name who retired the review, where that decision is recorded, and their own words. Any missing field refuses the whole write: an assurance without its authority is a seat asserting its own. A verdict recorded against this completion — any verdict — takes the decision back off you.`,
       inputSchema: strict({
         ticket_id: z.string(),
         artifacts: z.array(z.object({ ref: z.string(), author: z.string() })).min(1),
         note: z.string(),
+        owner_assurance: z.object({
+          checks: z.array(z.string()).min(1).describe('The substantive checks you actually ran on exactly these refs, one statement each, with their evidence'),
+          direction: z.object({
+            decided_by: z.string().describe('Who retired the independent review for this record'),
+            source: z.string().describe('Where that decision is on the record, e.g. H-3895@dev.rev'),
+            quote: z.string().describe('Their own words'),
+          }),
+        }).optional().describe("The owner's own assurance, for an offer no independent reviewer can judge. Reads as owner_assured, never as accepted"),
         actor: actorSchema,
       }),
     },
@@ -742,7 +750,7 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
     'helmo_check_product_acceptance',
     {
       description:
-        `Read the explicit product acceptance gate for one ticket. Only state "accepted" may ship. No completion is not_requested; a missing, stale, or self-authored verdict is pending; FAIL is failed. Generic ticket type and status do not affect this gate. For a process exit suitable for release scripts, use helmo-cli acceptance-check.`,
+        `Read the explicit product acceptance gate for one ticket. Only state "accepted" is independent acceptance and may ship on that basis. No completion is not_requested; a missing, stale, or self-authored verdict is pending; FAIL is failed; "owner_assured" is a completion nobody independent judged, carrying the owner's own recorded assurance instead — a fourth answer, never a flavour of accepted, and whether it suffices is the reading gate's policy. Generic ticket type and status do not affect this gate. For a process exit suitable for release scripts, use helmo-cli acceptance-check.`,
       inputSchema: strict({
         ticket_id: z.string(),
         refs: z.array(z.string()).optional().describe('Optional exact release manifest; when supplied, acceptance of any other refs remains pending/stale'),

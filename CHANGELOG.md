@@ -15,6 +15,41 @@ longer.
 
 ### Added
 
+- **A completion may carry the owner's own assurance, and it reads as its own
+  state.** Every product-acceptance state was reached through a verdict, and a
+  verdict is by construction somebody other than the author. Where an
+  installation retires its standing reviewer roles, an offer can therefore
+  never leave `pending/missing_verdict`: a publication gate reading this record
+  holds forever, and the delivery owner's only remaining routes are a
+  fabricated PASS or a push around the publisher (H-3895). So
+  `record_product_completion` now takes an optional `owner_assurance` — the
+  substantive checks the owner actually ran on exactly those refs, plus
+  `decided_by` / `source` / `quote` for the decision that retired the
+  independent review, the same shape and the same reason as Roadmap's
+  `operator_direction`.
+
+  It projects as a **fourth state, `owner_assured`**, and deliberately never as
+  `accepted`. **Consumers: this is the compatibility fact.** Every reader keyed
+  on `state === 'accepted'` means "somebody other than the author judged this"
+  and keeps refusing an assured completion — a gate that means to honour one
+  has to say so in its own code, with its own policy on the record. Nothing
+  about an existing record changes, `acceptance-check` still exits zero only
+  for independent acceptance, and an installation that never records an
+  assurance sees no difference at all. An assured completion is not a hold, so
+  `acceptance-holds` passes it over; `acceptance-coverage` reports it with an
+  empty reviewer list, which is the honest answer.
+
+  Four rules keep it from becoming a self-signed PASS: it is its own state; it
+  answers only the gap where nobody judged the offer, and any verdict against
+  the completion takes the decision back off the owner; it rides on the
+  completion event, so a new manifest needs a new assurance; and it is refused
+  whole if any field is missing, because an assurance without its authority is
+  a seat asserting its own. It is explicitly not a quality bar — no record can
+  establish that the checks were run. It makes the claim explicit, attributed
+  and immutable, and leaves the enforceable half in the publication gate that
+  re-runs the scanners against the same refs. Contract: crew
+  `projects/r39/VERDICT-SET-CONTRACT.md` §2.7.
+
 - **A ticket's history and its description are now served as pages, and
   `brief` is where the authority is.** Above a host-owned size a tool result
   does not arrive truncated — it arrives as a failed tool call with no

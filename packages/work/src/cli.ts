@@ -371,6 +371,7 @@ try {
         ticket_id: ticketRef('ticket'),
         artifacts: JSON.parse(req('artifacts')),
         note: req('note'),
+        ...(flag('owner-assurance') ? { owner_assurance: JSON.parse(flag('owner-assurance')!) } : {}),
       }));
       break;
     }
@@ -605,9 +606,10 @@ try {
                  --body | --state-field PATH | --event SEQ --field PATH   (one value whole on stdout, where no response budget applies; PATH and SEQ are on the elided marker that withheld it)
   action         --ticket H-n --situation S --action A --why-human W [--if-unanswered C]
   action-report  --ticket H-n --did D
-  product-complete --ticket H-n --artifacts '[{"ref":"repo@<40hex>","author":"name"}]' --note N
+  product-complete --ticket H-n --artifacts '[{"ref":"repo@<40hex>","author":"name"}]' --note N [--owner-assurance '{"checks":["…"],"direction":{"decided_by":"…","source":"H-n","quote":"…"}}']
+                                                            (--owner-assurance is the owner's own statement where the independent review has been retired: it reads as owner_assured, never as accepted, and is refused whole if any field is missing)
   acceptance-verdict --ticket H-n --refs '["repo@<40hex>"]' --verdict pass|fail --note N
-  acceptance-check --ticket H-n [--refs '["repo@<40hex>"]'] (exit 0 only for independent acceptance of that manifest)
+  acceptance-check --ticket H-n [--refs '["repo@<40hex>"]'] (exit 0 only for INDEPENDENT acceptance of that manifest: owner_assured exits 1 like every other non-accepted state, because whether an owner's own assurance suffices is the caller's policy and an exit code here would answer it)
   acceptance-holds --repo R | --refs '["repo@<40hex>"]'     (the same gate by commit instead of by ticket: completions still pending or failed on those refs, whatever their ticket's status; exit 0 only when none)
   acceptance-coverage --refs '["repo@<40hex>"]'             (who has judged those commits: each ticket whose standing completion names one, its state and each reviewer's own verdict, plus an empty list for a commit nobody offered; always exit 0 — sufficiency is the caller's policy)
   release-handoff --ticket H-n --record '{...}'                (atomic evidence-bound release sitting; publishing handoff tool only)

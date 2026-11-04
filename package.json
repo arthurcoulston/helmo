@@ -23,7 +23,8 @@
         "prepare:cold",
         "build",
         "test"
-      ]
+      ],
+      "script_timeout_ms": 3600000
     }
   }
 }

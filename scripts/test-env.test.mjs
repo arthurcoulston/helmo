@@ -219,6 +219,7 @@ test('the per-test budget is chosen here, and no case declares less room than it
   // A per-case budget is written to buy MORE room than the default. Raising
   // the floor past one turns it into a tightening nobody intended.
   let scanned = 0;
+  let read = 0;
   for (const pkg of readdirSync(join(ROOT, 'packages'))) {
     const dir = join(ROOT, 'packages', pkg, 'test');
     if (!existsSync(dir)) continue;
@@ -226,20 +227,28 @@ test('the per-test budget is chosen here, and no case declares less room than it
       scanned++;
       const where = `packages/${pkg}/test/${file}`;
       for (const { ms, line, unreadable } of declaredBudgets(readFileSync(join(dir, file), 'utf8'), where)) {
+        read++;
         assert.equal(unreadable, undefined, `${where}:${line} declares its budget as \`${unreadable}\` rather than a number, so nothing can hold it to the ${floor}ms floor — write the literal`);
         assert.ok(ms >= floor, `${where}:${line} declares ${ms}ms, below the shared ${floor}ms floor, so it reads as extra room while granting less`);
       }
     }
   }
   assert.ok(scanned >= 20, `found only ${scanned} test files to scan, so this check is reading the wrong tree`);
+  // A scan that reads fewer declarations than are there looks exactly like a
+  // clean one, which is how the bag-only matcher passed over all 15 of the
+  // positional declarations while reading the other 28 (H-3914). The self-test
+  // below proves the matcher against hand-written lines, which can only cover
+  // the forms whoever wrote them thought of; this proves it against the
+  // corpus, so losing a whole form again reds here.
+  assert.ok(read >= 40, `read only ${read} declared budgets across ${scanned} files, and there were 43 — the matcher has stopped seeing a form this repo writes, which is how it last passed over 15 cases it could not read`);
 });
 
 test('the floor scanner reads every form a case declares a budget in', () => {
   // The hole this closes was invisible because nothing read the matcher back:
   // the scan stayed green over a sub-floor case it simply could not see. It
   // did so twice — once for `test` (H-3359), and once for the trailing
-  // positional, the only form this repo actually writes (H-3914), which the
-  // list below asserted nowhere while its name claimed every form.
+  // positional (H-3914), which 15 of this repo's 43 declarations use and which
+  // the list below asserted nowhere while its name claimed every form.
   const only = (source) => {
     const found = declaredBudgets(source);
     assert.equal(found.length, 1, `expected one budget, read ${JSON.stringify(found)} in: ${source}`);

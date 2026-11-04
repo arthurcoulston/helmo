@@ -617,12 +617,14 @@ stage and starts no installation migration or activation.
   falls below it, which would read as extra room while granting less. It reads
   both forms a case can declare in — the `{ timeout: … }` bag and the trailing
   positional, `}, 600_000);` — by parsing each file whole, because the
-  positional's number sits on the line the case closes on, where the
-  line-anchored matcher could never reach it — so the check read only the bag,
-  which nothing in this repo writes (H-3914). Hook budgets are out of scope on
-  purpose: `hookTimeout` is unset, so there is no shared hook floor for one to
-  undercut, and the scan asserts it stays unset rather than quietly going out
-  of date.
+  positional's number sits on the line the case CLOSES on, where the old
+  line-anchored matcher could not reach it: it read 28 of the tree's 43
+  declarations and was blind to the 15 written positionally, including every
+  one in `api-floor.test.ts` (H-3914). The scan also asserts how many
+  declarations it reads, because losing a whole form again looks exactly like a
+  clean scan. Hook budgets are out of scope on purpose: `hookTimeout` is unset,
+  so there is no shared hook floor for one to undercut, and the scan asserts it
+  stays unset rather than quietly going out of date.
   Where a whole FILE is slow by construction, every case in it declares the
   budget and a case added without one is the defect — the floor can never be
   right for any of them. `packages/work/test/api-floor.test.ts` builds two

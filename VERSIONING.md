@@ -40,6 +40,24 @@ client updates, backup boundary and recovery steps. Old Roadmap rows and events
 remain readable by the new version; v0.12.1 cannot safely operate on new-version
 writes, so this major boundary has no mixed-writer or code-only rollback window.
 
+Version 2.0 is a major compatibility cut on the read surface. A ticket's
+history and its own state are served as bounded pages rather than whole
+records, and the history pages newest first where it used to return every event
+oldest first; an oversized field arrives as an elision marker naming where to
+read it whole. A `rev:`-stamped unattended session is no longer offered, or
+allowed, `answer_ticket` and `set_workstream`; `rev session-spec` refuses that
+stamp instead of warning about it; and every launched session carries
+`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, set over the inherited environment with no
+per-seat opt-out. The additions — a ticket's `brief`, a fourth acceptance state
+`owner_assured`, Roadmap's `operator_direction` and `readiness_basis`, and five
+new runtime commands — are backward compatible on their own and would have been
+a minor version without the changes above.
+[INSTALLATIONS.md](INSTALLATIONS.md#upgrading-from-v100-to-v200) gives the
+client updates and the rollback route. Both store changes are additive nullable
+columns, so unlike the 1.0 boundary this one keeps a code-only rollback: v1.0.0
+reads what 2.0 writes, projecting an assured completion as unreviewed, which is
+the reading that gap had before the state existed.
+
 Within a compatible release line, the released version and its immediately
 preceding compatible version are supported together for a two-release window.
 That window never overrides the exact release's `MIGRATION.json` declaration or

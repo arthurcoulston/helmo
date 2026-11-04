@@ -11,7 +11,76 @@ consolidation imported still carried that release's notes under "Unreleased";
 this is the published wording, which is two entries and one commit reference
 longer.
 
-## Unreleased — 1.0.1
+## v2.0.0 — 2026-11-04
+
+This cut includes the runtime, work and roadmap changes since v1.0.0 — the 94
+commits listed at the end of this section. The major version marks the
+compatibility changes immediately below; it does not change the product's
+declared development stage. Everything under the later headings was written as
+the work landed, against the intermediate releases this estate ran through; a
+consumer coming from v1.0.0 reads the breaking section first.
+
+### Breaking changes and upgrade steps
+
+- **A ticket's history and its description are pages now, not the whole
+  record.** `helmo_get_ticket`, `helmo work get` and
+  `GET /api/v1/work/tickets/H-n` return one bounded page of events — newest
+  first, where the old order was oldest first — and the ticket's own state
+  bounded the same way, beside a `history_reading` and a `state_reading` that
+  say where the page sits and what was withheld. A caller that treated
+  `events` as the complete log, or `body` as the whole description, now reads
+  a part of each; walking `next_cursor` to null visits every event exactly
+  once, and the body's pages are contiguous from byte 0. The two tables in
+  [COMPATIBILITY.md](COMPATIBILITY.md) say exactly what an unchanged caller
+  still gets. The in-process readers `store.getEvents` and `store.getTicket`
+  are unchanged and still answer whole.
+
+- **A ticket may now carry a `brief`, and that is where the authority is.**
+  The field is additive and nothing was back-filled: every ticket written
+  before this release reads `brief: null` with `state_reading.authority:
+  "body"`. This release's two schema changes are both additive nullable
+  columns — `tickets.brief` in Work and `projects.readiness_basis` in
+  Roadmap — and v1.0.0 reads a store carrying either without noticing.
+
+- **An unattended loop is no longer offered, or allowed, two of the tools.** A
+  server bound to a `rev:<seat>` session omits `helmo_answer_ticket` and
+  `helmo_set_workstream` from `tools/list`, and the store refuses both from
+  such a session whatever kind the caller states for itself — the stamp is the
+  one field a caller cannot write for itself. `set_workstream` reads that
+  server-bound stamp as well as the actor kind. Attended sessions,
+  orchestrators, the operator and remote callers are untouched. A loop that
+  was calling either reaches instead for `helmo_withdraw_human_return`, or a
+  note and a `not_before`; a harness that asserted the catalog's size sees two
+  fewer tools on a stamped server.
+
+- **`rev session-spec --session rev:<seat>` exits 1** where it used to warn and
+  compose the session anyway. A loop mints that stamp inside `runSession`, so
+  the stamp arriving here could only be another caller borrowing the seat's
+  hold — and since the refusal above reads that prefix alone, borrowing it is
+  how the gate would be shed by spelling. The refusal names what to sign as.
+
+- **Every launched session now carries `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`**,
+  set by the launcher over whatever the inherited environment said, for every
+  runtime and with no per-seat opt-out. An installation that wants the host's
+  own memory channel open to its agents does not adopt this release; the way
+  back is a rollback, which is supported.
+
+- **`/api/v1/work` and `/api/v1/overview` no longer carry every ticket**, and
+  `?whole=1` serves the closed archive one 200-row page at a time. The field
+  set of an HTTP document is internal under [VERSIONING.md](VERSIONING.md), so
+  this is notice rather than a versioned promise: a reader that needs the whole
+  list takes it from the store — `workTickets()` in process, or
+  `helmo_list_tickets`.
+
+- **Product acceptance has a fourth state, `owner_assured`.** A reader keyed on
+  `state === 'accepted'` is unaffected by design, because an assured completion
+  never reads as accepted. A reader that enumerates the states, or that treats
+  everything not `accepted` as pending, should know the value exists and what
+  it means: the delivery owner's own attributed assurance, recorded where the
+  independent review it would otherwise wait on has been retired.
+
+The upgrade steps, the backup boundary and the recovery route are in
+[INSTALLATIONS.md](INSTALLATIONS.md#upgrading-from-v100-to-v200).
 
 ### Added
 
@@ -201,6 +270,38 @@ longer.
   trace; `state/<seat>/context-coverage.json` keeps the last SUCCESSFUL check,
   so a failing one writes nothing and the previous success says how long the
   account has been drifting.
+
+- **Three commands that read what a session was actually given**, the audit
+  surface the context work of this release rested on (R-55, R-56).
+  `rev context-trace <seat>` reads one host record and answers per model call:
+  what was in that call's context and where each part came from (`--at`), what
+  entered, what was dropped and what a compaction replaced (`--changes`), and
+  which part of which call held a given string (`--find`), with
+  `--json --verbatim` as the export an audit reads — every retained content
+  block and every whole tool definition as the host wrote them.
+  `rev context-inventory [seat]` rolls the same reading up over a window: what
+  each seat's runs were given and in how many of them, and with `--acquired`
+  what those runs fetched, by kind and by distinct source. `rev summons` lists
+  the named summons an installation can see at all — a summon has no launch, so
+  there is no journal row to join, and the reading comes from the operator's own
+  opening words and the canary the summoned profile reproduces, kept as two
+  separate claims with `protocol: absent` where a role was named and no canary
+  came back. All three read records that already exist and add no collector.
+
+- **A readiness verdict may be recorded by the description's own shaper, under
+  a go the human has already given.** The shaper-cannot-judge rule protects one
+  failure — the human committing on text only its author read — and where he
+  has already given the go himself that failure is not available, so the store
+  was refusing to record a decision that had already happened.
+  `roadmap_record_readiness_verdict` now takes an optional `operator_direction`
+  (`decided_by` / `source` / `quote`) that lifts the same-shaper refusal and
+  nothing else: every field is required once the key is present, the verdict
+  stores as `operator_directed`, `ReadinessReview.independent` reads false, the
+  project row carries `readiness_basis`, the go event copies it, and The List
+  prints the caveat beside the word it qualifies. A project read projects
+  `readiness_basis` only beside `shaped`, where it means something — a row
+  reshaped under an older build keeps its last basis in the column, and
+  surfacing that as a current fact is what the qualifier is for.
 
 ### Behavior changes
 
@@ -417,6 +518,25 @@ longer.
   is who closed the blocker — a seat normally finishes its own current step, so
   that test would have refused the case rather than the bypass. Edges linked
   before this shipped carry no marker and release nothing.
+
+Commit coverage (v1.0.0 through the release source; this cut's own
+metadata commit excluded):
+`a850c96`, `be4b961`, `fe2bd68`, `42402c2`, `3f5067f`, `83899c0`,
+`67e8a80`, `39cc4f4`, `3593a1d`, `ac9a02d`, `4be8177`, `c17d3ea`,
+`08a454a`, `3c0faeb`, `f210dc8`, `da943db`, `4d894e5`, `655d936`,
+`034d4e1`, `8d947b9`, `2dee611`, `875d7f2`, `36e4b58`, `46cf7d6`,
+`a03632e`, `ad74265`, `53c5543`, `92ddf27`, `3eadd2f`, `8b6a00f`,
+`c0c6d24`, `5d6dcf7`, `f0e0d70`, `d24482a`, `9fa1036`, `fd07f5f`,
+`9298571`, `7e59843`, `224d272`, `1a0c63a`, `44d0c2c`, `a61d48f`,
+`370c887`, `aef3613`, `167949c`, `97fefb8`, `c403986`, `b162b06`,
+`54cc692`, `ed2d6eb`, `93ed755`, `ff14275`, `bd12db1`, `afcbee3`,
+`8f72854`, `40f73c0`, `cf7e483`, `3768073`, `c6ed39c`, `c810f0b`,
+`49e1329`, `bb1ddb0`, `efeb6cd`, `ba9e6c9`, `40bd8de`, `346304b`,
+`9de8197`, `75369dc`, `32eac8e`, `031b92b`, `9513b28`, `16f4e63`,
+`635e1fb`, `d04c4fa`, `162f048`, `36d237b`, `9e6d060`, `1884844`,
+`b8c97f7`, `0e1617d`, `7ff8e69`, `4cc15ac`, `71dbe10`, `57aebca`,
+`2c512f8`, `2eee599`, `bb1594b`, `9081d08`, `607bea4`, `55b2802`,
+`f6b4583`, `ff21f0a`, `e390556`, `7b2a6e5`.
 
 ## v1.0.0 — 2026-10-22
 

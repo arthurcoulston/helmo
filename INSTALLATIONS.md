@@ -362,6 +362,64 @@ then verify the installation before restarting work. This recovery does not
 retain post-backup writes automatically. Optional provider and delivery-scope
 settings also belong to the matching roster and store backup.
 
+## Upgrading from v1.0.0 to v2.0.0
+
+This is a compatibility change on the read surface, and most of the work is in
+the clients rather than in the installation. Read the version's
+[changelog](CHANGELOG.md) breaking section first, then:
+
+- **Refresh MCP clients.** `helmo_get_ticket` takes four new paging arguments
+  and returns `history_reading` and `state_reading`; a client holding the old
+  schema still works but cannot ask for a second page.
+- **Fix anything that assumed a whole record.** A caller that treated a
+  ticket's `events` as the complete log, or its `body` as the whole
+  description, now reads one page — and the log pages newest first where it
+  used to come oldest first. Walk `next_cursor` to null for the whole of
+  either; the two tables in [COMPATIBILITY.md](COMPATIBILITY.md) say what an
+  unchanged caller still gets, field by field.
+- **Check what your loops call.** A server bound to a `rev:<seat>` session no
+  longer lists or accepts `helmo_answer_ticket` or `helmo_set_workstream`. A
+  loop that was calling either wants `helmo_withdraw_human_return`, or a note
+  and a `not_before`, instead. Attended sessions, orchestrators, the operator
+  and remote callers are unaffected.
+- **Check what passes `--session`.** `rev session-spec --session rev:<seat>`
+  now exits 1 naming what to sign as, where it used to warn and compose the
+  session anyway.
+- **Decide about the host memory channel before you adopt.** Every launched
+  session carries `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, set by the launcher over
+  whatever the environment said, for every runtime and with no per-seat
+  opt-out. An installation that wants that channel open to its agents should
+  stay on v1.0.0.
+- **Scripts that read the HTTP documents.** `/api/v1/work` and
+  `/api/v1/overview` no longer carry every ticket, and `?whole=1` serves the
+  closed archive 200 rows at a time. The detail route
+  `/api/v1/work/tickets/H-n` is where a single ticket still lives, bounded the
+  same way as the tool.
+
+Back up both stores, the roster, control state and release selection before the
+first command from the new release opens the installation, as for any upgrade.
+Stage and verify the new release independently, as described above. Copy its
+`packages/runtime/MIGRATION.json` beside `RELEASE.json`; do not carry the
+previous release's compatibility declaration forward.
+
+The schema work is two additive nullable columns, applied on open: `brief` on
+Work's tickets and `readiness_basis` on Roadmap's projects. Nothing is
+back-filled — every existing ticket reads `brief: null` with the body as its
+authority, and a project reshaped before this release records no basis rather
+than claiming one.
+
+**A code-only rollback to v1.0.0 is supported**, which is the difference
+between this boundary and the 1.0 one. v1.0.0 reads a store this release wrote:
+the two columns are invisible to it, and a completion carrying the owner's own
+assurance projects as `pending` / `missing_verdict` — the reading that gap had
+before the state existed, so a publication gate on the old build holds such an
+offer again rather than misreading it. Rolling back also returns the two
+withheld tools to an unattended loop, returns `session-spec` to warning, and
+stops the launcher setting `CLAUDE_CODE_DISABLE_AUTO_MEMORY`. Select the
+retained release, restore the entry-point pins and activate it; preserve the
+post-upgrade stores either way, because a rollback is not a reason to discard
+what the new version wrote.
+
 ## Which versions go together, and what a migration cannot undo
 
 **A version here is one commit, not an npm version.** Package manifests carry

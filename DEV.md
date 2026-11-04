@@ -559,6 +559,19 @@ packages/runtime/MIGRATION.json refuses code-only rollback because older code
 cannot faithfully interpret new Roadmap writes. This metadata changes no product
 stage and starts no installation migration or activation.
 
+## Version 2.0 release boundary
+
+The release changes what a read of a ticket MEANS: its history and its own
+state are bounded pages, the history newest first, and an oversized field
+arrives as a marker naming the command that prints it whole. Beside that it
+narrows what a `rev:`-stamped session may call, refuses that stamp at
+`session-spec`, and sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY` on every launch.
+VERSIONING.md and INSTALLATIONS.md carry the consumer contract; unlike the 1.0
+boundary, `packages/runtime/MIGRATION.json` keeps code-only rollback, because
+the two schema changes are additive nullable columns and v1.0.0 reads what this
+version writes. This metadata changes no product stage and starts no
+installation migration or activation.
+
 ## Boundaries the build enforces
 
 - **The runtime never reads the work record's store.** Runtime talks to Work

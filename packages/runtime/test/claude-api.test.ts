@@ -131,9 +131,15 @@ console.error('synthetic-api-key');
     expect(result.outputTail).toMatch(/deadline has passed/);
     expect(existsSync(join(home, 'helper-called'))).toBe(false);
   });
+  // Two seconds, not a fraction of one: the deadline also bounds the credential
+  // helper's own subprocess (shim.ts resolves the key with
+  // `Math.min(5000, deadline - Date.now())`), so a deadline shorter than a
+  // `/bin/sh` spawn races it on a loaded box and the run comes back as rc 78
+  // 'credential helper failed' instead of the deadline kill under test. Still
+  // short enough that the hanging fake claude is killed, not waited out.
   it('reports unknown usage if the deadline kills an active session', async () => {
     fakeClaude(`setInterval(()=>{},1000)`);
-    const result = await runSession(g, loop, 'prompt', api.model, choice({ timeout_seconds: 0.1 }));
+    const result = await runSession(g, loop, 'prompt', api.model, choice({ timeout_seconds: 2 }));
     // Retryable under the failure cap, not a fail-closed apparatus fault (H-1773).
     expect(result).toMatchObject({ rc: 1, cls: 'failure' });
     expect(result.outputTail).toMatch(/SIGTERM.*usage is unknown/);
@@ -182,8 +188,13 @@ describe('allocation guard at native dispatch', () => {
     writeFileSync(join(home, 'runs.jsonl'), JSON.stringify({ kind: 'allocation', sha256: createHash('sha256').update(plan).digest('hex') })+'\n', { mode: 0o600 });
     return choice({ allocation_file: file, stop_at, timeout_seconds });
   }
+  // Two seconds for the same reason as the deadline above: the second launch's
+  // refusal under test comes from admission, which shim.ts reaches only after
+  // the credential helper, so a sub-spawn deadline hides it behind a helper
+  // failure. Both are fail-closed, which is why the race read as a pass for
+  // whichever of the two assertions did not name the message.
   it('fails closed when the deadline kills a session holding a reservation (H-1773)', async () => {
-    const c = allocated(0.1); fakeClaude(`setInterval(()=>{},1000)`);
+    const c = allocated(2); fakeClaude(`setInterval(()=>{},1000)`);
     expect(await runSession(g, loop, 'prompt', api.model, c)).toMatchObject({ rc: 78, cls: 'apparatus' });
     expect((await runSession(g, loop, 'prompt', api.model, c)).outputTail).toMatch(/admission refused/);
   });

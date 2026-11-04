@@ -15,6 +15,7 @@
   "scripts": {
     "prepare:cold": "node scripts/prepare-build.mjs",
     "build": "node scripts/build.mjs",
+    "test:cold": "node scripts/assert-built.mjs && node --test scripts/build.test.mjs scripts/stage-legacy-launch-paths.test.mjs scripts/test-env.test.mjs",
     "test": "node scripts/assert-built.mjs && node --test scripts/build.test.mjs scripts/stage-legacy-launch-paths.test.mjs scripts/test-env.test.mjs && node scripts/test-env.mjs -- npm run test --workspaces --if-present"
   },
   "publish": {
@@ -22,7 +23,7 @@
       "scripts": [
         "prepare:cold",
         "build",
-        "test"
+        "test:cold"
       ],
       "script_timeout_ms": 3600000
     }

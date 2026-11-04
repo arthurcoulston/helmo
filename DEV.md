@@ -572,6 +572,24 @@ the two schema changes are additive nullable columns and v1.0.0 reads what this
 version writes. This metadata changes no product stage and starts no
 installation migration or activation.
 
+## What the release gate's cold clone proves, and what it does not
+
+`publish.cold.scripts` names `prepare:cold`, `build` and `test:cold` — a clean
+clone installed from the lockfile, built, and held to the invariants that a
+packaging change breaks: every workspace carrying the product version, the
+changelog opening on it, one copy of each product document, the legacy launch
+paths, and the test environment's own scrubbing. That is what a stranger's
+first hour needs to be true, and it runs in a couple of minutes.
+
+It is deliberately not the whole suite. Root `npm test` on this product is
+1,297 runtime cases beside work's 925 and measured 43 minutes in the gate's
+scratch clone on a machine that also runs the fleet, so putting it inside the
+gate made every release attempt an hour-long reproduction with a
+300-character failure prefix (H-3965). The suites are still release evidence —
+they are named, with their counts and logs, in the release ticket's own
+assurance, where a reader can see which run covered which refs. Dropping them
+from the cold floor moves where that proof is recorded; it does not retire it.
+
 ## Boundaries the build enforces
 
 - **The runtime never reads the work record's store.** Runtime talks to Work

@@ -277,8 +277,11 @@ process**. The client's opening line picks the era for that connection.
 
 - **2025-11-25, the legacy handshake, still works.** An `initialize` at
   `2025-11-25` is answered at `2025-11-25`, then `tools/list` and
-  `tools/call` exactly as before. Claude Code 2.1.300 and Codex 0.166.0 open
-  this way today.
+  `tools/call` exactly as before. Claude Code 2.1.300 opens this way today.
+  Older legacy revisions are still negotiated: Codex 0.166.0, launched in
+  Rev's shape, sends no `server/discover` at all and opens with an
+  `initialize` at `2025-06-18`, which is answered at `2025-06-18` (seen on
+  the installed release, H-2531).
 - **2026-07-28 works.** A `server/discover` carrying the `_meta` envelope
   (`io.modelcontextprotocol/protocolVersion`, `clientInfo`,
   `clientCapabilities`) is answered with `supportedVersions: ["2026-07-28"]`,

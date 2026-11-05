@@ -2542,21 +2542,68 @@ export class Store {
    *  ticket handed back and re-claimed is measured across the whole episode the
    *  record actually describes. */
   recordedDurations(since: string): { id: string; type: string; hours: number }[] {
-    const rows = this.db
-      .prepare(
-        `SELECT t.id AS id, t.type AS type, t.closed_at AS closed,
-                (SELECT MIN(e.ts) FROM events e
-                   WHERE e.ticket_id = t.id AND json_extract(e.payload, '$.diffs.status.to') = 'in_progress') AS started
-           FROM tickets t
-          WHERE t.status = 'done' AND t.closed_at IS NOT NULL AND t.closed_at > ?
-          ORDER BY t.closed_at ASC`,
-      )
-      .all(since) as { id: string; type: string; closed: string; started: string | null }[];
-    return rows.flatMap((r) => {
-      if (!r.started) return [];
-      const hours = (Date.parse(r.closed) - Date.parse(r.started)) / 3_600_000;
-      return Number.isFinite(hours) && hours > 0 ? [{ id: r.id, type: r.type, hours }] : [];
-    });
+    return this.db.transaction(() => {
+      const rows = this.db
+        .prepare(
+          `SELECT t.id AS id, t.type AS type, t.closed_at AS closed
+             FROM tickets t
+            WHERE t.status = 'done' AND t.closed_at IS NOT NULL AND t.closed_at > ?
+            ORDER BY t.closed_at ASC`,
+        )
+        .all(since) as { id: string; type: string; closed: string }[];
+      const started = this.firstClaims(rows.map((r) => r.id));
+      return rows.flatMap((r) => {
+        const at = started.get(r.id);
+        if (!at) return [];
+        const hours = (Date.parse(r.closed) - Date.parse(at)) / 3_600_000;
+        return Number.isFinite(hours) && hours > 0 ? [{ id: r.id, type: r.type, hours }] : [];
+      });
+    })();
+  }
+
+  /** First transition into in_progress per ticket, exact to the newest event
+   *  seq, kept between reads by the process that asks (H-1400).
+   *
+   *  Finding it means parsing the JSON of every event a ticket has, and an
+   *  `updated` event carries the body diff: the GP record held 40,750 events
+   *  and 505 MB of payload on 2026-11-04, and the 30-day forecast window cost
+   *  ~500ms of an Overview poll's ~1s, every fifteen seconds, to rediscover
+   *  instants that do not move. The log is append-only and seq follows commit
+   *  order, so MIN over the events already read, merged with MIN over the
+   *  events after them, is the MIN a full read returns — a fresh Store is that
+   *  full read. A newest seq that went backwards means the store was swapped
+   *  underneath this process, and the cache is dropped rather than trusted.
+   *  Runs inside the caller's read transaction, so the high-water mark and
+   *  every read under it see one snapshot. */
+  private claimStarts = { seq: 0, started: new Map<string, string | null>() };
+
+  private firstClaims(ids: string[]): Map<string, string | null> {
+    const cache = this.claimStarts;
+    const high = (this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS seq FROM events').get() as { seq: number }).seq;
+    if (high < cache.seq) cache.started.clear();
+    else if (high > cache.seq && cache.started.size) {
+      const later = this.db
+        .prepare(
+          `SELECT ticket_id AS id, MIN(ts) AS ts FROM events
+            WHERE seq > ? AND seq <= ? AND json_extract(payload, '$.diffs.status.to') = 'in_progress'
+            GROUP BY ticket_id`,
+        )
+        .all(cache.seq, high) as { id: string; ts: string }[];
+      for (const r of later) {
+        if (!cache.started.has(r.id)) continue;
+        const known = cache.started.get(r.id);
+        if (!known || r.ts < known) cache.started.set(r.id, r.ts);
+      }
+    }
+    const first = this.db.prepare(
+      `SELECT MIN(ts) AS ts FROM events
+        WHERE ticket_id = ? AND seq <= ? AND json_extract(payload, '$.diffs.status.to') = 'in_progress'`,
+    );
+    for (const id of ids) {
+      if (!cache.started.has(id)) cache.started.set(id, (first.get(id, high) as { ts: string | null }).ts);
+    }
+    cache.seq = high;
+    return cache.started;
   }
 
 

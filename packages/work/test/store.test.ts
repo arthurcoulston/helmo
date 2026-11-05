@@ -4427,4 +4427,44 @@ describe('recorded durations', () => {
     expect(s.recordedDurations('2026-09-01T00:00:00.000Z').map((d) => d.id)).toEqual([inside]);
     expect(s.recordedDurations('2026-10-02T00:00:00.000Z')).toEqual([]);
   });
+
+  /* The reader remembers first claims between reads (H-1400), and another
+     process keeps writing the log underneath it. Whatever it remembered, its
+     reading must be the one a store opened afresh takes, which reads it all. */
+  it('reads what a fresh store reads after another writer moves the log', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'helmo-durations-'));
+    const path = join(dir, 'work.db');
+    try {
+      const writer = new Store(path);
+      const reader = new Store(path);
+      const since = '2026-09-01T00:00:00.000Z';
+      vi.useFakeTimers({ shouldAdvanceTime: false });
+      const before = closeAfter(writer, 3);
+      vi.useFakeTimers({ shouldAdvanceTime: false });
+      // Claimed before the reader's first read, closed after it: its start is
+      // an event the reader's cache never saw for a ticket it never cached.
+      const straddling = create(writer);
+      triage(writer, straddling.id);
+      vi.setSystemTime(new Date('2026-09-30T00:00:00.000Z'));
+      writer.updateTicket(builder, { ticket_id: straddling.id, status: 'in_progress', note: 'claimed' });
+      vi.useRealTimers();
+      expect(reader.recordedDurations(since).map((d) => d.id)).toEqual([before]);
+
+      vi.useFakeTimers({ shouldAdvanceTime: false });
+      vi.setSystemTime(new Date('2026-10-02T00:00:00.000Z'));
+      writer.updateTicket(builder, { ticket_id: straddling.id, status: 'open', note: 'handed back' });
+      writer.updateTicket(builder, { ticket_id: straddling.id, status: 'in_progress', note: 'claimed again' });
+      vi.setSystemTime(new Date('2026-10-03T00:00:00.000Z'));
+      writer.updateTicket(builder, { ticket_id: straddling.id, status: 'done', note: 'closed', completion_account: account, evidence: [{ kind: 'commit', ref: 'helmo@abc123' }] });
+      const after = closeAfter(writer, 5);
+      const cached = reader.recordedDurations(since);
+      expect(cached).toEqual(new Store(path).recordedDurations(since));
+      // Measured from the FIRST claim, which predates the reader's first read.
+      expect(cached.find((d) => d.id === straddling.id)?.hours).toBe(72);
+      expect(cached.map((d) => d.id).sort()).toEqual([before, straddling.id, after].sort());
+    } finally {
+      vi.useRealTimers();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -180,8 +180,8 @@ export function historySnapshot(period: HistoryPeriod, actor?: string) {
  *  costs the gate nothing: this server sends no access-control headers, so a
  *  cross-origin page can post the request but can never read the reply, and
  *  the nonce stays unreadable to exactly the callers it was keeping out. */
-function awaitingDocument() {
-  const all = recordTickets(store.listTickets({ limit: -1 }));
+function awaitingDocument(complete: Ticket[]) {
+  const all = recordTickets(complete);
   const { decisions, actions, sittings } = awaitingFamily(all);
   const common = (t: Ticket) => ({
     id: t.id,
@@ -258,8 +258,8 @@ function resultsDocument(complete: Ticket[]) {
 /** The same window, for a reader that wants only this. Overview used to build
  *  a whole Work document — every drawn row, the awaiting family, hygiene — and
  *  keep one field of it (H-3512 M1). */
-export function resultsSnapshot() {
-  return resultsDocument(workTickets());
+export function resultsSnapshot(tickets: Ticket[] = workTickets()) {
+  return resultsDocument(tickets);
 }
 
 /** Overview's activity reading: tokens, completions and requests for Arthur
@@ -288,10 +288,9 @@ export function activitySnapshot() {
  *  and this one may not import each other — the join lives in the process that
  *  already holds both, exactly as Team now's does (R-47 C1). `null` seats is an
  *  unreadable roster, not an empty fleet, and `runway` refuses the forecast. */
-export function runwaySnapshot(seats: SeatReading[] | null) {
+export function runwaySnapshot(seats: SeatReading[] | null, tickets: Ticket[] = workTickets()) {
   const asOf = new Date().toISOString();
   const since = new Date(Date.parse(asOf) - DURATION_WINDOW_DAYS * 86_400_000).toISOString();
-  const tickets = store.listTickets({ limit: -1 });
   return runway({
     tickets,
     blockers: store.blockersFor(tickets.filter((t) => !['done', 'cancelled'].includes(t.status)).map((t) => t.id)),
@@ -315,12 +314,11 @@ export interface CheckInInput {
  * composition root. Work owns every retained read and fixes one `as_of` for
  * all of them, so a hold onset, a completion and an activity event are judged
  * against the same interval. */
-export function checkInSnapshot(since: string, input: CheckInInput) {
+export function checkInSnapshot(since: string, input: CheckInInput, tickets: Ticket[] = workTickets()) {
   const asOf = new Date().toISOString();
   const bound = checkInBound(asOf, since);
   if (!bound.ok) throw new Error(bound.refusal);
 
-  const tickets = store.listTickets({ limit: -1 });
   const active = tickets.filter((ticket) => !['done', 'cancelled'].includes(ticket.status) && !ticket.schedule);
   const runwayDocument = runway({
     tickets,
@@ -395,8 +393,12 @@ export function workTickets(): Ticket[] {
   return store.listTickets({ limit: -1 });
 }
 
-export function workSnapshot(options: { whole?: boolean; ticket?: string; cursor?: number } = {}) {
-  const complete = workTickets();
+export function workSnapshot(options: { whole?: boolean; ticket?: string; cursor?: number; tickets?: Ticket[] } = {}) {
+  // One whole-store read per document (H-1400). Materializing every ticket is
+  // most of what a read of this route costs — 170–390ms on the GP record's
+  // 2,508 tickets — and it used to happen twice here, once more for the
+  // awaiting family. A caller that already holds the list passes it in.
+  const complete = options.tickets ?? workTickets();
   const selected = recordTickets(complete, options.whole, { cursor: options.cursor });
   const pinned = options.ticket && complete.find((t) => t.id === options.ticket);
   if (pinned && !selected.some((t) => t.id === pinned.id)) selected.push(pinned);
@@ -417,7 +419,7 @@ export function workSnapshot(options: { whole?: boolean; ticket?: string; cursor
   return {
     installation: store.installationIdentity(),
     running: running(),
-    awaiting: awaitingDocument(),
+    awaiting: awaitingDocument(complete),
     results: resultsDocument(complete),
     record: {
       whole: Boolean(options.whole),

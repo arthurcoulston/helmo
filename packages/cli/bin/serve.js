@@ -194,6 +194,9 @@ function roadmapDocument() {
 }
 
 function overviewSnapshot(since) {
+  // Read once and handed to every reading below (H-1400): each whole-store
+  // read materializes every ticket, and Overview used to take three of them,
+  // or four with a check-in, per fifteen-second poll.
   const tickets=workTickets();
   const roadmap=roadmapSnapshot(), runtime=runtimeSnapshot();
   const team=teamNowSnapshot(seatWork(tickets));
@@ -213,7 +216,7 @@ function overviewSnapshot(since) {
   // here: the window is the server's to fix, and two readings taken at two
   // instants on one page would disagree about what the past 24 hours held
   // (R-44).
-  results: resultsSnapshot(),
+  results: resultsSnapshot(tickets),
   roadmap_now: roadmapNow(roadmap.projects),
   // The condensed roster. This is the one place the two records meet: the
   // runtime knows which sessions are running and the work record knows what
@@ -224,7 +227,7 @@ function overviewSnapshot(since) {
   // draw work decides which backlog is runway at all. An unreadable roster is
   // passed through as null rather than an empty seat list, because a fleet
   // nobody could read is not a fleet with no agents (H-3089).
-  next: runwaySnapshot(team.unavailable ? null : team.agents.map((a) => ({ agent: a.agent, state: a.state }))),
+  next: runwaySnapshot(team.unavailable ? null : team.agents.map((a) => ({ agent: a.agent, state: a.state })), tickets),
   // Tokens, completions and requests over the day and the week. Its own read,
   // because it counts timestamped events rather than the current record, and
   // its own `as_of` and zone for the same reason the others fix theirs (R-44
@@ -236,7 +239,7 @@ function overviewSnapshot(since) {
   // separate act an agent could skip, and no ticket parked out of the agents'
   // queues to get his attention.
   incident_notices: incidentNoticesSnapshot(),
-  ...(since !== undefined ? { check_in: checkInSnapshot(since, checkInInput(tickets, roadmap, team)) } : {}) };
+  ...(since !== undefined ? { check_in: checkInSnapshot(since, checkInInput(tickets, roadmap, team), tickets) } : {}) };
 }
 const appDocuments={overview:overviewSnapshot};
 const running = await startAppServer(appConfig(), (request, response) => {
@@ -255,10 +258,10 @@ const running = await startAppServer(appConfig(), (request, response) => {
         const since = url.searchParams.get('since');
         if (!since) throw new Error('since="" is not an instant this reading can parse; supply an ISO instant.');
         const tickets = workTickets();
-        const work = workSnapshot({ whole: url.searchParams.get('whole') === '1', ticket: url.searchParams.get('ticket') ?? undefined, cursor: archiveCursor(url.searchParams) });
+        const work = workSnapshot({ whole: url.searchParams.get('whole') === '1', ticket: url.searchParams.get('ticket') ?? undefined, cursor: archiveCursor(url.searchParams), tickets });
         const roadmap = roadmapSnapshot();
         const team = teamNowSnapshot(seatWork(tickets));
-        const document_ = apiJson('work', { ...work, check_in: checkInSnapshot(since, checkInInput(tickets, roadmap, team)) });
+        const document_ = apiJson('work', { ...work, check_in: checkInSnapshot(since, checkInInput(tickets, roadmap, team), tickets) });
         response.writeHead(200, JSON_HEADERS); response.end(document_); return;
       }
       return workRequest(request, response);

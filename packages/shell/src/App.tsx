@@ -347,7 +347,16 @@ function useRecording(token: string) {
         },
         body: JSON.stringify(body),
       })
-      const out = (await response.json()) as { error?: string }
+      /* Read as text first: a route or proxy that is not the recording one
+         answers plain text, and parsing that as JSON put a SyntaxError on the
+         card in place of what the server said (H-2537). */
+      const text = await response.text()
+      let out: { error?: string } = {}
+      try {
+        out = JSON.parse(text) as { error?: string }
+      } catch {
+        out = { error: `${response.status}: ${text.trim().slice(0, 120) || response.statusText}` }
+      }
       if (!response.ok) {
         throw new Error(out.error ?? (acting ? "report failed" : "answer failed"))
       }

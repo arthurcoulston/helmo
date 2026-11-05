@@ -700,6 +700,26 @@ test('decisions and actions work through the unified app with their original pro
   // relative post resolves to.
   assert.equal((await post('/work/acted', {ticket_id:action.id,done:true,action_fingerprint:asked.fingerprint})).status, 200);
   assert.ok(store.getEvents(action.id).some(event => event.event_type === 'acted'));
+
+  // Seen is posted from `/work` as relative "seen", which resolves to the
+  // root. Unrouted there it answered plain text and the click showed a JSON
+  // SyntaxError (H-2537). A refusal is JSON and acknowledges nothing; the
+  // operator's click records him and changes nothing on the ticket.
+  const noticed = create('A fact for the operator');
+  const { notice } = store.raiseNotice(SEED, { ticket_id: noticed.id, text: 'Synthetic notice for the operator.' });
+  const n = Number(notice.id.slice(2));
+  const before = store.getTicket(noticed.id);
+  const refused = await post('/seen', {notice_id:notice.id,seen:true}, 'wrong');
+  assert.equal(refused.status, 403);
+  assert.ok((await refused.json()).error);
+  assert.equal(store.operatorNotice(n).acknowledged, null);
+  const seen = await post('/seen', {notice_id:notice.id,seen:true});
+  assert.equal(seen.status, 200);
+  assert.equal((await seen.json()).id, notice.id);
+  assert.equal(store.operatorNotice(n).acknowledged.acknowledged_by, 'fixture-operator');
+  const after = store.getTicket(noticed.id);
+  assert.deepEqual([after.status, after.assignee, after.updated_at], [before.status, before.assignee, before.updated_at]);
+  assert.equal((await post('/work/seen', {notice_id:notice.id,seen:true})).status, 200);
 });
 
 

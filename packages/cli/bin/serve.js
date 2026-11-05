@@ -332,7 +332,10 @@ const running = await startAppServer(appConfig(), (request, response) => {
     if (at(request, '/roadmap')) return roadmapRequest(request, response);
     if (at(request, '/run')) return runtimeRequest(request, response);
     if (at(request, '/work')) return workRequest(request, response);
-    if (request.url === '/' || request.url?.startsWith('/?') || request.url === '/answer' || request.url === '/acted') return workRequest(request, response);
+    // Every Work write route, because the page at `/work` posts each one
+    // relatively and so reaches it here at the root. `/seen` was missing, and
+    // the click answered this function's plain-text 404 (H-2537).
+    if (request.url === '/' || request.url?.startsWith('/?') || request.url === '/answer' || request.url === '/acted' || request.url === '/seen') return workRequest(request, response);
     response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
     response.end('Unknown Helmo app route.\n');
   } catch (error) {

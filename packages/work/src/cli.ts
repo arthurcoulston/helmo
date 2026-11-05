@@ -231,6 +231,25 @@ try {
       out(store.frictionInbox({ all: has('all'), group_key: flag('group'), ...(cursor ? { cursor: Number(cursor) } : {}), ...(limit ? { limit: Number(limit) } : {}) }));
       break;
     }
+    case 'notices': {
+      // The operator's informational notices (R-71, H-2526), read-only.
+      const cursor = flag('cursor'), limit = flag('limit'), on = flag('ticket');
+      out(store.operatorNotices({ all: has('all'), ...(on ? { ticket_id: ticketRef('ticket') } : {}), ...(cursor ? { cursor: Number(cursor) } : {}), ...(limit ? { limit: Number(limit) } : {}) }));
+      break;
+    }
+    case 'notice-raise': {
+      const key = flag('idempotency-key');
+      const r = store.raiseNotice(actor(), { ticket_id: ticketRef('ticket'), text: req('text'), ...(key ? { idempotency_key: key } : {}) });
+      out({ id: r.notice.id, ticket_id: r.notice.ticket_id, replayed: r.replayed });
+      break;
+    }
+    case 'notice-ack': {
+      const by = flag('relay-by'), where = flag('relay-where');
+      if ((by === undefined) !== (where === undefined)) throw new HelmoError('A relay needs both --relay-by (who said they had seen it) and --relay-where (where they said it).');
+      const r = store.acknowledgeNotice(actor(), { notice_id: req('notice'), ...(by !== undefined ? { relay: { acknowledged_by: by, where: where! } } : {}) });
+      out({ notice: r.notice, replayed: r.replayed });
+      break;
+    }
     case 'hygiene-dispose': {
       const disposedOn = ticketRef('ticket');
       store.disposeHygieneFinding(actor(), { check: req('check'), ticket_id: disposedOn, reason: req('reason') });
@@ -696,6 +715,9 @@ try {
   verdicts       --since-seq N [--actor A] [--workstream W]     (acceptance verdicts recorded since a cursor, + max_seq; the sweep's forged-PASS replay)
   hygiene                                                      (deterministic record checks, read-only)
   friction       [--all] [--group K] [--cursor N] [--limit N]  (read the harness friction inbox: groups needing triage, or one group's original reports)
+  notices        [--all] [--ticket H-n] [--cursor N] [--limit N]  (the operator's informational notices: those not yet acknowledged, or all with their acknowledgments)
+  notice-raise   --ticket H-n --text T [--idempotency-key K]   (tell the operator something he should know; changes nothing on the ticket)
+  notice-ack     --notice N-n [--relay-by WHO --relay-where WHERE]  (record that the operator has SEEN it — never approval; a human as himself, an attended agent only as a named relay, never a Rev loop)
   hygiene-dispose --check C --ticket H-n --reason R  (stop re-reporting a finding: any check on a TERMINAL ticket, or spend_anomaly on live work, where it holds until the cost grows by half again)
   incident-record --ticket H-n [--stage investigating|mitigated|resolved] [--owner A] [--detected-by agent|automated_check|human [--detected-at ISO]] [--affected S] [--happening-now true|false] [--cause C [--cause-confidence known|suspected|unknown]] [--containment S] [--fix S] [--recovery-ref REF] [--recurrence-ref REF] [--acknowledge] [--remaining '{"account":..,"owner":..}']
   test-result-record --suite NAME --failed N --total N --ref REF  (record one explicitly invoked validation run for History)

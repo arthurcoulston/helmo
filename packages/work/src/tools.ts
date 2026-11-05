@@ -8,6 +8,7 @@ import { UNATTENDED_WITHHELD } from './loop-capabilities.js';
 import { revLoopIteration, Store } from './store.js';
 import { Actor, ACTOR_KINDS, BLAST_RADII, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, CONFIDENCES, DEP_TYPES, EVIDENCE_ROLES, HelmoError, STATUSES, Ticket, writingActor } from './types.js';
 import { HELMO_VERSION } from '@helmo/core';
+import { NOTICE_PAGE_MAX, NOTICE_TEXT_MAX } from './notices.js';
 import { FRICTION_EVIDENCE_MAX, FRICTION_KINDS, FRICTION_OBSERVATION_BYTES, FRICTION_PAGE_MAX, FRICTION_SUMMARY_MAX } from './friction.js';
 
 // Single source of truth for the MCP tool surface (H-116). Both entry points —
@@ -769,6 +770,78 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
     },
   );
 
+  // Operator notices (R-71, H-2526). Raising and reading are offered to every
+  // session; acknowledging is withheld from a Rev loop iteration and refused
+  // to one anyway (UNATTENDED_WITHHELD), because a notice is cleared only by
+  // the operator or an attended relay that names him.
+  server.registerTool(
+    'helmo_raise_notice',
+    {
+      description:
+        `Tell the human operator something he should KNOW — not decide, not do — pinned to a ticket. It stays on his dashboard, separate from what awaits his decision or action, until he acknowledges seeing it, even after the ticket closes. It changes nothing on the ticket, wakes nobody and sends no alert. Retrying is safe. If you need an answer use helmo_return_to_human; if you need him to act, helmo_request_action. Raise only what he would want to hear about even if nothing is asked of him.`,
+      inputSchema: strict({
+        ticket_id: z.string(),
+        text: z.string().describe(`The fact, in one or two plain sentences (max ${NOTICE_TEXT_MAX} chars)`),
+        idempotency_key: z.string().optional().describe('Your own retry key; without one, the same words on the same ticket are recognized'),
+        actor: actorSchema,
+      }),
+    },
+    async ({ actor, ticket_id, ...input }) => {
+      try {
+        const r = store.raiseNotice(resolveActor(actor as Actor | undefined), { ...input, ticket_id: local(ticket_id) });
+        return ok({ id: r.notice.id, ticket_id: r.notice.ticket_id, replayed: r.replayed, acknowledged: r.notice.acknowledged });
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'helmo_notices',
+    {
+      description:
+        `Read the operator's informational notices, newest first: by default those he has not yet acknowledged; 'all' for every notice with its acknowledgment; 'ticket_id' for one ticket's. Each says who raised it and, once acknowledged, who saw it and whether an agent relayed that. Acknowledged means seen, never approved.`,
+      inputSchema: strict({
+        all: z.boolean().optional(),
+        ticket_id: z.string().optional(),
+        cursor: z.number().int().min(0).optional(),
+        limit: z.number().int().min(1).max(NOTICE_PAGE_MAX).optional(),
+        actor: actorSchema,
+      }),
+    },
+    async ({ all, ticket_id, cursor, limit }) => {
+      try {
+        return ok(store.operatorNotices({ all, cursor, limit, ...(ticket_id ? { ticket_id: local(ticket_id) } : {}) }));
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  const acknowledgeTool = server.registerTool(
+    'helmo_acknowledge_notice',
+    {
+      description:
+        `Record that the human operator has SEEN a notice, which takes it off his dashboard. Seen is not approved: it changes nothing on the ticket and authorizes nothing. A human acknowledges as himself. An attended agent may record it only as a relay of something he actually said — pass relay {acknowledged_by, where} — and it is shown as relayed. An agent acknowledging on its own account, or any Rev loop iteration, is refused. Repeating an acknowledgment returns the one recorded.`,
+      inputSchema: strict({
+        notice_id: z.string().describe('e.g. N-12'),
+        relay: z.object({
+          acknowledged_by: z.string().describe('Who said they had seen it'),
+          where: z.string().describe('The chat, meeting or message they said it in'),
+        }).strict().optional(),
+        actor: actorSchema,
+      }),
+    },
+    async ({ notice_id, relay, actor }) => {
+      try {
+        const r = store.acknowledgeNotice(resolveActor(actor as Actor | undefined), { notice_id, ...(relay ? { relay } : {}) });
+        return ok({ notice: r.notice, replayed: r.replayed });
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
   server.registerTool(
     'helmo_record_acceptance_verdict',
     {
@@ -896,6 +969,7 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
     const removable: Record<string, { remove: () => void }> = {
       helmo_answer_ticket: answerTool,
       helmo_set_workstream: steerTool,
+      helmo_acknowledge_notice: acknowledgeTool,
     };
     for (const { tool } of UNATTENDED_WITHHELD) {
       const registered = removable[tool];

@@ -33,6 +33,10 @@ export const UNATTENDED_WITHHELD = [
     tool: 'helmo_set_workstream',
     because: 'steering the stream you draw work from — its budget, or routing it to yourself — is the failure that field exists to prevent',
   },
+  {
+    tool: 'helmo_acknowledge_notice',
+    because: "a notice is the operator's record of what he has seen, cleared only by him or an attended relay naming him (R-71)",
+  },
 ] as const;
 
 export interface LoopCapabilities {

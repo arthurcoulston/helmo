@@ -63,11 +63,11 @@ describe('a loop is not offered what it will only be refused (H-3933)', () => {
   // withholds". A literal here would let the two drift in step.
   const withheld = UNATTENDED_WITHHELD.map((w) => w.tool);
 
-  it('withholds exactly the two refused tools from a rev-stamped server', async () => {
+  it('withholds exactly the declared refused tools from a rev-stamped server', async () => {
     // The declaration itself, so a tool added to it without a registration to
     // match is caught here and not by a surface claiming a withholding that
     // does not happen.
-    expect(withheld).toEqual(['helmo_answer_ticket', 'helmo_set_workstream']);
+    expect(withheld).toEqual(['helmo_answer_ticket', 'helmo_set_workstream', 'helmo_acknowledge_notice']);
     const attended = await offered(relay);
     const unattended = await offered(loop);
     expect(attended).toEqual(expect.arrayContaining(withheld));
@@ -75,7 +75,7 @@ describe('a loop is not offered what it will only be refused (H-3933)', () => {
     // Exactly those two and nothing else: a catalog change that quietly took
     // a third tool with it would read as this one passing.
     expect(attended.filter((n) => !unattended.includes(n))).toEqual(withheld);
-    expect(unattended.length).toBe(attended.length - 2);
+    expect(unattended.length).toBe(attended.length - withheld.length);
   });
 
   it(`leaves every other client's catalog whole`, async () => {
@@ -101,7 +101,7 @@ describe('the declaration the Team surface reads (H-3933 increment 11a)', () => 
   it('answers about the identity it was asked about, not about a seat name', () => {
     const live = loopCapabilities('rev:mason:60074:2:1793724211278');
     expect(live.unattended).toBe(true);
-    expect(live.withheld.map((w) => w.tool)).toEqual(['helmo_answer_ticket', 'helmo_set_workstream']);
+    expect(live.withheld.map((w) => w.tool)).toEqual(['helmo_answer_ticket', 'helmo_set_workstream', 'helmo_acknowledge_notice']);
     // Every entry says why it is refused anyway: a surface that lists a
     // withheld tool without the reason reads as a capability someone removed.
     for (const w of live.withheld) expect(w.because.length).toBeGreaterThan(20);

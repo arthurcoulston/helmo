@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { createHash } from 'node:crypto';
 import { boundNote } from '@helmo/core';
 import { projectAcceptance, standingVerdicts } from './acceptance.js';
 import { namesInstallation, type Installation } from './install.js';
@@ -7,6 +8,7 @@ import { parseSchedule } from './schedule.js';
 import { issueKey, replayIssues, type IssueDisposition, type IssueEvent, type IssueSubjectKind, type IssuesSnapshot, type RecordedValue } from './issues.js';
 import { assertIncident, blankIncident, incidentNoticeBoard, replayIncidents, type IncidentEvent, type IncidentNoticeBoard, type IncidentPatch, type IncidentRecord } from './incidents.js';
 import type { HistoryInput } from './history.js';
+import { acknowledgmentAuthority, NOTICE_PAGE, NOTICE_PAGE_MAX, NOTICE_PER_LAUNCH, NOTICE_TEXT_MAX, noticeActor, noticeNumber, type NoticeActor, type NoticeRaiseInput, type NoticeRelay, type OperatorNotice } from './notices.js';
 import { boundObservation, derivedFrictionKey, frictionGroupKey, FRICTION_EVIDENCE_MAX, FRICTION_EVIDENCE_REF_MAX, FRICTION_KINDS, FRICTION_PAGE, FRICTION_PAGE_MAX, FRICTION_PER_LAUNCH, FRICTION_SUBJECT_MAX, FRICTION_SUMMARY_MAX, type FrictionDisposition, type FrictionDispositionAction, type FrictionGroup, type FrictionKind, type FrictionReport, type FrictionReportInput, type Known } from './friction.js';
 import {
   ActionReport, ActionRequest, Actor, ActorKind, ACTOR_KINDS, Answer, AnswerEvent, BlastRadius, BLAST_RADII, Brief, BriefInput, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, BRIEF_ITEMS_MAX, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
@@ -355,6 +357,27 @@ CREATE TABLE IF NOT EXISTS friction_dispositions (
   ticket_id TEXT, reason TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_friction_disposition_group ON friction_dispositions(group_key, n);
+-- Operator notices (R-71, H-2526). Outside the event log for the same reason
+-- as friction, and append-only by trigger: a raise is never edited, and an
+-- acknowledgment is one row per notice that nothing can take back.
+CREATE TABLE IF NOT EXISTS operator_notices (
+  n INTEGER PRIMARY KEY AUTOINCREMENT, idem_key TEXT NOT NULL UNIQUE, ticket_id TEXT NOT NULL,
+  text TEXT NOT NULL, raised_by TEXT NOT NULL, launch TEXT, raised_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_operator_notice_ticket ON operator_notices(ticket_id, n);
+CREATE INDEX IF NOT EXISTS idx_operator_notice_launch ON operator_notices(launch);
+CREATE TABLE IF NOT EXISTS operator_notice_acks (
+  n INTEGER PRIMARY KEY AUTOINCREMENT, notice_n INTEGER NOT NULL UNIQUE REFERENCES operator_notices(n),
+  acknowledged_by TEXT NOT NULL, actor TEXT NOT NULL, relay TEXT, at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS operator_notices_no_update BEFORE UPDATE ON operator_notices
+  BEGIN SELECT RAISE(ABORT, 'operator notices are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS operator_notices_no_delete BEFORE DELETE ON operator_notices
+  BEGIN SELECT RAISE(ABORT, 'operator notices are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS operator_notice_acks_no_update BEFORE UPDATE ON operator_notice_acks
+  BEGIN SELECT RAISE(ABORT, 'notice acknowledgments are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS operator_notice_acks_no_delete BEFORE DELETE ON operator_notice_acks
+  BEGIN SELECT RAISE(ABORT, 'notice acknowledgments are append-only'); END;
 CREATE TABLE IF NOT EXISTS workflow_admin_actions (
   key TEXT PRIMARY KEY, operation TEXT NOT NULL, actor TEXT NOT NULL,
   request TEXT NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL
@@ -541,6 +564,29 @@ function frictionReport(r: FrictionRow): FrictionReport {
     ticket: JSON.parse(r.ticket) as Known<string>,
     launch_ticket: JSON.parse(r.launch_ticket) as Known<string>,
     reported_at: r.reported_at,
+  };
+}
+
+interface NoticeRow {
+  n: number; idem_key: string; ticket_id: string; text: string; raised_by: string; launch: string | null; raised_at: string;
+  ack_by: string | null; ack_actor: string | null; ack_relay: string | null; ack_at: string | null;
+}
+
+const NOTICE_SELECT = `SELECT o.*, a.acknowledged_by AS ack_by, a.actor AS ack_actor, a.relay AS ack_relay, a.at AS ack_at
+  FROM operator_notices o LEFT JOIN operator_notice_acks a ON a.notice_n = o.n`;
+
+function operatorNotice(r: NoticeRow): OperatorNotice {
+  const ackActor = r.ack_actor ? (JSON.parse(r.ack_actor) as NoticeActor) : null;
+  return {
+    id: `N-${r.n}`, ticket_id: r.ticket_id, text: r.text,
+    raised_by: JSON.parse(r.raised_by) as NoticeActor,
+    launch: r.launch ? { state: 'known', value: r.launch, source: 'server_bound' } : { state: 'unknown' },
+    raised_at: r.raised_at,
+    acknowledged: ackActor ? {
+      acknowledged_by: r.ack_by!, actor: ackActor,
+      relay: r.ack_relay ? (JSON.parse(r.ack_relay) as NoticeRelay) : null,
+      relayed_by_agent: ackActor.kind !== 'human', at: r.ack_at!,
+    } : null,
   };
 }
 
@@ -5351,6 +5397,100 @@ export class Store {
         return `- ${r.id} ${r.reported_at} by ${r.reporter.name}, launch ${known(r.launch)}, ticket ${known(r.ticket)} (launch claim ${known(r.launch_ticket)}): ${r.summary}\n  ${text.replace(/\n/g, '\n  ')}`;
       }),
     ].join('\n');
+  }
+
+  // ---------- operator notices (R-71, H-2526) ----------
+
+  /** Tell the operator something, pinned to a ticket, until he says he has
+   *  seen it. It appends no event and touches nothing on the ticket, so it
+   *  cannot wake a worker or move a claim, readiness, hold or completion, and
+   *  it may be raised on a closed ticket. A retry — the caller's key, or the
+   *  same writer, ticket and words — returns the notice already stored. */
+  raiseNotice(actor: Actor, input: NoticeRaiseInput): { notice: OperatorNotice; replayed: boolean } {
+    validateActor(actor);
+    const text = input.text?.trim() ?? '';
+    if (!text) throw new HelmoError('text is required: the one thing the operator should know.');
+    if (text.length > NOTICE_TEXT_MAX) throw new HelmoError(`text is ${text.length} characters; the limit is ${NOTICE_TEXT_MAX}. Say the fact and put the detail on the ticket.`);
+    rejectSwallowedMarkup({ text });
+    const ticketId = this.getTicket(input.ticket_id).id;
+    const idemKey = input.idempotency_key?.trim()
+      ? `caller:${actor.name}:${input.idempotency_key.trim()}`
+      : `derived:${createHash('sha256').update(JSON.stringify([actor.name, actor.generation ?? null, ticketId, text])).digest('hex')}`;
+    return this.db.transaction(() => {
+      this.assertInstallationForWrite();
+      this.refuseRetiredGeneration(actor);
+      const prior = this.db.prepare(`${NOTICE_SELECT} WHERE o.idem_key = ?`).get(idemKey) as NoticeRow | undefined;
+      if (prior) {
+        if (prior.ticket_id !== ticketId || prior.text !== text) {
+          throw new HelmoError(`notice_conflict: idempotency_key ${JSON.stringify(input.idempotency_key)} already names notice N-${prior.n} with different content. Repeat it exactly, or use a new key.`);
+        }
+        return { notice: operatorNotice(prior), replayed: true };
+      }
+      if (actor.generation) {
+        const { c } = this.db.prepare('SELECT COUNT(*) AS c FROM operator_notices WHERE launch = ?').get(actor.generation) as { c: number };
+        if (c >= NOTICE_PER_LAUNCH) throw new HelmoError(`This launch has already raised ${c} notices, the limit for one launch. Nothing was written; put the rest in one notice or on the ticket.`);
+      }
+      const r = this.db.prepare('INSERT INTO operator_notices (idem_key, ticket_id, text, raised_by, launch, raised_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(idemKey, ticketId, text, JSON.stringify(noticeActor(actor)), actor.generation ?? null, now());
+      return { notice: this.operatorNotice(Number(r.lastInsertRowid))!, replayed: false };
+    }).immediate();
+  }
+
+  /** Record that the operator has SEEN a notice. Never approval: it changes
+   *  nothing on the ticket and grants nothing. One acknowledgment per notice;
+   *  repeating it returns the one recorded. Who may write it is
+   *  `acknowledgmentAuthority`'s, in notices.ts. */
+  acknowledgeNotice(actor: Actor, input: { notice_id: string; relay?: NoticeRelay }): { notice: OperatorNotice; replayed: boolean } {
+    validateActor(actor);
+    const n = noticeNumber(input.notice_id);
+    const authority = acknowledgmentAuthority(actor, input.relay, revLoopIteration(actor));
+    if (input.relay) rejectSwallowedMarkup({ acknowledged_by: input.relay.acknowledged_by, where: input.relay.where });
+    return this.db.transaction(() => {
+      this.assertInstallationForWrite();
+      this.refuseRetiredGeneration(actor);
+      const current = this.operatorNotice(n);
+      if (!current) throw new HelmoError(`No notice N-${n}.`);
+      if (current.acknowledged) return { notice: current, replayed: true };
+      this.db.prepare('INSERT INTO operator_notice_acks (notice_n, acknowledged_by, actor, relay, at) VALUES (?, ?, ?, ?, ?)')
+        .run(n, authority.acknowledged_by, JSON.stringify(noticeActor(actor)), authority.relay ? JSON.stringify(authority.relay) : null, now());
+      return { notice: this.operatorNotice(n)!, replayed: false };
+    }).immediate();
+  }
+
+  operatorNotice(n: number): OperatorNotice | null {
+    const row = this.db.prepare(`${NOTICE_SELECT} WHERE o.n = ?`).get(n) as NoticeRow | undefined;
+    return row ? operatorNotice(row) : null;
+  }
+
+  /** The operator's notices, newest first: those still waiting to be seen by
+   *  default, or every notice with `all`, or one ticket's with `ticket_id`.
+   *  `open` is always the whole unacknowledged count, so a short page cannot
+   *  read as a quiet record. */
+  operatorNotices(opts: { all?: boolean; ticket_id?: string; cursor?: number; limit?: number } = {}) {
+    const cursor = Math.max(0, opts.cursor ?? 0);
+    const limit = Math.min(Math.max(1, opts.limit ?? NOTICE_PAGE), NOTICE_PAGE_MAX);
+    const ticketId = opts.ticket_id ? this.getTicket(opts.ticket_id).id : null;
+    const where = [
+      ...(opts.all ? [] : ['a.n IS NULL']),
+      ...(ticketId ? ['o.ticket_id = @ticketId'] : []),
+    ];
+    const clause = where.length ? ` WHERE ${where.join(' AND ')}` : '';
+    const rows = this.db.prepare(`${NOTICE_SELECT}${clause} ORDER BY o.n DESC LIMIT @limit OFFSET @cursor`).all({ ticketId, limit: limit + 1, cursor }) as NoticeRow[];
+    const { open } = this.db.prepare('SELECT COUNT(*) AS open FROM operator_notices o LEFT JOIN operator_notice_acks a ON a.notice_n = o.n WHERE a.n IS NULL').get() as { open: number };
+    const { total } = this.db.prepare('SELECT COUNT(*) AS total FROM operator_notices').get() as { total: number };
+    const notices = rows.slice(0, limit).map(operatorNotice);
+    const titles = new Map<string, { title: string; status: Status }>();
+    for (const notice of notices) {
+      if (titles.has(notice.ticket_id)) continue;
+      const row = this.db.prepare('SELECT title, status FROM tickets WHERE id = ?').get(notice.ticket_id) as { title: string; status: Status } | undefined;
+      if (row) titles.set(notice.ticket_id, row);
+    }
+    return {
+      as_of: now(), filter: opts.all ? 'all' : 'unacknowledged', ...(ticketId ? { ticket_id: ticketId } : {}),
+      counts: { open, total },
+      notices: notices.map((notice) => ({ ...notice, ticket: titles.get(notice.ticket_id) ?? null })),
+      page: { cursor, limit, returned: notices.length, next_cursor: rows.length > limit ? cursor + limit : null },
+    };
   }
 
   returnToHuman(actor: Actor, ticketId: string, q: QuestionInput): Ticket {

@@ -35,6 +35,34 @@ the record honest and bounded:
 - **Promotion.** It files through `createTicket` inside the disposition's
   transaction. Repeating it returns the ticket already filed.
 
+`src/notices.ts` is operator notices (R-71, H-2526): a fact an agent wants
+Arthur to know, pinned to a ticket and kept on the Work page until he marks it
+seen. `helmo_raise_notice` (every session), `helmo_notices` (read) and
+`helmo_acknowledge_notice` are the MCP face; `helmo-cli notices`,
+`notice-raise` and `notice-ack` the CLI's; `POST /seen` the dashboard's. It is
+neither the retired standing notice (H-1126: one priority line every agent
+read) nor friction (read by the harness owner, cleared by triage).
+
+- **Nothing else moves.** Raises and acknowledgments live in
+  `operator_notices` and `operator_notice_acks`, append no event and touch no
+  ticket field, so no claim, readiness, hold, completion, approval or wake
+  cursor changes. A notice may be raised on a closed ticket and outlives its
+  ticket closing. Rebuild leaves both tables alone.
+- **Append-only.** Triggers refuse UPDATE and DELETE on both tables. One
+  acknowledgment per notice (`notice_n UNIQUE`); repeating it returns the one
+  recorded. A retried raise replays by caller key or by writer, launch, ticket
+  and text.
+- **Who clears.** `acknowledgmentAuthority` decides it once. A `rev:` stamp is
+  refused whatever kind it states, and the tool is in `UNATTENDED_WITHHELD`. A
+  human writes as himself; an attended agent or orchestrator only with
+  `relay {acknowledged_by, where}`, shown as `relayed_by_agent`. Seen is never
+  approval: `/seen` accepts `{notice_id, seen: true}` and nothing else, behind
+  the same operator/nonce/same-origin gate as `/answer` and `/acted`.
+- **On the page.** `notices` rides beside `awaiting` in `/api/v1/work`, never
+  inside it. The shell draws "For your information" below Awaiting you, in the
+  info role with an outline "Seen" button, and nothing at all when none is
+  unseen. No per-notice alert is sent.
+
 `src/issues.ts` remains the compatibility reader for historical
 `issue_observed` and `issue_disposed` events and `/api/v1/issues`; there is no
 Issues page, card, or supported issue write workflow. Existing records are

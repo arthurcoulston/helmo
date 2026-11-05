@@ -3,6 +3,7 @@ import { RuntimeView, type RuntimeData } from "./RuntimeView"
 import * as React from "react"
 import { RoadmapView, type RoadmapData } from "./RoadmapView"
 import { CopyReference, TicketDetails, WorkRecord, type WorkRecordData } from "./WorkRecord"
+import { time } from "./RecordTable"
 import { RecentResults, resultsOf } from "./RecentResults"
 import { TeamActivity, activityOf } from "./TeamActivity"
 import { Runway, runwayOf } from "./Runway"
@@ -331,10 +332,11 @@ type Recording =
 function useRecording(token: string) {
   const [recording, setRecording] = React.useState<Recording>({ state: "idle" })
 
-  const send = async (route: "answer" | "acted", body: object) => {
-    const acting = route === "acted"
-    /* An answer is being recorded; an action already happened somewhere else
-       and this only writes it down. The words say which. */
+  const send = async (route: "answer" | "acted" | "seen", body: object) => {
+    const acting = route === "acted" || route === "seen"
+    /* An answer is being recorded; an action already happened somewhere else,
+       and a notice was already read, and this only writes it down. The words
+       say which. */
     setRecording({ state: "busy", message: acting ? "noting it…" : "recording…" })
     try {
       const response = await fetch(route, {
@@ -738,9 +740,105 @@ function RequestHistory({ id }: { id: string }) {
   </Collapsible>
 }
 
-function WorkView({ awaiting, record, selected }: { awaiting: Awaiting; record: WorkRecordData; selected: string }) {
+/* ---------- Work: what the operator has been told, until he has seen it ----------
+
+   An informational notice (R-71) is a fact an agent wants Arthur to know, on a
+   ticket, and nothing is waiting on it. So it is drawn BELOW Awaiting you, in
+   its own section, in the info colour rather than the amber that means "yours
+   to answer", and its one control says only that he has seen it — an outline,
+   like "I've done it", never the filled Ratify. Seen is not approval: the
+   route behind the button (POST /seen) accepts a notice id and nothing else,
+   so it cannot touch the ticket the notice is about.
+
+   A notice stays here until it is marked seen, however old it is and whether
+   or not its ticket has closed; the section draws nothing when nothing is
+   unseen, so it is not one more empty box on an ordinary day. */
+
+type OperatorNoticeRow = {
+  id: string
+  ticket_id: string
+  text: string
+  raised_by: { name: string; kind: string }
+  raised_at: string
+  ticket: { title: string; status: string } | null
+}
+
+type Notices = {
+  counts: { open: number; total: number }
+  notices: OperatorNoticeRow[]
+}
+
+function noticesOf(data: unknown): Notices | null {
+  const value = (data as { notices?: Notices } | null)?.notices
+  return value && Array.isArray(value.notices) && typeof value.counts?.open === "number" ? value : null
+}
+
+function NoticeCard({ notice, awaiting }: { notice: OperatorNoticeRow; awaiting: Awaiting }) {
+  const { recording, send, shut } = useRecording(awaiting.token)
+  return (
+    <Card id={notice.id}>
+      <CardHeader>
+        <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <a className="font-mono" href={`#${notice.ticket_id}`}>{notice.ticket_id}</a>
+          <CopyReference value={notice.ticket_id} />
+          {notice.ticket ? <span>{notice.ticket.status}</span> : null}
+          <span>{notice.id}</span>
+        </div>
+        {notice.ticket ? <CardTitle className="text-base">{notice.ticket.title}</CardTitle> : null}
+        <div>
+          <KindChip status="info">ℹ For your information</KindChip>
+        </div>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <AskLine label="You should know">{notice.text}</AskLine>
+        <p className="text-muted-foreground text-xs">
+          From {notice.raised_by.name} · {time(notice.raised_at)}
+        </p>
+      </CardContent>
+      {awaiting.operator ? (
+        <CardFooter className="flex-wrap items-center gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={shut}
+            onClick={() => send("seen", { notice_id: notice.id, seen: true })}
+          >
+            Seen
+          </Button>
+          <RecordingStatus recording={recording} />
+        </CardFooter>
+      ) : null}
+    </Card>
+  )
+}
+
+function ForYourInformation({ notices, awaiting }: { notices: Notices; awaiting: Awaiting }) {
+  if (!notices.counts.open) return null
+  const more = notices.counts.open - notices.notices.length
+  return (
+    <section className="flex flex-col gap-3" data-helmo-section="notices" data-count={notices.counts.open}>
+      <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        For your information
+      </h2>
+      <p className="text-muted-foreground text-xs">
+        Nothing here is waiting on you. Marking one seen records that you read it; it approves nothing.
+      </p>
+      <div className="flex flex-col gap-3">
+        {notices.notices.map((notice) => (
+          <NoticeCard key={notice.id} notice={notice} awaiting={awaiting} />
+        ))}
+      </div>
+      {more > 0 ? (
+        <p className="text-muted-foreground text-xs">{more} older unseen {more === 1 ? "notice is" : "notices are"} on the record (helmo-cli notices).</p>
+      ) : null}
+    </section>
+  )
+}
+
+function WorkView({ awaiting, notices, record, selected }: { awaiting: Awaiting; notices: Notices | null; record: WorkRecordData; selected: string }) {
   return <>
     <AwaitingYou awaiting={awaiting} />
+    {notices ? <ForYourInformation notices={notices} awaiting={awaiting} /> : null}
     <Separator />
     <WorkRecord data={record} selected={selected} />
   </>
@@ -837,7 +935,7 @@ function AreaContent({ area, state, selected, areas, period, onPeriodChange }: {
     const record = (state.data as { record?: WorkRecordData }).record
     if (!record) return <StatusAlert status="failure"><AlertTitle>Could not read the work record</AlertTitle><AlertDescription>The server returned no record sections.</AlertDescription></StatusAlert>
     return <>
-      <WorkView awaiting={awaiting} record={record} selected={selected} />
+      <WorkView awaiting={awaiting} notices={noticesOf(state.data)} record={record} selected={selected} />
     </>
   }
 

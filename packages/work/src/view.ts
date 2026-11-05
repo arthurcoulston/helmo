@@ -12,6 +12,8 @@ import { join } from 'node:path';
 import { apiJson, isEntrypoint, JSON_HEADERS, uiRequest } from '@helmo/core';
 import { actedRequest } from './acted.js';
 import { answerRequest } from './answer.js';
+import { NOTICE_PAGE_MAX } from './notices.js';
+import { seenRequest } from './seen.js';
 import { loaded, running } from './build.js';
 import { installationLine, requestedInstallation, requireInstallation } from './install.js';
 import { history, type HistoryPeriod } from './history.js';
@@ -420,6 +422,8 @@ export function workSnapshot(options: { whole?: boolean; ticket?: string; cursor
     installation: store.installationIdentity(),
     running: running(),
     awaiting: awaitingDocument(complete),
+    // Beside `awaiting`, never inside it: nothing here waits on him (R-71).
+    notices: store.operatorNotices({ limit: NOTICE_PAGE_MAX }),
     results: resultsDocument(complete),
     record: {
       whole: Boolean(options.whole),
@@ -493,12 +497,13 @@ export function workRequest(req: IncomingMessage, res: ServerResponse) {
     }
     return;
   }
-  // Two write routes now, and they stay two. A decision is answered; an
-  // action is reported done. Collapsing them into one endpoint that branches
-  // on its payload would put the free-text capability Ward removed (H-1053)
-  // back within reach of whichever branch was written less carefully.
-  if (req.method === 'POST' && (req.url === '/answer' || req.url === '/acted')) {
-    const route = req.url === '/acted' ? actedRequest : answerRequest;
+  // Three write routes now, and they stay three. A decision is answered; an
+  // action is reported done; a notice is marked seen (R-71). Collapsing them
+  // into one endpoint that branches on its payload would put the free-text
+  // capability Ward removed (H-1053) back within reach of whichever branch was
+  // written less carefully.
+  if (req.method === 'POST' && (req.url === '/answer' || req.url === '/acted' || req.url === '/seen')) {
+    const route = req.url === '/acted' ? actedRequest : req.url === '/seen' ? seenRequest : answerRequest;
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {

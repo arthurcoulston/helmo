@@ -41,6 +41,7 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   verdicts: ['since-seq', 'workstream'],
   hygiene: [],
   'hygiene-dispose': ['check', 'ticket', 'reason'],
+  friction: ['all', 'group', 'cursor', 'limit'],
   'incident-record': ['ticket', 'stage', 'owner', 'detected-by', 'detected-at', 'affected', 'happening-now', 'cause', 'cause-confidence', 'containment', 'fix', 'recovery-ref', 'recurrence-ref', 'acknowledge', 'remaining'],
   'test-result-record': ['suite', 'failed', 'total', 'ref'],
   workstream: ['name'],

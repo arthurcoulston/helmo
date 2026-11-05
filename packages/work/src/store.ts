@@ -7,6 +7,7 @@ import { parseSchedule } from './schedule.js';
 import { issueKey, replayIssues, type IssueDisposition, type IssueEvent, type IssueSubjectKind, type IssuesSnapshot, type RecordedValue } from './issues.js';
 import { assertIncident, blankIncident, incidentNoticeBoard, replayIncidents, type IncidentEvent, type IncidentNoticeBoard, type IncidentPatch, type IncidentRecord } from './incidents.js';
 import type { HistoryInput } from './history.js';
+import { boundObservation, derivedFrictionKey, frictionGroupKey, FRICTION_EVIDENCE_MAX, FRICTION_EVIDENCE_REF_MAX, FRICTION_KINDS, FRICTION_PAGE, FRICTION_PAGE_MAX, FRICTION_PER_LAUNCH, FRICTION_SUBJECT_MAX, FRICTION_SUMMARY_MAX, type FrictionDisposition, type FrictionDispositionAction, type FrictionGroup, type FrictionKind, type FrictionReport, type FrictionReportInput, type Known } from './friction.js';
 import {
   ActionReport, ActionRequest, Actor, ActorKind, ACTOR_KINDS, Answer, AnswerEvent, BlastRadius, BLAST_RADII, Brief, BriefInput, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, BRIEF_ITEMS_MAX, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
   AcceptanceCoverage, ActivityEvents, CauseOnset, CoveringCompletion, EventType, HelmoError, HelmoEvent, HumanRequest, LastAnswer, Notice, OwnerAssurance, ProductAcceptance, ProductArtifact, Question, QuestionInput, ReleaseHandoff, Status, Ticket, TicketProgress, UnresolvedCompletion, VerdictEvent, Workstream, WorkstreamInfo,
@@ -339,6 +340,21 @@ CREATE TABLE IF NOT EXISTS workflow_retries (
   diagnosis_manifest_id TEXT NOT NULL, change_manifest_id TEXT NOT NULL, created_at TEXT NOT NULL,
   FOREIGN KEY (attempt_id) REFERENCES workflow_attempts(id)
 );
+-- Harness friction (H-2523). Outside the event log on purpose: a report must
+-- not advance the seq Rev wakes on. Rebuild leaves both tables alone.
+CREATE TABLE IF NOT EXISTS friction_reports (
+  n INTEGER PRIMARY KEY AUTOINCREMENT, idem_key TEXT NOT NULL UNIQUE, group_key TEXT NOT NULL,
+  kind TEXT NOT NULL, subject TEXT, summary TEXT NOT NULL, observation TEXT NOT NULL,
+  evidence TEXT NOT NULL, reporter TEXT NOT NULL, launch TEXT, ticket TEXT NOT NULL,
+  launch_ticket TEXT NOT NULL, reported_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_friction_group ON friction_reports(group_key, n);
+CREATE INDEX IF NOT EXISTS idx_friction_launch ON friction_reports(launch);
+CREATE TABLE IF NOT EXISTS friction_dispositions (
+  n INTEGER PRIMARY KEY AUTOINCREMENT, group_key TEXT NOT NULL, action TEXT NOT NULL,
+  ticket_id TEXT, reason TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_friction_disposition_group ON friction_dispositions(group_key, n);
 CREATE TABLE IF NOT EXISTS workflow_admin_actions (
   key TEXT PRIMARY KEY, operation TEXT NOT NULL, actor TEXT NOT NULL,
   request TEXT NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL
@@ -508,6 +524,24 @@ function readShipNextEntered(path: string): Map<string, string> {
 
 function now(): string {
   return new Date().toISOString();
+}
+
+interface FrictionRow {
+  n: number; idem_key: string; group_key: string; kind: FrictionKind; subject: string | null; summary: string;
+  observation: string; evidence: string; reporter: string; launch: string | null; ticket: string; launch_ticket: string; reported_at: string;
+}
+
+function frictionReport(r: FrictionRow): FrictionReport {
+  return {
+    id: `F-${r.n}`, group_key: r.group_key, kind: r.kind, subject: r.subject, summary: r.summary,
+    observation: JSON.parse(r.observation) as FrictionReport['observation'],
+    evidence: JSON.parse(r.evidence) as string[],
+    reporter: JSON.parse(r.reporter) as FrictionReport['reporter'],
+    launch: r.launch ? { state: 'known', value: r.launch, source: 'server_bound' } : { state: 'unknown' },
+    ticket: JSON.parse(r.ticket) as Known<string>,
+    launch_ticket: JSON.parse(r.launch_ticket) as Known<string>,
+    reported_at: r.reported_at,
+  };
 }
 
 // A date-only value means the start of that day, UTC — the shape an agent
@@ -5118,6 +5152,205 @@ export class Store {
       this.append(ts, t.id, 'hygiene_disposed', actor, payload);
       this.applyHygieneDisposed(ts, t.id, actor, payload);
     }).immediate();
+  }
+
+  // ---------- harness friction (H-2523) ----------
+
+  /** One optional report that something in the harness behaved unexpectedly.
+   *  It appends no event and touches no ticket, so it cannot wake a worker,
+   *  move a claim or readiness, or reach Arthur. A retry — the caller's own
+   *  idempotency key, or failing that the same reporter, launch, ticket and
+   *  words — returns the report already stored rather than a second one. */
+  reportFriction(actor: Actor, input: FrictionReportInput): { report: FrictionReport; replayed: boolean; group: FrictionGroup } {
+    validateActor(actor);
+    if (!(FRICTION_KINDS as readonly string[]).includes(input.kind)) {
+      throw new HelmoError(`Unknown friction kind "${input.kind}". Kinds: ${FRICTION_KINDS.join(', ')}.`);
+    }
+    const summary = input.summary?.trim() ?? '';
+    if (!summary) throw new HelmoError('summary is required: one line saying what behaved unexpectedly.');
+    if (summary.length > FRICTION_SUMMARY_MAX) throw new HelmoError(`summary is ${summary.length} characters; the limit is ${FRICTION_SUMMARY_MAX}. Put the detail in observation.`);
+    if (!input.observation?.trim()) throw new HelmoError('observation is required: what you did, what you expected and what happened instead.');
+    const subject = input.subject?.trim() || null;
+    if (subject && subject.length > FRICTION_SUBJECT_MAX) throw new HelmoError(`subject is ${subject.length} characters; the limit is ${FRICTION_SUBJECT_MAX}. Name the tool, command or file, not the story.`);
+    const evidence = input.evidence ?? [];
+    if (evidence.length > FRICTION_EVIDENCE_MAX) throw new HelmoError(`evidence holds ${evidence.length} refs; the limit is ${FRICTION_EVIDENCE_MAX}.`);
+    for (const ref of evidence) {
+      if (!ref.trim() || ref.length > FRICTION_EVIDENCE_REF_MAX) throw new HelmoError(`Each evidence ref must be non-empty and at most ${FRICTION_EVIDENCE_REF_MAX} characters — a path, commit or URL, not pasted output.`);
+    }
+    rejectSwallowedMarkup({ summary, observation: input.observation, subject });
+    const ticket: Known<string> = input.ticket_id ? { state: 'known', value: this.getTicket(input.ticket_id).id, source: 'reported' } : { state: 'unknown' };
+    // A generation is only ever bound by a supervised server environment
+    // (writingActor refuses one from the caller), so it is the launch.
+    const launch: Known<string> = actor.generation ? { state: 'known', value: actor.generation, source: 'server_bound' } : { state: 'unknown' };
+    const observation = boundObservation(input.observation);
+    const groupKey = frictionGroupKey(input.kind, subject ?? undefined, summary);
+    const idemKey = input.idempotency_key?.trim()
+      ? `caller:${actor.name}:${input.idempotency_key.trim()}`
+      : `derived:${derivedFrictionKey({ reporter: actor.name, launch: actor.generation ?? null, ticket: ticket.state === 'known' ? ticket.value : null, group_key: groupKey, observation_sha256: observation.sha256 })}`;
+    return this.db.transaction(() => {
+      // These writes append no event, so they assert the target here.
+      this.assertInstallationForWrite();
+      this.refuseRetiredGeneration(actor);
+      const prior = this.db.prepare('SELECT * FROM friction_reports WHERE idem_key = ?').get(idemKey) as FrictionRow | undefined;
+      if (prior) {
+        const report = frictionReport(prior);
+        if (report.group_key !== groupKey || report.observation.sha256 !== observation.sha256) {
+          throw new HelmoError(`friction_conflict: idempotency_key ${JSON.stringify(input.idempotency_key)} already names report ${report.id} with different content. Repeat it exactly, or use a new key.`);
+        }
+        return { report, replayed: true, group: this.frictionGroup(groupKey)! };
+      }
+      if (actor.generation) {
+        const { c } = this.db.prepare('SELECT COUNT(*) AS c FROM friction_reports WHERE launch = ?').get(actor.generation) as { c: number };
+        if (c >= FRICTION_PER_LAUNCH) throw new HelmoError(`This launch has already filed ${c} friction reports, the limit for one launch. Nothing was written; note the rest on your ticket.`);
+      }
+      const r = this.db.prepare(`INSERT INTO friction_reports (idem_key, group_key, kind, subject, summary, observation, evidence, reporter, launch, ticket, launch_ticket, reported_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        idemKey, groupKey, input.kind, subject, summary, JSON.stringify(observation), JSON.stringify(evidence),
+        JSON.stringify({ name: actor.name, kind: actor.kind, ...(actor.model ? { model: actor.model } : {}), ...(actor.version ? { version: actor.version } : {}), ...(actor.session ? { session: actor.session } : {}) }),
+        actor.generation ?? null, JSON.stringify(ticket), JSON.stringify(this.launchTicket(actor.generation)), now(),
+      );
+      const row = this.db.prepare('SELECT * FROM friction_reports WHERE n = ?').get(r.lastInsertRowid) as FrictionRow;
+      return { report: frictionReport(row), replayed: false, group: this.frictionGroup(groupKey)! };
+    }).immediate();
+  }
+
+  /** The ticket a launch was started for, from the launch's own claim rather
+   *  than anything the reporter says. Unknown when there is no such claim. */
+  private launchTicket(generation: string | undefined): Known<string> {
+    if (!generation) return { state: 'unknown' };
+    const launch = this.db.prepare('SELECT ticket_id FROM launch_claims WHERE launch_id = ?').get(generation) as { ticket_id: string } | undefined;
+    if (launch) return { state: 'known', value: launch.ticket_id, source: 'launch_claim' };
+    const exec = this.db.prepare('SELECT ticket_id FROM execution_claims WHERE generation = ?').get(generation) as { ticket_id: string } | undefined;
+    return exec ? { state: 'known', value: exec.ticket_id, source: 'execution_claim' } : { state: 'unknown' };
+  }
+
+  private frictionGroups(groupKey?: string): FrictionGroup[] {
+    const rows = this.db.prepare(`
+      WITH g AS (
+        SELECT group_key, MIN(n) AS first_n, COUNT(*) AS reports, COUNT(DISTINCT launch) AS launches,
+               MIN(reported_at) AS first_at, MAX(reported_at) AS last_at
+        FROM friction_reports ${groupKey ? 'WHERE group_key = @groupKey' : ''} GROUP BY group_key),
+      d AS (
+        SELECT f.* FROM friction_dispositions f
+        WHERE f.n = (SELECT MAX(x.n) FROM friction_dispositions x WHERE x.group_key = f.group_key))
+      SELECT g.*, r.kind, r.subject, r.summary,
+             d.action, d.ticket_id, d.reason, d.actor AS d_actor, d.at AS d_at,
+             CASE WHEN d.at IS NULL THEN 0 ELSE
+               (SELECT COUNT(*) FROM friction_reports y WHERE y.group_key = g.group_key AND y.reported_at > d.at) END AS since
+      FROM g JOIN friction_reports r ON r.n = g.first_n LEFT JOIN d ON d.group_key = g.group_key
+      ORDER BY g.last_at DESC, g.group_key`).all(groupKey ? { groupKey } : {}) as {
+        group_key: string; reports: number; launches: number; first_at: string; last_at: string;
+        kind: FrictionKind; subject: string | null; summary: string;
+        action: FrictionDispositionAction | null; ticket_id: string | null; reason: string | null; d_actor: string | null; d_at: string | null; since: number;
+      }[];
+    return rows.map((r) => {
+      const disposition: FrictionDisposition | null = r.action
+        ? { action: r.action, ticket_id: r.ticket_id, reason: r.reason!, actor: (JSON.parse(r.d_actor!) as Actor).name, at: r.d_at! }
+        : null;
+      return {
+        group_key: r.group_key, kind: r.kind, subject: r.subject, summary: r.summary,
+        reports: r.reports, launches: r.launches, first_reported_at: r.first_at, last_reported_at: r.last_at,
+        disposition, reports_since_disposition: r.since,
+        // Linked or promoted work is tracked on its ticket; only an open group
+        // or a dismissed one that has come back asks for the owner again.
+        needs_triage: !disposition || (disposition.action === 'dismiss' && r.since > 0),
+      };
+    });
+  }
+
+  private frictionGroup(groupKey: string): FrictionGroup | undefined {
+    return this.frictionGroups(groupKey)[0];
+  }
+
+  /** The owner's inbox: groups newest first, a bounded page at a time. Naming
+   *  a group returns it with its original reports, newest first, paged. */
+  frictionInbox(opts: { all?: boolean; group_key?: string; cursor?: number; limit?: number } = {}) {
+    const limit = Math.max(1, Math.min(opts.limit ?? FRICTION_PAGE, FRICTION_PAGE_MAX));
+    const cursor = Math.max(0, opts.cursor ?? 0);
+    const asOf = now();
+    if (opts.group_key) {
+      const group = this.frictionGroup(opts.group_key);
+      if (!group) throw new HelmoError(`No friction group ${opts.group_key}.`);
+      const rows = this.db.prepare('SELECT * FROM friction_reports WHERE group_key = ? ORDER BY n DESC LIMIT ? OFFSET ?').all(opts.group_key, limit + 1, cursor) as FrictionRow[];
+      const dispositions = (this.db.prepare('SELECT action, ticket_id, reason, actor, at FROM friction_dispositions WHERE group_key = ? ORDER BY n').all(opts.group_key) as { action: FrictionDispositionAction; ticket_id: string | null; reason: string; actor: string; at: string }[])
+        .map((d) => ({ ...d, actor: (JSON.parse(d.actor) as Actor).name }));
+      return {
+        as_of: asOf, group, dispositions,
+        reports: rows.slice(0, limit).map(frictionReport),
+        page: { cursor, limit, returned: Math.min(rows.length, limit), total: group.reports, next_cursor: rows.length > limit ? cursor + limit : null },
+      };
+    }
+    const all = this.frictionGroups();
+    const selected = opts.all ? all : all.filter((g) => g.needs_triage);
+    const groups = selected.slice(cursor, cursor + limit);
+    return {
+      as_of: asOf, filter: opts.all ? 'all' : 'needs_triage',
+      counts: { groups: all.length, needs_triage: all.filter((g) => g.needs_triage).length },
+      groups,
+      page: { cursor, limit, returned: groups.length, total: selected.length, next_cursor: cursor + limit < selected.length ? cursor + limit : null },
+    };
+  }
+
+  /** Link a group to an existing ticket, dismiss it, or promote it to a new
+   *  ticket. Reports are never touched; each disposition is appended. Repeating
+   *  the current disposition — above all a promotion — returns it rather than
+   *  writing a second one, so a retried promotion never files a duplicate. */
+  disposeFriction(actor: Actor, input: {
+    group_key: string; action: FrictionDispositionAction; reason: string; ticket_id?: string;
+    promote?: { title: string; workstream: string; type?: string; priority?: number; lane?: string; project?: string; body?: string };
+  }): { group: FrictionGroup; disposition: FrictionDisposition; replayed: boolean; ticket?: Ticket } {
+    validateActor(actor);
+    const reason = input.reason?.trim() ?? '';
+    if (!reason) throw new HelmoError('reason is required: say why, for whoever reads this group next.');
+    rejectSwallowedMarkup({ reason });
+    if (!this.frictionGroup(input.group_key)) throw new HelmoError(`No friction group ${input.group_key}.`);
+    if (input.action === 'link' && !input.ticket_id) throw new HelmoError('link needs ticket_id: the existing ticket that already owns this problem.');
+    if (input.action !== 'link' && input.ticket_id) throw new HelmoError(`${input.action} takes no ticket_id; ${input.action === 'promote' ? 'promotion files a new ticket' : 'dismissal names no owner'}. Use link to point at an existing ticket.`);
+    if (input.action === 'promote' && (!input.promote?.title?.trim() || !input.promote?.workstream?.trim())) throw new HelmoError('promote needs promote.title and promote.workstream for the ticket it files.');
+    if (input.action !== 'promote' && input.promote) throw new HelmoError(`promote details are only for action 'promote'.`);
+    const linked = input.ticket_id ? this.getTicket(input.ticket_id).id : null;
+    const current = () => this.frictionGroup(input.group_key)!;
+    return this.db.transaction(() => {
+      this.assertInstallationForWrite();
+      this.refuseRetiredGeneration(actor);
+      const latest = current().disposition;
+      if (latest && input.action === 'promote' && latest.action === 'promote') {
+        return { group: current(), disposition: latest, replayed: true, ticket: this.getTicket(latest.ticket_id!) };
+      }
+      if (latest && input.action !== 'promote' && latest.action === input.action && latest.ticket_id === linked && latest.reason === reason) {
+        return { group: current(), disposition: latest, replayed: true };
+      }
+      let ticket: Ticket | undefined;
+      if (input.action === 'promote') {
+        const p = input.promote!;
+        ticket = this.createTicket(actor, {
+          title: p.title, workstream: p.workstream, type: p.type ?? 'build', labels: ['acct:estate'],
+          ...(p.priority !== undefined ? { priority: p.priority } : {}),
+          ...(p.lane ? { lane: p.lane } : {}), ...(p.project ? { project: p.project } : {}),
+          body: this.frictionPromotionBody(input.group_key, reason, p.body),
+        });
+      }
+      this.db.prepare('INSERT INTO friction_dispositions (group_key, action, ticket_id, reason, actor, at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(input.group_key, input.action, ticket?.id ?? linked, reason, JSON.stringify(actor), now());
+      return { group: current(), disposition: current().disposition!, replayed: false, ...(ticket ? { ticket } : {}) };
+    }).immediate();
+  }
+
+  private frictionPromotionBody(groupKey: string, reason: string, lead?: string): string {
+    const g = this.frictionGroup(groupKey)!;
+    const rows = this.db.prepare('SELECT * FROM friction_reports WHERE group_key = ? ORDER BY n DESC LIMIT 5').all(groupKey) as FrictionRow[];
+    const known = (k: Known<string>) => (k.state === 'known' ? k.value : 'unknown');
+    return [
+      ...(lead?.trim() ? [lead.trim(), ''] : []),
+      `Promoted from harness friction group \`${groupKey}\` (${g.kind}${g.subject ? `, subject "${g.subject}"` : ''}): ${g.reports} report(s) from ${g.launches} launch(es), ${g.first_reported_at} to ${g.last_reported_at}.`,
+      `Why promoted: ${reason}`,
+      '',
+      `Newest ${rows.length} report(s); all of them are in \`helmo-cli friction --group ${groupKey}\`:`,
+      ...rows.map(frictionReport).map((r) => {
+        const text = r.observation.text.length > 600 ? `${r.observation.text.slice(0, 600)}…` : r.observation.text;
+        return `- ${r.id} ${r.reported_at} by ${r.reporter.name}, launch ${known(r.launch)}, ticket ${known(r.ticket)} (launch claim ${known(r.launch_ticket)}): ${r.summary}\n  ${text.replace(/\n/g, '\n  ')}`;
+      }),
+    ].join('\n');
   }
 
   returnToHuman(actor: Actor, ticketId: string, q: QuestionInput): Ticket {

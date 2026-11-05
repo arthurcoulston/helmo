@@ -8,6 +8,7 @@ import { UNATTENDED_WITHHELD } from './loop-capabilities.js';
 import { revLoopIteration, Store } from './store.js';
 import { Actor, ACTOR_KINDS, BLAST_RADII, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, CONFIDENCES, DEP_TYPES, EVIDENCE_ROLES, HelmoError, STATUSES, Ticket, writingActor } from './types.js';
 import { HELMO_VERSION } from '@helmo/core';
+import { FRICTION_EVIDENCE_MAX, FRICTION_KINDS, FRICTION_OBSERVATION_BYTES, FRICTION_PAGE_MAX, FRICTION_SUMMARY_MAX } from './friction.js';
 
 // Single source of truth for the MCP tool surface (H-116). Both entry points —
 // server.ts (stdio, local agents) and remote.ts (Streamable HTTP, remote
@@ -695,6 +696,73 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
     async ({ actor, ...input }) => {
       try {
         return ok(store.recordProductCompletion(resolveActor(actor as Actor | undefined), { ...input, ticket_id: local(input.ticket_id) }));
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  // Harness friction (H-2523). The report tool is offered to every session,
+  // loops included, so its description is short: it is re-read on every call.
+  server.registerTool(
+    'helmo_report_friction',
+    {
+      description:
+        `Optional, one call: note that a tool, permission, harness or context behaved unexpectedly — a refusal you did not expect, a missing tool, an instruction that did not reach you, a workaround you had to invent — then carry on with your work. It touches no ticket, wakes nobody and notifies no one; the harness owner reads reports grouped in their own time. Retrying is safe. Not for asking anything (helmo_return_to_human) or recording progress (helmo_update_ticket). If this call fails, continue and mention the friction in your ticket note.`,
+      inputSchema: strict({
+        kind: z.enum(FRICTION_KINDS),
+        summary: z.string().describe(`One line: what behaved unexpectedly (max ${FRICTION_SUMMARY_MAX} chars)`),
+        observation: z.string().describe(`What you did, what you expected, what happened instead. Kept up to ${FRICTION_OBSERVATION_BYTES} bytes; beyond that the head is kept with the original size and hash`),
+        subject: z.string().optional().describe('The tool, command, file or permission concerned, e.g. "helmo_update_ticket" — reports with the same kind and subject group together'),
+        ticket_id: z.string().optional().describe('The ticket you were working on, if any'),
+        evidence: z.array(z.string()).max(FRICTION_EVIDENCE_MAX).optional().describe('Paths, commits or URLs — not pasted output'),
+        idempotency_key: z.string().optional().describe('Your own retry key; without one, an identical report from the same launch is recognized'),
+        actor: actorSchema,
+      }),
+    },
+    async ({ actor, ticket_id, ...input }) => {
+      try {
+        const r = store.reportFriction(resolveActor(actor as Actor | undefined), { ...input, ...(ticket_id ? { ticket_id: local(ticket_id) } : {}) });
+        return ok({ id: r.report.id, group_key: r.group.group_key, replayed: r.replayed, group_reports: r.group.reports, observation_truncated: r.report.observation.truncated });
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'helmo_triage_friction',
+    {
+      description:
+        `The harness owner's friction inbox. Without 'dispose' it reads: groups that need triage, newest first, one page at a time ('all' for every group; 'group_key' for one group with its original reports). With 'dispose' it records one decision on a group: 'link' to an existing ticket, 'dismiss' with a reason, or 'promote' to a new ticket. Reports are never altered or deleted, and repeating the current decision returns it — a retried promotion never files a second ticket. A dismissed group returns to triage if it is reported again.`,
+      inputSchema: strict({
+        all: z.boolean().optional(),
+        group_key: z.string().optional(),
+        cursor: z.number().int().min(0).optional(),
+        limit: z.number().int().min(1).max(FRICTION_PAGE_MAX).optional(),
+        dispose: z.object({
+          action: z.enum(['link', 'dismiss', 'promote']),
+          reason: z.string(),
+          ticket_id: z.string().optional().describe("The existing ticket, for 'link'"),
+          promote: z.object({
+            title: z.string(), workstream: z.string(), type: z.string().optional(),
+            priority: z.number().int().min(0).max(3).optional(), lane: z.string().optional(), project: z.string().optional(),
+            body: z.string().optional().describe('Lead paragraph; the group and its newest reports are appended'),
+          }).strict().optional(),
+        }).strict().optional(),
+        actor: actorSchema,
+      }),
+    },
+    async ({ all, group_key, cursor, limit, dispose, actor }) => {
+      try {
+        if (!dispose) return ok(store.frictionInbox({ all, group_key, cursor, limit }));
+        if (!group_key) throw new HelmoError('dispose needs group_key: the group the decision is about.');
+        const r = store.disposeFriction(resolveActor(actor as Actor | undefined), {
+          group_key, action: dispose.action, reason: dispose.reason,
+          ...(dispose.ticket_id ? { ticket_id: local(dispose.ticket_id) } : {}),
+          ...(dispose.promote ? { promote: dispose.promote } : {}),
+        });
+        return ok({ group: r.group, disposition: r.disposition, replayed: r.replayed, ...(r.ticket ? { ticket: compact(r.ticket) } : {}) });
       } catch (e) {
         return fail(e);
       }

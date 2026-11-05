@@ -10,6 +10,31 @@ The old server-rendered HTML, bespoke CSS and DOM-replacement refresh are gone.
 Earlier renderer details below are historical; they describe the behavior to
 preserve, not permission to restore that implementation.
 
+`src/friction.ts` is harness friction (H-2523). `helmo_report_friction` is one
+optional call by which an agent notes a tool, permission, harness or context
+surprise. `helmo_triage_friction` is the owner's paged inbox, plus link,
+dismiss and promote. `helmo-cli friction` reads the same inbox. Reports and
+dispositions sit in `friction_reports` and `friction_dispositions`. Neither
+appends an event, so a report never advances the seq Rev wakes on, never
+touches a ticket and never reaches Arthur. Rebuild leaves both tables alone,
+like the workflow tables. The writes assert the installation target, as the
+workflow-admin writes do, and fence an ended generation. Several things keep
+the record honest and bounded:
+
+- **Identity.** The launch is the server-bound generation only. The launch's
+  ticket comes from `launch_claims` (or `execution_claims`), kept apart from
+  the ticket the reporter names. Anything absent is `{state: 'unknown'}`.
+- **Retries.** A retry under the caller's key, or under the derived key of
+  reporter, launch, ticket, group and observation hash, replays the stored
+  report.
+- **Size and volume.** Observations keep at most 4000 bytes, with the
+  original's size and sha256. One launch may file at most 20 reports.
+- **Groups and triage.** A group is kind plus normalized subject, or the
+  summary when there is no subject. Linked and promoted groups leave triage;
+  a dismissed group returns when it is reported again.
+- **Promotion.** It files through `createTicket` inside the disposition's
+  transaction. Repeating it returns the ticket already filed.
+
 `src/issues.ts` remains the compatibility reader for historical
 `issue_observed` and `issue_disposed` events and `/api/v1/issues`; there is no
 Issues page, card, or supported issue write workflow. Existing records are

@@ -224,6 +224,13 @@ try {
       out({ findings: store.hygiene() });
       break;
     }
+    case 'friction': {
+      // The harness friction inbox, read-only (H-2523). Dispositions go
+      // through helmo_triage_friction, which records who decided.
+      const cursor = flag('cursor'), limit = flag('limit');
+      out(store.frictionInbox({ all: has('all'), group_key: flag('group'), ...(cursor ? { cursor: Number(cursor) } : {}), ...(limit ? { limit: Number(limit) } : {}) }));
+      break;
+    }
     case 'hygiene-dispose': {
       const disposedOn = ticketRef('ticket');
       store.disposeHygieneFinding(actor(), { check: req('check'), ticket_id: disposedOn, reason: req('reason') });
@@ -688,6 +695,7 @@ try {
   answers        --since-seq N [--session S]                    (answers recorded since a cursor, + max_seq; --session dashboard for the sweep's replay)
   verdicts       --since-seq N [--actor A] [--workstream W]     (acceptance verdicts recorded since a cursor, + max_seq; the sweep's forged-PASS replay)
   hygiene                                                      (deterministic record checks, read-only)
+  friction       [--all] [--group K] [--cursor N] [--limit N]  (read the harness friction inbox: groups needing triage, or one group's original reports)
   hygiene-dispose --check C --ticket H-n --reason R  (stop re-reporting a finding: any check on a TERMINAL ticket, or spend_anomaly on live work, where it holds until the cost grows by half again)
   incident-record --ticket H-n [--stage investigating|mitigated|resolved] [--owner A] [--detected-by agent|automated_check|human [--detected-at ISO]] [--affected S] [--happening-now true|false] [--cause C [--cause-confidence known|suspected|unknown]] [--containment S] [--fix S] [--recovery-ref REF] [--recurrence-ref REF] [--acknowledge] [--remaining '{"account":..,"owner":..}']
   test-result-record --suite NAME --failed N --total N --ref REF  (record one explicitly invoked validation run for History)

@@ -166,6 +166,68 @@ export function overApiBudget(
   return failures;
 }
 
+// ---------- the same documents, read off a deployed service ----------
+
+/* `scripts/live-floor.mjs` reads these routes from a running service and
+ * judges each one with `overLiveFloor` (H-1400). They are what the
+ * application polls every fifteen seconds — Work by default and on the
+ * archive page it pages, Overview on the landing page — so they are what a
+ * reader pays for, four times a minute per open tab. */
+export const LIVE_ROUTES = ['/api/v1/work', '/api/v1/work?whole=1', '/api/v1/overview'] as const;
+
+export const LIVE_FLOOR = {
+  /* Warm end-to-end median of three reads, measured on the GP record (2,508
+     tickets, 40,750 events, 505 MB of event payload) under a Rev fleet at
+     load 7.5–9.6, 2026-11-04, after H-1400's read changes: Work 576ms,
+     Overview 692ms, archive page 755ms. Before them, on the same copy at
+     the same load: 650, 1,520 and 940ms.
+
+     Four times the slowest, the same headroom `FLOOR.RENDER_MS` took. It is
+     not tighter because this is wall-clock through the host, which a loaded
+     laptop slows several-fold, and a live check that flakes is ignored. It
+     is therefore NOT the check that would have caught the 1.5s Overview
+     H-1400 fixed — the byte budgets and the comparisons in that ticket are.
+     It is the check for the shape a read goes quadratic in: one whole-store
+     read per drawn row costs ~170ms × 77 rows, thirteen seconds. */
+  READ_MS: 3_000,
+  /** Overview's `records` are its four area cards. More than this is a
+   *  list of something else, and the thing that was there before was every
+   *  ticket in the store (H-3512 M1, issue #32). */
+  OVERVIEW_CARDS: 8,
+} as const;
+
+/** What a deployed service's reading of one route got wrong. `status` and
+ *  `ms` are the reader's; `text` is the body as it arrived. */
+export function overLiveFloor(
+  doc: { route: string; status: number; text: string; ms: number[] },
+  floor: typeof LIVE_FLOOR = LIVE_FLOOR,
+  api: typeof API_FLOOR = API_FLOOR,
+): string[] {
+  if (doc.status !== 200) return [`${doc.route} answered ${doc.status}`];
+  let document_: { api?: unknown; area?: unknown; data?: Record<string, any> };
+  try { document_ = JSON.parse(doc.text); } catch { return [`${doc.route} is not JSON`]; }
+  const data = document_.data;
+  if (document_.api !== 'helmo/v1' || !data) return [`${doc.route} is not a helmo/v1 document`];
+  const failures: string[] = [];
+  const bytes = Buffer.byteLength(doc.text);
+  const sorted = [...doc.ms].sort((a, b) => a - b);
+  const median = sorted[sorted.length >> 1] ?? Infinity;
+  if (median >= floor.READ_MS) failures.push(`${doc.route} took ${median.toFixed(0)}ms (warm median), budget ${floor.READ_MS}ms`);
+  if (document_.area === 'work') {
+    // The array that was 98.4% of this document. A ceiling alone would let a
+    // small installation carry its store forever.
+    if (data.records !== undefined) failures.push(`${doc.route} carries the ticket store: ${Array.isArray(data.records) ? data.records.length : '?'} records beside the rows it draws`);
+    const rows = Array.isArray(data.record?.rows) ? data.record.rows.length : NaN;
+    if (!Number.isFinite(rows)) failures.push(`${doc.route} draws no record.rows`);
+    else failures.push(...overApiBudget({ route: doc.route, bytes, rows }, api));
+  } else if (document_.area === 'overview') {
+    const cards = Array.isArray(data.records) ? data.records.length : 0;
+    if (cards > floor.OVERVIEW_CARDS) failures.push(`${doc.route} carries ${cards} records where it draws ${floor.OVERVIEW_CARDS} area cards at most`);
+    if (bytes >= api.WORK_DOCUMENT_BYTES) failures.push(`${doc.route} is ${bytes} bytes, budget ${api.WORK_DOCUMENT_BYTES}`);
+  } else failures.push(`${doc.route} answered for area ${JSON.stringify(document_.area)}`);
+  return failures;
+}
+
 /** Rows the document actually drew. Every row shape — question card, sitting,
  *  work in motion, closed row — carries the ticket id as the element id, and
  *  the floor's own uniqueness check is what keeps that countable. */

@@ -53,7 +53,11 @@ number at all, and the widget would decay into a ready-ticket list.
 - **Duration.** `Store.recordedDurations(since)` measures elapsed wall-clock
   time from a ticket's FIRST claim to its close — never from its filing, or a
   record that sat in the backlog for a month would teach the estimator that the
-  work took a month. `durationBands` groups those samples by ticket type and
+  work took a month. A Store remembers each first claim it has read, exact to
+  the newest event seq, and reads only later events after that (H-1400): the
+  claim is found by parsing every event's payload, which on the GP record was
+  ~500ms of each Overview poll. A fresh Store reads it all, and the test holds
+  a warm one to that. `durationBands` groups those samples by ticket type and
   takes the p25–p75 band by nearest rank, needing five samples before a type
   may speak and otherwise falling back to the pooled band. The interquartile
   band rather than the full spread is deliberate: the one ticket claimed and
@@ -86,6 +90,10 @@ nothing — because the composition root read the full list off the document
 instead of asking the store. `workTickets()` is that accessor, and
 `resultsSnapshot()` is the results window on its own, so Overview no longer
 builds a whole Work document to keep one field of it (H-3512 M1, issue #32).
+Materializing that list is most of what a read costs (170–390ms on 2,508
+tickets), so a document takes it once: `workSnapshot` hands it to the awaiting
+family, and `resultsSnapshot`, `runwaySnapshot` and `checkInSnapshot` take the
+list Overview or the check-in route already read (H-1400).
 Overview keeps `records` holding its four area cards and nothing else. The
 shaping review found nothing renders them and recommended dropping the field;
 the suite then showed why it stays — `teamCount()` inside the `team` card is
@@ -892,16 +900,18 @@ Pinned releases accept both the historical three-component layout and C1's one
   which left `FLOOR`'s HTML budget declared rather than checked — and the
   service then shipped a 15,210,873-byte Work document against a 4,200,000
   ceiling, 3.62× it, with nothing able to go red. `scripts/live-floor.mjs`
-  reads `FLOOR` against a deployed origin but throws in `renderMs` before it
-  measures: no route emits a `helmo-render` Server-Timing header any more.
+  read `FLOOR` against a deployed origin but threw in `renderMs` before it
+  measured: no route emits a `helmo-render` Server-Timing header any more.
+  H-1400 rebuilt it for the JSON (see Commands); the HTML checks it ran went
+  with the view they read.
   `test/api-floor.test.ts` is the runner for the surface that replaced the
   view: `API_FLOOR` and `overApiBudget` against the served JSON on stores of
   1,000 and 10,000 closed tickets, built by `seedCapacityRecord` plus
   `seedClosedHistory`. Its load-bearing case is `STORE_GROWTH`, not an
   absolute ceiling — a document that costs more on a bigger store is carrying
   the store, which is the defect that got through. Still unchecked and named
-  so: `FLOOR.RENDER_MS` (nothing emits the timing), the HTML link/markup and
-  contrast axes on the SPA shell, and `live-floor.mjs` itself. Restoring a
+  so: `FLOOR.RENDER_MS` (nothing emits the timing) and the HTML link/markup
+  and contrast axes on the SPA shell. Restoring a
   render-timing header is observation the product does not currently emit and
   sits beside R-32's paused tracing, so it was not done here.
   The budget it shipped with before did none of that: 300,000 bytes asserted over 80
@@ -1050,11 +1060,11 @@ Pinned releases accept both the historical three-component layout and C1's one
   `npm run browser`, and the rest of the suite runs offline.
   Skipping itself when the browser is absent would make a release gate that
   passes hardest when it is doing least, so it fails and says what to install.
-  `scripts/browser.mjs` is the shared launcher for viewport checks, live-floor
-  and screenshots. It never falls back to installed Chrome: desktop extension
+  `scripts/browser.mjs` is the shared launcher for viewport checks and
+  screenshots. It never falls back to installed Chrome: desktop extension
   policies can close the user's other windows even on a headless launch.
   `test/browser-launch.test.ts` proves the missing-browser path cannot retry
-  against a desktop browser and keeps all three entrypoints on this launcher.
+  against a desktop browser and keeps both entrypoints on this launcher.
   Setting `MANAGED_BROWSER_WS_ENDPOINT` connects to a browser the session
   owner already runs instead of launching one: the value must be a loopback
   `ws://127.0.0.1:<port>/<token>` capability, and an invalid endpoint or a
@@ -1070,12 +1080,22 @@ Pinned releases accept both the historical three-component layout and C1's one
   path. With digests in the fixture and the rows opened, deleting that one
   declaration takes the document to 624px in a 360px viewport and this is the
   only check in the repo that notices.
-- `npm run live-floor -- <origin>` runs the same numbers and the same widths
-  against a DEPLOYED service (default `http://localhost:4420`): three reads,
-  a headless page load, no writes. This is what makes the budget appropriate
-  to the record rather than to the fixture — run it after a deploy, and read
-  its per-row figure, which is the reading that still means something when the
-  record grows past the capacity the seed declares.
+- `npm run live-floor -- <origin>` reads the JSON the application polls —
+  `LIVE_ROUTES`: Work, its archive page and Overview — off a DEPLOYED service
+  (default `http://localhost:4450`, the unified app) and judges each with
+  `overLiveFloor` in `src/floor.ts`: `API_FLOOR`'s byte and per-row budgets,
+  no ticket store beside Work's rows or in Overview's area cards (issue #32),
+  and a warm end-to-end median under `LIVE_FLOOR.READ_MS`. One warming read
+  and three timed reads per route, no writes. On the standalone Work view
+  (:4420) Overview is not served and is reported as skipped. This is what
+  makes the budget appropriate to the record rather than to the fixture — run
+  it after a deploy. The time ceiling is wall-clock through the host, so a
+  red reading under heavy host load is re-read before it is believed; it is
+  set for a read gone quadratic, not for a 2× slip (`LIVE_FLOOR` says what it
+  was measured over). `test/live-floor.test.ts` runs the script against stub
+  services that carry the store, read slowly, or fail, and each goes red
+  (H-1400). It replaced an HTML floor over the server-rendered view deleted
+  in H-2939, which had thrown before measuring anything since.
 - `npm run smoke` drives a create → claim → return → answer lifecycle with
   different truthful fixture actors, asserts every state and event, then
   proves a rejected CLI operation exits nonzero. It always uses a fresh temp

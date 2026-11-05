@@ -1,124 +1,62 @@
-/* The release floor, run against a deployed service instead of a seed (H-202).
+/* The live floor: the JSON documents the application polls, read off a
+ * deployed service (H-202; rebuilt for the served JSON in H-1400).
  *
- *   npm run live-floor -- http://localhost:4420
+ *   npm run live-floor -- http://localhost:4450
  *
- * `npm run floor` proves the page holds up on a record built to capacity.
- * This proves it on the record the operator is actually being served, which
- * is the only reading that can say a budget was appropriate to the thing it
- * protected. It uses the same numbers (`src/floor.ts`), reads the document
- * the same way, and lays it out in the same browser.
+ * `test/api-floor.test.ts` proves the same byte budgets on a seeded record at
+ * capacity with 1,000 and 10,000 closed tickets behind it. This proves them,
+ * and a read-time ceiling, on the record the operator is actually being
+ * served — the only reading that can say a budget was appropriate to the
+ * thing it protected. Numbers and judgment are `src/floor.ts`'s
+ * (`LIVE_ROUTES`, `LIVE_FLOOR`, `overLiveFloor`); `test/live-floor.test.ts`
+ * runs this file against stub services that carry the store and that read
+ * slowly, and both go red.
  *
- * It only reads: three GETs and a headless page load. Nothing here writes to
- * a store or restarts anything.
+ * What it replaced: this file read the server-rendered HTML dashboard —
+ * bytes and rows on `/`, `/?whole=1` and `/?section=awaiting`, link and
+ * markup checks, and five viewport widths — and took the time from a
+ * `helmo-render` Server-Timing header. That view was deleted in H-2939, the
+ * header with it, and from then on this file threw in `renderMs` before it
+ * measured anything, while `/` served an application shell whose bytes say
+ * nothing about the record and the record went on the wire as JSON. The
+ * shell's geometry is `packages/shell/scripts/verify-ui.mjs`'s to check.
+ *
+ * It only reads: one warming GET and three timed GETs per route. Nothing
+ * here writes to a store or restarts anything. On the compatibility surface
+ * (the standalone Work view, :4420) Overview is not served; that route is
+ * reported and skipped there, and a Work route that does not answer fails.
  */
 
-import { launchBrowser } from './browser.mjs';
-import { FLOOR, elements, markupOf, overBudget, renderMs, rowsDrawn, styleOf, textOf } from '../src/floor.js';
+import { LIVE_FLOOR, LIVE_ROUTES, overLiveFloor } from '../src/floor.js';
 
-const origin = (process.argv[2] ?? 'http://localhost:4420').replace(/\/$/, '');
-const PATHS = ['/', '/?whole=1', '/?section=awaiting'];
-const VIEWPORTS = [360, 390, 480, 700, 1280];
+const origin = (process.argv[2] ?? 'http://localhost:4450').replace(/\/$/, '');
+const READS = 3;
 const failures = [];
 
-/** Fetched twice, reading the view's render CPU time on the second: the first
- *  request warms a process that has usually been idle, while in-process CPU
- *  time keeps unrelated host scheduling out of the reading. */
-async function load(path) {
-  await (await fetch(`${origin}${path}`)).text();
-  const res = await fetch(`${origin}${path}`);
-  const html = await res.text();
-  const ms = renderMs(res.headers);
-  if (res.status !== 200) throw new Error(`${path} answered ${res.status}`);
-  return { html, bytes: Buffer.byteLength(html), ms, rows: rowsDrawn(html) };
-}
-
-for (const path of PATHS) {
-  const doc = await load(path);
-  const markup = markupOf(doc.html);
-  const els = elements(markup);
-  const ids = els.map((e) => e.attrs['id']).filter(Boolean);
-  const idset = new Set(ids);
-  const seen = new Set();
-
-  const report = {
-    bytes: doc.bytes,
-    rows: doc.rows,
-    ms: Math.round(doc.ms),
-    perRow: doc.rows ? Math.round(doc.bytes / doc.rows) : 0,
-    overBudget: overBudget(doc, FLOOR),
-    duplicateIds: ids.filter((id) => (seen.has(id) ? true : (seen.add(id), false))).slice(0, 8),
-    danglingFragments: [
-      ...new Set(
-        els
-          .flatMap((e) => [e.attrs['href'], e.attrs['xlink:href']])
-          .filter((h) => h?.startsWith('#'))
-          .filter((h) => !idset.has(h.slice(1))),
-      ),
-    ].slice(0, 8),
-    badHrefs: [
-      ...new Set(
-        els
-          .filter((e) => e.name === 'a')
-          .map((e) => e.attrs['href'])
-          .filter((h) => {
-            if (h === undefined || h === '') return true;
-            if (h.startsWith('#')) return false;
-            // The view answers every path with the dashboard, so a status
-            // code proves nothing: the only route it really has is `/`.
-            if (/^[a-z][a-z0-9+.-]*:/i.test(h)) {
-              try {
-                const url = new URL(h);
-                return !['http:', 'https:'].includes(url.protocol) || !url.host;
-              } catch {
-                return true;
-              }
-            }
-            return new URL(h, `${origin}/`).pathname !== '/';
-          }),
-      ),
-    ].slice(0, 8),
-    namelessControls: els
-      .filter((e) => ['a', 'button', 'summary'].includes(e.name))
-      .filter((e) => !(e.attrs['aria-label'] || e.attrs['title'] || textOf(markup, e)))
-      .map((e) => e.name)
-      .slice(0, 8),
-    subresources: els.filter((e) => e.attrs['src'] || (e.name === 'link' && e.attrs['href'])).map((e) => e.name),
-    cssFetches: /@font-face|url\(/.test(styleOf(doc.html)),
-    headingSkips: (() => {
-      const levels = [...markup.matchAll(/<h([1-6])\b/g)].map((m) => Number(m[1]));
-      return levels.slice(1).filter((level, i) => level - levels[i] > 1);
-    })(),
-    marksReadAloud: els.filter((e) => e.name === 'svg' && e.attrs['class'] === 'mark' && e.attrs['aria-hidden'] !== 'true').length,
-  };
-
-  for (const [key, value] of Object.entries(report)) {
-    const bad = Array.isArray(value) ? value.length > 0 : value === true;
-    if (bad) failures.push(`${path} ${key}: ${JSON.stringify(value)}`);
+for (const route of LIVE_ROUTES) {
+  // The first read pays for a process that has usually been idle; a budget
+  // that absorbed it could not fail for the regression it names.
+  const warm = await fetch(`${origin}${route}`, { headers: { accept: 'application/json' } });
+  await warm.text();
+  if (warm.status === 404 && route === '/api/v1/overview') {
+    console.log(route, JSON.stringify({ served: false, note: 'not served on this origin; skipped' }));
+    continue;
   }
-  console.log(path, JSON.stringify(report));
+  const ms = [];
+  let status = 0;
+  let text = '';
+  for (let i = 0; i < READS; i++) {
+    const started = performance.now();
+    const response = await fetch(`${origin}${route}`, { headers: { accept: 'application/json' } });
+    text = await response.text();
+    ms.push(performance.now() - started);
+    status = response.status;
+  }
+  const found = overLiveFloor({ route, status, text, ms });
+  failures.push(...found);
+  const sorted = [...ms].sort((a, b) => a - b);
+  console.log(route, JSON.stringify({ status, bytes: Buffer.byteLength(text), medianMs: Math.round(sorted[READS >> 1]), ms: ms.map(Math.round), budgetMs: LIVE_FLOOR.READ_MS, failures: found.length }));
 }
-
-// The same widths the browser harness uses, against the deployed document.
-const browser = await launchBrowser();
-for (const width of VIEWPORTS) {
-  const page = await browser.newPage({ viewport: { width, height: 900 } });
-  await page.goto(`${origin}/`, { waitUntil: 'load' });
-  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-  const past = await page.evaluate((limit) => {
-    const out = [];
-    for (const el of Array.from(document.body.querySelectorAll('*'))) {
-      const box = el.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0 || box.right <= limit + 1) continue;
-      out.push(`${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''} right=${Math.round(box.right)}`);
-    }
-    return out.slice(0, 5);
-  }, width);
-  await page.close();
-  if (scrollWidth > width + 1) failures.push(`${width}px: the document scrolls sideways (${scrollWidth}px)`);
-  if (past.length) failures.push(`${width}px: past the right edge ${JSON.stringify(past)}`);
-  console.log(`${width}px`, JSON.stringify({ scrollWidth, pastTheEdge: past }));
-}
-await browser.close();
 
 if (failures.length) {
   console.error(`\nLIVE FLOOR FAILED on ${origin}:\n${failures.map((f) => `  - ${f}`).join('\n')}`);

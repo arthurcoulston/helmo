@@ -1272,6 +1272,8 @@ export class Store {
     const key = workflowAdminKey(request);
     const canonical = canonicalJson(request);
     return this.db.transaction(() => {
+      // These writes append no ticket event, so they assert the target here.
+      this.assertInstallationForWrite();
       const prior = this.db.prepare('SELECT request, result FROM workflow_admin_actions WHERE key = ?').get(key) as { request: string; result: string } | undefined;
       if (prior) {
         if (prior.request === canonical) return { ...(JSON.parse(prior.result) as Record<string, unknown>), key, replayed: true };

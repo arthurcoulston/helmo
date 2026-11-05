@@ -165,4 +165,15 @@ describe('workflow administration CLI', () => {
     expect(cli({}, 'workflow-show', '--run', 'r1').out).toMatchObject({ run_id: 'r1', attempts: [{ id: 'a1', outcome: 'aborted_quarantined' }] });
     expect(cli({}, 'workflow-show', '--workflow', 'release').out).toMatchObject({ current_revision: 'v1', revisions: [{ installed_by: 'human:install-admin' }] });
   });
+
+  it('refuses to administer a store that belongs to another installation', () => {
+    new Store(dbPath).close();
+    const db = new Database(dbPath);
+    db.prepare("INSERT INTO meta (key, value) VALUES ('installation_name', 'dev.helmo.elsewhere')").run();
+    db.close();
+    const file = join(dir, 'release-v1.json');
+    writeFileSync(file, JSON.stringify(v1));
+    expect(cli({ HELMO_ACTOR: JSON.stringify(admin) }, 'workflow-install', '--file', file).err).toMatch(/Installation target UNCLEAR/);
+    expect(counts().workflow_definitions).toBe(0);
+  });
 });

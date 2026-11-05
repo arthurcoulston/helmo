@@ -2,7 +2,7 @@
 // rev — run and control loops. Control verbs are sentinel writes; anything
 // that reads state is safe from any context (the watch officer uses these).
 import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
 import { buildLine, compare, parseMarker, runningLine, snapshot } from './build.js';
 import { controlTargets, loadRoster, resolveRef, stateDir } from './config.js';
 import { sessionSpec } from './shim.js';
@@ -30,6 +30,7 @@ import { coverageReading } from './context-coverage.js';
 import { contextInventory, renderInventory } from './context-inventory.js';
 import { contextTrace, recordForLaunch, sourceRevisionForLaunch } from './context-trace.js';
 import { contextAt, contextEvolution, contextFind, renderContextAt, renderContextEvolution, renderContextFind, PREVIEW_CHARS } from './context-query.js';
+import { contextReach, launchQuestions, renderContextReach } from './context-reached.js';
 import { summonAssociations, renderSummonScan } from './summon-trace.js';
 import { readLaunch } from './launch-journal.js';
 import { latestSettledLaunch, pathProviders, pathRuntimes } from './context-coverage.js';
@@ -190,6 +191,8 @@ const COMMAND_HELP: Record<string, string> = {
     + `   or: --changes        what entered, what was dropped, when instructions or tools moved, what a compaction replaced\n`
     + `                        [--notable] only the calls with something to report\n`
     + `   or: --find <text>    which part of which call's context held it, and when it entered\n`
+    + `   or: --reached [--source <path>]...  whether each source the launch names (and each --source)\n`
+    + `                        reached the session: whole or partial, which version, still there at the end\n`
     + `       [--chars <n>|--full|--json]\n`
     + `       [--verbatim]       with --json: every part's retained content blocks and every tool's whole\n`
     + `                          definition, as the host wrote them — the export an audit reads\n`
@@ -482,6 +485,47 @@ switch (cmd) {
   case 'context-trace': {
     const record = flag('record');
     let path: string;
+    // Whether named sources reached the session, how much of each and which
+    // version (GP H-2518). Asked of a launch, its receipt is read whatever the
+    // host record's state, because a missing record is a finding about the
+    // session and not a reason to withhold what the launch was handed.
+    if (rest.includes('--reached')) {
+      const asked = rest.flatMap((a, i) => (a === '--source' && rest[i + 1] !== undefined ? [resolvePath(rest[i + 1]!)] : []));
+      let receipt: ReturnType<typeof readReceipt> = null;
+      let recordPath: string | null = record ?? null;
+      let missing: string | undefined;
+      let cwd: string | null = null;
+      if (record === undefined) {
+        const seat = rest[0] && !rest[0].startsWith('--') ? knownLoop(rest[0]) : undefined;
+        const wanted = flag('launch');
+        if (!seat || wanted === undefined) {
+          console.error('--reached reads one named launch: context-trace <seat> --launch <id> --reached [--source <path>]..., or --record <path> with --source');
+          process.exit(1);
+        }
+        const launch = readLaunch(seat, wanted);
+        if (!launch) {
+          console.error(`No launch ${wanted} in ${seat}'s journal. The id is the one in a launch record or a trace, exactly as written there.`);
+          process.exit(1);
+        }
+        try { receipt = readReceipt(seat, wanted); } catch { receipt = null; }
+        cwd = loops[seat]!.cwd;
+        const found = recordForLaunch(launch, cwd);
+        if ('why' in found) missing = found.why; else recordPath = found.path;
+      }
+      const questions = launchQuestions(receipt);
+      for (const p of asked) if (!questions.some((q) => q.path === p)) questions.push({ path: p, configured: ['asked'] });
+      if (questions.length === 0) {
+        console.error('nothing to ask about: this launch has no receipt naming its sources, so name them with --source <path>');
+        process.exit(1);
+      }
+      const answer = contextReach(recordPath, questions, { receipt, cwd, recordMissing: missing });
+      if ('error' in answer) {
+        console.error(answer.error);
+        process.exit(1);
+      }
+      console.log(rest.includes('--json') ? JSON.stringify(answer, null, 2) : renderContextReach(answer));
+      break;
+    }
     if (record !== undefined) {
       path = record;
     } else {

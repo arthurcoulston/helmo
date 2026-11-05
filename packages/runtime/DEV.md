@@ -962,6 +962,51 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   tokenizer run here, and null on claude, whose request entry carries no usage
   at all.
 
+- `context-reached.ts` — whether a named SOURCE reached a session, how much
+  of it and which version (GP H-2518, R-64). startup-context stops at the
+  first call, and context-query names each acquisition by its argument, but
+  nothing joined a source to a session. The question that showed it was a
+  real GP run: the Builder launch that handed back H-2510 had tried to write
+  Prime's memory, and AGENTS.md routes `skills/memory-writing.md` and
+  `skills/authority.md` before such writes. Answering meant reading a `cat`
+  inside a five-part compound command and a `tail -30` by hand, and a nil
+  `--find` said nothing about what the nil was worth.
+  `context-trace <seat> --launch <id> --reached [--source <path>]...` asks it.
+  The sources are the receipt's composed and discovered files, its contract
+  items, and each `--source`. It reads `contextEvolution` (verbatim) and
+  `contextAt` for the first and last calls, so it answers over the same join
+  context-trace measures and parses no record of its own.
+  EXTENT IS READ OFF CONTENT, never the command. A delivery is `whole` only
+  when a known version's whole text is in what came back: a Read is
+  un-numbered first, and `cat` inside a compound command is whole when it is.
+  `whole_body` is a whole file less its YAML frontmatter, which the claude
+  host strips from an instruction file it loads (the GP `CLAUDE.md`,
+  measured). It is never reported as `whole`. Otherwise the share of
+  substantive lines gives `partial`, or `none`. The command shape (`tail
+  (piped)`, `cat in a 7-part compound command`, `read lines 4-7`) is printed
+  beside the verdict for the reader to weigh. On the H-2510 run a `tail -30`
+  of a 24-line file was correctly whole. Errored results are `failed`, and
+  writes are `write`; neither is a read.
+  VERSION is matched against everything this machine can name: the receipt's
+  retained copy, the file's last `VERSION_DEPTH` commits, and the working tree
+  now. A match names its label (`team@d2936ee9`). No match says so rather than
+  borrowing today's file.
+  RETENTION is whether the delivering part is in the LAST call's context. When
+  it is not, the reading names the first compaction recorded after it entered.
+  ABSENCE is claimed (`not_in_record`) only over a record read whole with no
+  unreadable part and no result whose request left the context. Anything less
+  is `unknown`, with the reason in `completeness`. A launch whose host record
+  cannot be found still gets its receipt half, and every source reads `unknown`.
+  OBEYED is a field on every source, always `not_determinable`, so a reader
+  cannot infer it from a whole read. Subagent reads and provider handling are
+  in `gaps`.
+  Limits: a Grep/Glob over a file is not counted as a read of it; a command
+  reaches a source only through a path token, resolved against each `cd` in
+  the command and the seat's cwd, so a path built in a variable is not seen;
+  a heredoc's lines count as parts of the command, so a shape over one
+  (`cat in a 37-part compound command` on the H-2510 run) overstates the
+  parts and is a hint, never a verdict; and codex reach rests on context-query's per-call arithmetic, said in `gaps`.
+
 - `context-acquired.ts` — where an ACQUIRED input in a context came from
   (R-56 H-3818). A run's context is three different things wearing one shape:
   what was CONFIGURED (context-coverage accounts for that), what the run

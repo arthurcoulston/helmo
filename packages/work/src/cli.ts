@@ -3,6 +3,7 @@
 // harnesses (Rev), scripts, and script-runner agents. Same actor rules as
 // the MCP server: writes require an identity (HELMO_ACTOR env or --actor JSON).
 // The binary is `helmo-cli`, matching its siblings `helmo-mcp` and `helmo-view`.
+import { readFileSync } from 'node:fs';
 import { COMMAND_FLAGS } from './cli-flags.js';
 import { installationRef, requireInstallation } from './install.js';
 import { localRecordRef } from './reference.js';
@@ -111,6 +112,27 @@ function actor(): Actor {
     override ? (JSON.parse(override) as Actor) : undefined,
     env ? (JSON.parse(env) as Actor) : null,
   );
+}
+
+/** The installation administrator for `workflow-*` writes (H-2521,
+ *  WORKFLOW-ADMIN.md): the environment's HELMO_ACTOR alone, as workflow
+ *  decisions take no caller-supplied identity, and never from inside a Rev
+ *  session. The store then requires a human or orchestrator with no session. */
+function workflowAdministrator(): Actor {
+  if (process.env['REV_LOOP']) throw new HelmoError(`workflow_admin_unauthorized: this process runs inside Rev session ${JSON.stringify(process.env['REV_LOOP'])}; supervised workers do not administer workflows.`);
+  if (flag('actor') !== undefined) throw new HelmoError('workflow_admin_unauthorized: workflow administration takes its identity from HELMO_ACTOR only; --actor is refused.');
+  const env = process.env['HELMO_ACTOR'];
+  if (!env) throw new HelmoError('workflow_admin_unauthorized: no HELMO_ACTOR in the environment.');
+  return JSON.parse(env) as Actor;
+}
+
+function jsonFile(name: string): unknown {
+  const path = req(name);
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (e) {
+    throw new HelmoError(`--${name} ${path} is not a readable JSON file: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 // Every result names the installation it read or wrote (H-2474). It goes IN the
@@ -487,6 +509,47 @@ try {
       out(store.quarantineLaunch(req('admission-id'), req('launch-id'), req('reason')));
       break;
     }
+    case 'workflow-install': {
+      const after = flag('after');
+      out(store.administerWorkflow(workflowAdministrator(), { op: 'install', definition: jsonFile('file') as never, ...(after !== undefined ? { after } : {}) }));
+      break;
+    }
+    case 'workflow-run-start': {
+      out(store.administerWorkflow(workflowAdministrator(), { op: 'run_start', run_id: req('run'), workflow_id: req('workflow'), revision: req('revision') }));
+      break;
+    }
+    case 'workflow-attempt-create': {
+      out(store.administerWorkflow(workflowAdministrator(), { op: 'attempt_create', attempt_id: req('attempt'), run_id: req('run'), stage_id: req('stage') }));
+      break;
+    }
+    case 'workflow-manifest-add': {
+      out(store.administerWorkflow(workflowAdministrator(), { op: 'manifest_add', manifest: jsonFile('file') as never }));
+      break;
+    }
+    case 'workflow-requirement-add': {
+      out(store.administerWorkflow(workflowAdministrator(), { op: 'requirement_add', requirement: jsonFile('file') as never }));
+      break;
+    }
+    case 'workflow-outcome': {
+      out(store.administerWorkflow(workflowAdministrator(), { op: 'outcome', attempt_id: req('attempt'), outcome: req('outcome') as never }));
+      break;
+    }
+    case 'workflow-retry': {
+      out(store.administerWorkflow(workflowAdministrator(), { op: 'retry', attempt_id: req('attempt'), from_attempt_id: req('from'), diagnosis_manifest_id: req('diagnosis'), change_manifest_id: req('change') }));
+      break;
+    }
+    case 'workflow-cancel': {
+      const admin = workflowAdministrator();
+      if (!!flag('attempt') === !!flag('run')) throw new HelmoError('workflow-cancel takes exactly one of --attempt or --run.');
+      out(store.administerWorkflow(admin, flag('attempt')
+        ? { op: 'cancel_attempt', attempt_id: flag('attempt')!, reason: req('reason') }
+        : { op: 'cancel_run', run_id: flag('run')!, reason: req('reason') }));
+      break;
+    }
+    case 'workflow-show': {
+      out(store.workflowState({ run_id: flag('run'), workflow_id: flag('workflow') }));
+      break;
+    }
     case 'create': {
       const t = store.createTicket(actor(), {
         title: req('title'),
@@ -595,6 +658,15 @@ try {
   launch-receipt --admission-id ID --launch-id ID                (read exact immutable launch authority and captured evidence)
   launch-revalidate --admission-id ID --launch-id ID             (atomically fail closed unless captured authority still stands)
   launch-quarantine --admission-id ID --launch-id ID --reason R  (idempotently quarantine one interrupted or invalid launch)
+  workflow-install --file DEF.json [--after REV]               (installation administrator only, from HELMO_ACTOR, outside Rev; see WORKFLOW-ADMIN.md. A new revision names the current one with --after)
+  workflow-run-start --run ID --workflow W --revision R        (a run pinned to that exact revision)
+  workflow-attempt-create --attempt ID --run RUN --stage S     (a stage's first attempt; later ones come only from workflow-retry)
+  workflow-manifest-add --file M.json                          (an immutable manifest on an attempt)
+  workflow-requirement-add --file R.json                       (a requirement on its run's exact revision)
+  workflow-outcome --attempt ID --outcome advanced|rejected|aborted_quarantined
+  workflow-retry --attempt NEW --from OLD --diagnosis M --change M (evidence-bound successor of a rejected or cancelled attempt)
+  workflow-cancel --attempt ID | --run ID --reason R           (every workflow-* write replays idempotently and refuses a changed request)
+  workflow-show  --run ID | --workflow W                       (read-only state, attempts and administration history)
   purge-orphan   --ticket H-n --confirm                          (remove a row with NO events — a write that came from outside)
   actor-activity --name A --since-seq N [--session S] [--advancing] (did this actor/session write events?)
   actor-tickets  --name A --since-seq N [--session S]          (which tickets, most-touched first)

@@ -339,6 +339,10 @@ CREATE TABLE IF NOT EXISTS workflow_retries (
   diagnosis_manifest_id TEXT NOT NULL, change_manifest_id TEXT NOT NULL, created_at TEXT NOT NULL,
   FOREIGN KEY (attempt_id) REFERENCES workflow_attempts(id)
 );
+CREATE TABLE IF NOT EXISTS workflow_admin_actions (
+  key TEXT PRIMARY KEY, operation TEXT NOT NULL, actor TEXT NOT NULL,
+  request TEXT NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL
+);
 `;
 
 export interface WorkflowStageDefinition { id: string; after?: string[]; entry_scopes?: string[]; exit_scopes?: string[] }
@@ -368,6 +372,18 @@ export interface WorkflowDecision {
   source: string; actor: Actor; revokes_decision_id?: string;
 }
 export type WorkflowOutcome = 'advanced' | 'rejected' | 'aborted_quarantined';
+/** One administration request (H-2521, WORKFLOW-ADMIN.md). Each names its own
+ * subject, which is what makes a replay recognizable. */
+export type WorkflowAdminRequest =
+  | { op: 'install'; definition: WorkflowDefinition; after?: string }
+  | { op: 'run_start'; run_id: string; workflow_id: string; revision: string }
+  | { op: 'attempt_create'; attempt_id: string; run_id: string; stage_id: string }
+  | { op: 'manifest_add'; manifest: WorkflowManifest }
+  | { op: 'requirement_add'; requirement: WorkflowRequirement }
+  | { op: 'outcome'; attempt_id: string; outcome: WorkflowOutcome }
+  | { op: 'retry'; attempt_id: string; from_attempt_id: string; diagnosis_manifest_id: string; change_manifest_id: string }
+  | { op: 'cancel_attempt'; attempt_id: string; reason: string }
+  | { op: 'cancel_run'; run_id: string; reason: string };
 
 export interface DeliveryScope {
   roadmap_db: string;
@@ -413,6 +429,36 @@ function supervised(actor: Actor): boolean {
  *  Every `Actor` still satisfies it. */
 export function revLoopIteration(actor: { session?: string } | null | undefined): boolean {
   return /^rev:/.test(actor?.session?.trim() ?? '');
+}
+
+/** The subject an administration request names, and so its replay key
+ * (WORKFLOW-ADMIN.md). Retries share `attempt:` with first attempts so one id
+ * cannot name both. */
+function workflowAdminKey(request: WorkflowAdminRequest): string {
+  const exact = (label: string, value: unknown): string => {
+    if (typeof value !== 'string' || !value || value.trim() !== value) throw new HelmoError(`Workflow administration requires an exact ${label}.`);
+    return value;
+  };
+  switch (request?.op) {
+    case 'install': return `install:${exact('workflow_id', request.definition?.workflow_id)}@${exact('revision', request.definition?.revision)}`;
+    case 'run_start': return `run:${exact('run id', request.run_id)}`;
+    case 'attempt_create':
+    case 'retry': return `attempt:${exact('attempt id', request.attempt_id)}`;
+    case 'manifest_add': return `manifest:${exact('manifest id', request.manifest?.id)}`;
+    case 'requirement_add': return `requirement:${exact('requirement id', request.requirement?.id)}`;
+    case 'outcome': return `outcome:${exact('attempt id', request.attempt_id)}`;
+    case 'cancel_attempt': exact('reason', request.reason); return `cancel-attempt:${exact('attempt id', request.attempt_id)}`;
+    case 'cancel_run': exact('reason', request.reason); return `cancel-run:${exact('run id', request.run_id)}`;
+    default: throw new HelmoError(`Unknown workflow administration operation ${JSON.stringify((request as { op?: unknown })?.op)}.`);
+  }
+}
+
+/** JSON with object keys sorted, so a replay compares by content rather than
+ * by the order a caller happened to write its fields in. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => (item && typeof item === 'object' && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+    : item));
 }
 
 /** The roadmap statuses that hold the human's go: Planned (nothing underway
@@ -1212,19 +1258,183 @@ export class Store {
     return stored;
   }
 
+  /** The supported writer for workflow objects (H-2521). The authority rule,
+   * revision semantics and security review are WORKFLOW-ADMIN.md: only an
+   * environment-bound human or orchestrator outside any supervised session
+   * administers, every request names its subject so an identical replay
+   * returns the stored result and a different one under the same key refuses,
+   * and the whole operation plus its history row is one IMMEDIATE commit. */
+  administerWorkflow(actor: Actor, request: WorkflowAdminRequest): Record<string, unknown> {
+    validateActor(actor);
+    if (!['human', 'orchestrator'].includes(actor.kind) || actor.session || actor.generation) {
+      throw new HelmoError(`workflow_admin_unauthorized: ${actor.kind}:${actor.name}${actor.session ? ` (session ${actor.session})` : ''} is not an installation administrator. Workflow administration needs an environment-bound human or orchestrator outside any supervised session (WORKFLOW-ADMIN.md).`);
+    }
+    const key = workflowAdminKey(request);
+    const canonical = canonicalJson(request);
+    return this.db.transaction(() => {
+      const prior = this.db.prepare('SELECT request, result FROM workflow_admin_actions WHERE key = ?').get(key) as { request: string; result: string } | undefined;
+      if (prior) {
+        if (prior.request === canonical) return { ...(JSON.parse(prior.result) as Record<string, unknown>), key, replayed: true };
+        throw new HelmoError(`workflow_admin_conflict: ${key} was already administered with a different request; ids are immutable, so choose a new id or repeat the original exactly.`);
+      }
+      const result = this.applyWorkflowAdmin(request, key);
+      this.db.prepare('INSERT INTO workflow_admin_actions (key, operation, actor, request, result, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(key, request.op, JSON.stringify(actor), canonical, JSON.stringify(result), now());
+      return { ...result, key, replayed: false };
+    }).immediate();
+  }
+
+  private applyWorkflowAdmin(request: WorkflowAdminRequest, key: string): Record<string, unknown> {
+    const runState = (runId: string): string => {
+      const run = this.db.prepare('SELECT state FROM workflow_runs WHERE id = ?').get(runId) as { state: string } | undefined;
+      if (!run) throw new HelmoError(`Workflow run ${runId} does not exist.`);
+      return run.state;
+    };
+    const refuseCancelledRun = (runId: string): void => {
+      if (runState(runId) === 'cancelled') throw new HelmoError(`workflow_admin_stale: run ${runId} is cancelled and takes no new attempt.`);
+    };
+    switch (request.op) {
+      case 'install': {
+        const workflowId = request.definition.workflow_id;
+        const current = this.db.prepare('SELECT revision FROM workflow_definitions WHERE workflow_id = ? ORDER BY rowid DESC LIMIT 1').get(workflowId) as { revision: string } | undefined;
+        this.addWorkflowDefinition(request.definition);
+        if (!current && request.after !== undefined) throw new HelmoError(`workflow_admin_stale: ${workflowId} has no installed revision; its first install takes no --after.`);
+        if (current && request.after !== current.revision) {
+          throw new HelmoError(`workflow_admin_stale: the current revision of ${workflowId} is ${current.revision}; a new revision must name it with --after${request.after === undefined ? '' : ` (got ${request.after})`}.`);
+        }
+        return { operation: 'install', workflow_id: workflowId, revision: request.definition.revision, after: current?.revision ?? null };
+      }
+      case 'run_start':
+        this.addWorkflowRun({ id: request.run_id, workflow_id: request.workflow_id, definition_revision: request.revision });
+        return { operation: 'run_start', run_id: request.run_id, workflow_id: request.workflow_id, definition_revision: request.revision };
+      case 'attempt_create': {
+        refuseCancelledRun(request.run_id);
+        if (this.db.prepare('SELECT 1 FROM workflow_attempts WHERE run_id = ? AND stage_id = ?').get(request.run_id, request.stage_id)) {
+          throw new HelmoError(`workflow_admin_stale: stage ${request.stage_id} of run ${request.run_id} already has an attempt; a later attempt comes only from workflow-retry.`);
+        }
+        this.addWorkflowAttempt({ id: request.attempt_id, run_id: request.run_id, stage_id: request.stage_id, ordinal: 1 });
+        return { operation: 'attempt_create', attempt_id: request.attempt_id, run_id: request.run_id, stage_id: request.stage_id, ordinal: 1 };
+      }
+      case 'manifest_add':
+        this.addWorkflowManifest(request.manifest);
+        return { operation: 'manifest_add', manifest_id: request.manifest.id, attempt_id: request.manifest.attempt_id, kind: request.manifest.kind };
+      case 'requirement_add':
+        this.addWorkflowRequirement(request.requirement);
+        return { operation: 'requirement_add', requirement_id: request.requirement.id, workflow_id: request.requirement.workflow_id, definition_revision: request.requirement.definition_revision };
+      case 'outcome':
+        return { operation: 'outcome', ...this.recordWorkflowOutcome({ attempt_id: request.attempt_id, outcome: request.outcome }) };
+      case 'retry': {
+        const predecessor = this.db.prepare('SELECT run_id FROM workflow_attempts WHERE id = ?').get(request.from_attempt_id) as { run_id: string } | undefined;
+        if (!predecessor) throw new HelmoError(`Workflow attempt ${request.from_attempt_id} does not exist.`);
+        refuseCancelledRun(predecessor.run_id);
+        this.retryWorkflowAttempt({ id: request.attempt_id, predecessor_attempt_id: request.from_attempt_id, diagnosis_manifest_id: request.diagnosis_manifest_id, change_manifest_id: request.change_manifest_id });
+        const created = this.db.prepare('SELECT ordinal FROM workflow_attempts WHERE id = ?').get(request.attempt_id) as { ordinal: number };
+        return { operation: 'retry', attempt_id: request.attempt_id, from_attempt_id: request.from_attempt_id, run_id: predecessor.run_id, ordinal: created.ordinal };
+      }
+      case 'cancel_attempt':
+        return { operation: 'cancel_attempt', ...this.cancelWorkflowAttempt(request.attempt_id, request.reason, key) };
+      case 'cancel_run': {
+        if (runState(request.run_id) === 'cancelled') throw new HelmoError(`workflow_admin_stale: run ${request.run_id} is already cancelled.`);
+        this.db.prepare("UPDATE workflow_runs SET state = 'cancelled' WHERE id = ?").run(request.run_id);
+        const open = this.db.prepare(`SELECT a.id FROM workflow_attempts a LEFT JOIN workflow_outcomes o ON o.attempt_id = a.id
+          WHERE a.run_id = ? AND o.attempt_id IS NULL ORDER BY a.rowid`).all(request.run_id) as { id: string }[];
+        const cancelled = open.map((row) => this.cancelWorkflowAttempt(row.id, request.reason, key));
+        return { operation: 'cancel_run', run_id: request.run_id, cancelled_attempts: cancelled };
+      }
+    }
+  }
+
+  /** Cancel one attempt without an outcome, from existing primitives so an
+   * older build reads it safely: an invalidation (revalidation of any launch
+   * that admitted it now fails) and the terminal `aborted_quarantined`
+   * outcome, which leaves the attempt complete rather than quarantined so its
+   * bound ticket can still close, and keeps it retryable. */
+  private cancelWorkflowAttempt(attemptId: string, reason: string, key: string): Record<string, unknown> {
+    const attempt = this.db.prepare('SELECT state FROM workflow_attempts WHERE id = ?').get(attemptId) as { state: string } | undefined;
+    if (!attempt) throw new HelmoError(`Workflow attempt ${attemptId} does not exist.`);
+    const prior = this.db.prepare('SELECT outcome FROM workflow_outcomes WHERE attempt_id = ?').get(attemptId) as { outcome: string } | undefined;
+    if (prior) throw new HelmoError(`workflow_admin_stale: attempt ${attemptId} already has outcome ${(JSON.parse(prior.outcome) as { outcome: string }).outcome} and cannot be cancelled.`);
+    this.db.prepare('INSERT INTO workflow_invalidations (attempt_id, reason, source, created_at) VALUES (?, ?, ?, ?)').run(attemptId, `cancelled:${reason}`, `admin:${key}`, now());
+    this.db.prepare("UPDATE workflow_attempts SET state = 'quarantined' WHERE id = ?").run(attemptId);
+    this.recordWorkflowOutcome({ attempt_id: attemptId, outcome: 'aborted_quarantined' });
+    const ticket = this.db.prepare('SELECT id, status FROM tickets WHERE workflow_attempt_id = ?').get(attemptId) as { id: string; status: string } | undefined;
+    return { attempt_id: attemptId, from_state: attempt.state, outcome: 'aborted_quarantined', bound_ticket: ticket ? { id: ticket.id, status: ticket.status } : null };
+  }
+
+  /** The read half of administration: needs no actor and writes nothing. */
+  workflowState(query: { run_id?: string; workflow_id?: string }): Record<string, unknown> {
+    if (!!query.run_id === !!query.workflow_id) throw new HelmoError('workflow-show takes exactly one of --run or --workflow.');
+    const actions = (this.db.prepare('SELECT key, operation, actor, request, created_at FROM workflow_admin_actions ORDER BY rowid').all() as { key: string; operation: string; actor: string; request: string; created_at: string }[])
+      .map((row) => ({ key: row.key, operation: row.operation, actor: JSON.parse(row.actor) as Actor, request: JSON.parse(row.request) as Record<string, unknown>, created_at: row.created_at }));
+    const by = (row: { name: string; kind: string }): string => `${row.kind}:${row.name}`;
+    if (query.workflow_id) {
+      const revisions = this.db.prepare('SELECT revision, created_at FROM workflow_definitions WHERE workflow_id = ? ORDER BY rowid').all(query.workflow_id) as { revision: string; created_at: string }[];
+      if (!revisions.length) throw new HelmoError(`Workflow ${query.workflow_id} has no installed revision.`);
+      const runs = this.db.prepare('SELECT id, definition_revision, state, created_at FROM workflow_runs WHERE workflow_id = ? ORDER BY rowid').all(query.workflow_id);
+      return {
+        workflow_id: query.workflow_id,
+        current_revision: revisions.at(-1)!.revision,
+        revisions: revisions.map((row) => {
+          const installed = actions.find((action) => action.key === `install:${query.workflow_id}@${row.revision}`);
+          return { ...row, installed_by: installed ? by(installed.actor) : null, definition: this.getWorkflowDefinition(query.workflow_id!, row.revision) };
+        }),
+        runs,
+      };
+    }
+    const run = this.db.prepare('SELECT id, workflow_id, definition_revision, state, created_at FROM workflow_runs WHERE id = ?').get(query.run_id) as { id: string; workflow_id: string; definition_revision: string; state: string; created_at: string } | undefined;
+    if (!run) throw new HelmoError(`Workflow run ${query.run_id} does not exist.`);
+    const attempts = (this.db.prepare('SELECT id, stage_id, ordinal, state, created_at FROM workflow_attempts WHERE run_id = ? ORDER BY rowid').all(run.id) as { id: string; stage_id: string; ordinal: number; state: string; created_at: string }[])
+      .map((attempt) => {
+        const outcome = this.db.prepare('SELECT outcome FROM workflow_outcomes WHERE attempt_id = ?').get(attempt.id) as { outcome: string } | undefined;
+        const retry = this.db.prepare('SELECT predecessor_attempt_id FROM workflow_retries WHERE attempt_id = ?').get(attempt.id) as { predecessor_attempt_id: string } | undefined;
+        const ticket = this.db.prepare('SELECT id, status FROM tickets WHERE workflow_attempt_id = ?').get(attempt.id) as { id: string; status: string } | undefined;
+        return {
+          ...attempt,
+          outcome: outcome ? (JSON.parse(outcome.outcome) as { outcome: string }).outcome : null,
+          retry_of: retry?.predecessor_attempt_id ?? null,
+          invalidations: this.db.prepare('SELECT reason, source, created_at FROM workflow_invalidations WHERE attempt_id = ? ORDER BY id').all(attempt.id),
+          admissions: (this.db.prepare('SELECT admission FROM workflow_admissions WHERE attempt_id = ? ORDER BY rowid').all(attempt.id) as { admission: string }[])
+            .map((row) => { const admission = JSON.parse(row.admission) as Record<string, unknown>; return { id: admission.id, operation: admission.operation, ...(admission.launch_id ? { launch_id: admission.launch_id } : {}) }; }),
+          bound_ticket: ticket ?? null,
+        };
+      });
+    const attemptIds = new Set(attempts.map((attempt) => attempt.id));
+    const touches = (request: Record<string, unknown>): boolean => request.run_id === run.id
+      || attemptIds.has(request.attempt_id as string) || attemptIds.has(request.from_attempt_id as string)
+      || attemptIds.has((request.manifest as { attempt_id?: string } | undefined)?.attempt_id as string);
+    return {
+      run_id: run.id,
+      workflow_id: run.workflow_id,
+      definition_revision: run.definition_revision,
+      state: run.state,
+      created_at: run.created_at,
+      attempts,
+      history: actions.filter((action) => touches(action.request)).map((action) => ({ key: action.key, operation: action.operation, by: by(action.actor), created_at: action.created_at })),
+    };
+  }
+
   /** Check and record the permission that opens execution of one bound
    * attempt. The caller must already be inside the ticket mutation's IMMEDIATE
    * transaction: the decisions read here, the admission, and the status/event
    * write are one SQLite commit rather than a queued snapshot. */
   private admitWorkflow(ticketId: string, attemptId: string, operation: string, launchId?: string): Record<string, unknown> {
-    const attempt = this.db.prepare(`SELECT a.stage_id, a.state, r.id AS run_id, r.workflow_id, r.definition_revision
+    const attempt = this.db.prepare(`SELECT a.stage_id, a.state, r.id AS run_id, r.workflow_id, r.definition_revision, r.state AS run_state
       FROM workflow_attempts a JOIN workflow_runs r ON r.id = a.run_id WHERE a.id = ?`).get(attemptId) as
-      { stage_id: string; state: string; run_id: string; workflow_id: string; definition_revision: string } | undefined;
+      { stage_id: string; state: string; run_id: string; workflow_id: string; definition_revision: string; run_state: string } | undefined;
     if (!attempt) {
       throw new HelmoError(`workflow_admission_denied ${JSON.stringify({ attempt_id: attemptId, missing: ['attempt'], stale: [], failed: [] })}`);
     }
     if (attempt.state === 'quarantined') {
       throw new HelmoError(`workflow_admission_denied ${JSON.stringify({ attempt_id: attemptId, missing: [], stale: ['invalidation'], failed: [] })}`);
+    }
+    // A rejected or cancelled attempt is over: admitting it again would set it
+    // back to running and execute it twice, when its recovery is a retry
+    // (H-2521). An advanced one keeps its ordinary routing round trips.
+    if (this.db.prepare("SELECT 1 FROM workflow_outcomes WHERE attempt_id = ? AND json_extract(outcome, '$.outcome') != 'advanced'").get(attemptId)) {
+      throw new HelmoError(`workflow_admission_denied ${JSON.stringify({ attempt_id: attemptId, missing: [], stale: ['outcome'], failed: [] })}`);
+    }
+    if (attempt.run_state === 'cancelled') {
+      throw new HelmoError(`workflow_admission_denied ${JSON.stringify({ attempt_id: attemptId, missing: [], stale: ['run'], failed: [] })}`);
     }
     const definition = this.getWorkflowDefinition(attempt.workflow_id, attempt.definition_revision);
     if (!definition) {

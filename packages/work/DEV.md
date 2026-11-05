@@ -163,7 +163,8 @@ Pinned releases accept both the historical three-component layout and C1's one
   requirements are returned as separate structured arrays. A racing revocation
   commits first and is observed, or the admission commits first; no queued
   snapshot can authorize the later write. Retry/outcome and invalidation
-  behavior remain later slices. H-509 adds the recovery half of that protocol:
+  behavior remain later slices (GP H-2521 has since added the supported
+  administration surface; see WORKFLOW-ADMIN.md). H-509 adds the recovery half of that protocol:
   `launch-receipt` resolves both immutable identities and expands only the
   captured requirement/manifest/decision evidence; `launch-revalidate` checks
   that exact authority and the attempt's complete current same-revision

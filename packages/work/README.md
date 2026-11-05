@@ -89,6 +89,12 @@ cancelled, relabelled, reparented, cloned, or unbound; sibling branches and the
 historical records remain intact. Ordinary tickets retain their existing
 lifecycle semantics.
 
+An installation administrator — the environment's `HELMO_ACTOR` as a human or
+orchestrator, outside any Rev session — installs and versions definitions and
+starts, retries and cancels runs and attempts with `helmo-cli workflow-*`;
+`workflow-show` reads them. The authority rule, revision semantics and its
+security review are in [WORKFLOW-ADMIN.md](WORKFLOW-ADMIN.md).
+
 ### Product acceptance
 
 Product acceptance is an explicit gate, separate from ordinary ticket status

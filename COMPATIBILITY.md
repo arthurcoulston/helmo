@@ -267,3 +267,44 @@ Two assumptions that no longer hold, stated plainly: **`body` may be a part**,
 and **`state_reading.complete` false means you do not have the whole state**.
 A caller that ignores both reads a prefix of a long description as though it
 were the description.
+
+## Which MCP protocol revision the servers speak
+
+Measured 2026-11-05 (H-2524) on the installed release 5af1d96, through the
+same launcher path the fleet uses.
+
+- **Helmo's MCP servers are legacy-era.** They are built on
+  `@modelcontextprotocol/sdk` 1.32.2, which answers `initialize` with protocol
+  `2025-11-25`. The current specification revision is
+  [2026-07-28](https://modelcontextprotocol.io/specification/versioning). It
+  drops the handshake for per-request `_meta` versions and requires
+  `server/discover`. Helmo does not claim that revision, so neither
+  requirement binds it yet.
+- **A probe is refused at once rather than left to time out.** A
+  `server/discover` sent before `initialize` gets JSON-RPC `-32601 Method not
+  found` immediately. That is exactly the non-modern error the spec tells a
+  dual-era stdio client to fall back on.
+- **Both clients this team runs are dual-era, so both work.** Claude Code
+  2.1.300 was recorded sending `server/discover`, then `initialize` at
+  `2025-11-25`, then `tools/list` and `tools/call`, all served. The Codex
+  0.166.0 binary carries `server/discover` and every revision from
+  `2024-11-05` to `2026-07-28`, and Codex seats write to this record through
+  this server every day. A **modern-only** client would fail here; none is in
+  use.
+- **The advertised tools conform to 2025-11-25.** All 23 work tools and 12
+  roadmap tools have names within `[A-Za-z0-9_.-]{1,128}`, an object
+  `inputSchema` and a description. None declares the optional `outputSchema`.
+- **The stdio framing carries U+2028, U+2029, NEL and lone surrogates
+  intact**, through the guarded launcher and on the server alone. A hang
+  that once followed a note containing U+2028 was not reproduced on the
+  server side.
+- **Not covered:** the Streamable HTTP surface (`dist/remote.js`) serves no
+  Good Plumb consumer. Its static bearer, rather than the MCP authorization
+  flow, is a deliberate exception: OAuth runs in the worker in front of it.
+  That surface was not measured here.
+
+The dated item is the SDK itself. v1.x is the maintenance line, and 2026-07-28
+will not be added to it. Bug and security fixes are promised only for "at least
+six months after" v2's 2026-07-27 release, so they may stop from 2027-01-27.
+The move to the v2 SDK (`@modelcontextprotocol/server`) as a dual-era server
+belongs before that date (H-2531).

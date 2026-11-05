@@ -3044,6 +3044,11 @@ follow a module imported dynamically much later.
   are recycled across a reboot: a stale marker whose number had been reused by
   an unrelated process made the supervisor abort as "already running" through
   57 launchd retries, with the whole fleet down and unable to converge (H-154).
+  A denied process probe is unknown, not dead: only ESRCH establishes absence.
+  Unknown keeps the marker occupied for startup and cannot authorize signals.
+  `redeploy` may submit its mailbox request on unknown, explicitly without a
+  liveness claim; it neither signals the marked pid nor starts a process
+  (GP H-2554). Observe the owning supervisor's drain and replacement separately.
 - **A sitting owns its ticket, not the seat** (H-558). Before
   spending an iteration the loop asks Helmo who holds in_progress work in its
   name (`seat-check`). A FRESH hold its own seat's workers did not claim is

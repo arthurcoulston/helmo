@@ -32,6 +32,46 @@ runtime = "mock"
   return home;
 }
 
+describe('redeploy with unavailable process inspection (GP H-2554)', () => {
+  function probe(home: string, code: string, args: string[]) {
+    const preload = join(home, 'probe.mjs');
+    writeFileSync(preload, `const kill = process.kill; process.kill = function(pid, signal) {
+      if (pid === 424242 && signal === 0) throw Object.assign(new Error('probe unavailable'), { code: '${code}' });
+      return kill.call(process, pid, signal);
+    };`);
+    return spawnSync(process.execPath, ['--import', preload, '--import', 'tsx', REV_CLI, ...args], {
+      cwd: ROOT, encoding: 'utf8', timeout: 10000, env: { ...process.env, REV_HOME: home },
+    });
+  }
+
+  function markedHome() {
+    const home = roster();
+    mkdirSync(join(home, 'state', 'supervisor'), { recursive: true });
+    writeFileSync(join(home, 'state', 'supervisor', 'RUNNING'), '424242\ncmd /rev/cli.js run\n');
+    return home;
+  }
+
+  it('submits the request on EPERM without claiming liveness or permitting duplicate startup', () => {
+    const home = markedHome();
+    const request = probe(home, 'EPERM', ['redeploy', '--ticket', 'H-2554', '--reason', 'test denied probe']);
+    expect(request.status).toBe(0);
+    expect(request.stdout).toContain('without confirming liveness');
+    expect(request.stdout).toContain('Redeploy requested. If the marked supervisor is still running');
+    expect(readFileSync(join(home, 'state', 'supervisor', 'REDEPLOY'), 'utf8')).toContain('ticket=H-2554');
+    const startup = probe(home, 'EPERM', ['run']);
+    expect(startup.status).not.toBe(0);
+    expect(startup.stderr).toContain('A supervisor is already running (PID 424242)');
+  });
+
+  it('refuses a genuinely absent process without writing a request', () => {
+    const home = markedHome();
+    const request = probe(home, 'ESRCH', ['redeploy']);
+    expect(request.status).toBe(1);
+    expect(request.stderr).toContain('No supervisor running');
+    expect(existsSync(join(home, 'state', 'supervisor', 'REDEPLOY'))).toBe(false);
+  });
+});
+
 // R-56's population reader at the surface an operator types. The arithmetic is
 // context-inventory.test.ts's; what this owns is that a mistyped bound reaches
 // the operator as one named line and a non-zero status, rather than as a

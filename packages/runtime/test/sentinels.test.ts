@@ -1,7 +1,7 @@
 // Liveness is identity, not a pid (H-154). The fleet spent a night down because
 // a recycled pid made the supervisor's "is one already running?" check answer
 // yes about an unrelated Apple process, so every launchd restart aborted.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ChildProcess, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,18 +25,37 @@ function stray(): number {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const p of strays.splice(0)) p.kill('SIGKILL');
 });
 
 describe('pidAlive', () => {
+  it.each(['EPERM', 'EACCES', 'EIO'])('keeps a denied or failed process probe occupied (%s)', (code) => {
+    marker('denied', runningStamp());
+    vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error(code), { code }); });
+    const inspect = vi.fn();
+    expect(processObservation('denied', inspect)).toEqual({ state: 'unknown', pid: process.pid });
+    expect(occupiedPid('denied', inspect)).toBe(process.pid);
+    expect(pidAlive('denied')).toBe(null);
+    expect(inspect).not.toHaveBeenCalled();
+  });
+
+  it('only accepts ESRCH as proof the marked process is absent', () => {
+    marker('absent', runningStamp());
+    vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('gone'), { code: 'ESRCH' }); });
+    expect(processObservation('absent')).toEqual({ state: 'dead', pid: null });
+    expect(occupiedPid('absent')).toBe(null);
+  });
   it('rejects a live pid that is running something other than the marker owner', () => {
     marker('supervisor', `${stray()}\nstarted 2026-08-11T18:05:25.133Z\ncmd /Users/x/projects/rev/dist/cli.js run\n`);
     expect(pidAlive('supervisor')).toBe(null);
   });
 
   it('accepts the marker its own process just wrote', () => {
-    marker('self', runningStamp());
-    expect(pidAlive('self')).toBe(process.pid);
+    const stamp = runningStamp();
+    marker('self', stamp);
+    const cmd = stamp.split('\n').find((line) => line.startsWith('cmd '))!.slice(4);
+    expect(pidAlive('self', () => `node ${cmd}`)).toBe(process.pid);
   });
 
   it('records the physical launcher for a pinned supervisor, but not its loop children', () => {
@@ -55,7 +74,7 @@ describe('pidAlive', () => {
   it('reports denied inspection as unknown and keeps the marker occupied', () => {
     marker('hidden', runningStamp());
     expect(processObservation('hidden', () => null)).toEqual({ state: 'unknown', pid: process.pid });
-    expect(pidAlive('hidden')).toBe(process.pid);
+    expect(pidAlive('hidden', () => null)).toBe(null);
     expect(occupiedPid('hidden', () => null)).toBe(process.pid);
   });
 

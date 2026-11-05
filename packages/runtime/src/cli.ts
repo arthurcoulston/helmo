@@ -778,10 +778,15 @@ switch (cmd) {
   // finishes its close-out instead of being restarted out from under itself.
   case 'redeploy': {
     console.log(targetLine(requireTarget('request a redeploy')));
-    const sup = pidAlive('supervisor');
-    if (!sup) {
+    const supervisor = processObservation('supervisor');
+    if (supervisor.state === 'dead') {
       console.error(`No supervisor running — nothing to redeploy. The next \`${commandName} run\` starts on the current build anyway.`);
       process.exit(1);
+    }
+    // This command submits a mailbox request; it neither signals this pid nor
+    // starts a replacement. The owning supervisor decides when to drain.
+    if (supervisor.state === 'unknown') {
+      console.log(`Supervisor inspection unavailable (marker pid ${supervisor.pid}); submitting a request without confirming liveness. No process will be started or signalled by this command.`);
     }
     const pending = readRedeploy();
     if (pending) {
@@ -796,7 +801,7 @@ switch (cmd) {
       requested_at: new Date().toISOString(),
     });
     console.log(
-      `Redeploy requested. The supervisor (pid ${sup}) drains within ${g.poll_seconds}s — in-flight iterations finish their close-out — then exits for the service manager to start the new code.`,
+      `Redeploy requested. ${supervisor.state === 'alive' ? `The supervisor (pid ${supervisor.pid}) drains` : 'If the marked supervisor is still running, it drains'} within ${g.poll_seconds}s — in-flight iterations finish their close-out — then exits for the service manager to start the new code.`,
     );
     if (!existsSync(serviceFile().file)) {
       console.log(

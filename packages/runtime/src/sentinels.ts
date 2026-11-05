@@ -234,9 +234,13 @@ export function markerObservation(running: string | null, inspect: (pid: number)
   const pid = parseInt(lines[0] ?? '', 10);
   if (!pid) return { state: 'dead', pid: null };
   try {
-    process.kill(pid, 0); // gone, or not ours to signal: settled, no ps needed
-  } catch {
-    return { state: 'dead', pid: null };
+    process.kill(pid, 0);
+  } catch (error) {
+    // A sandbox may deny even signal 0. Only ESRCH proves absence;
+    // unknown ownership must continue to exclude a second supervisor.
+    return (error as NodeJS.ErrnoException).code === 'ESRCH'
+      ? { state: 'dead', pid: null }
+      : { state: 'unknown', pid };
   }
   const cmd = lines.find((l) => l.startsWith('cmd '))?.slice(4).trim();
   // A marker predating this format can only be trusted by pid, as before; the
@@ -249,8 +253,8 @@ export function markerObservation(running: string | null, inspect: (pid: number)
   return live === cmd || live.endsWith(` ${cmd}`) ? { state: 'alive', pid } : { state: 'dead', pid: null };
 }
 
-export function pidAlive(loop: string): number | null {
-  const observation = processObservation(loop);
+export function pidAlive(loop: string, inspect?: (pid: number) => string | null): number | null {
+  const observation = processObservation(loop, inspect);
   return observation.state === 'alive' ? observation.pid : null;
 }
 

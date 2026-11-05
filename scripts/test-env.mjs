@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -29,6 +29,17 @@ export function scrubInPlace(env = process.env, home = mkdtempSync(join(tmpdir()
   for (const key of Object.keys(env)) if (!(key in scrubbed)) delete env[key];
   Object.assign(env, scrubbed);
   return home;
+}
+
+/**
+ * Where a run's TMPDIR is made. tsx listens on `$TMPDIR/tsx-<uid>/<pid>.pipe`,
+ * and a Unix socket path is capped near 104 bytes. Nested under the scratch
+ * home inside `adopt-runtime prepare`'s own TMPDIR, that path reached 130 and
+ * every tsx spawn failed `listen EINVAL` (H-2505). So the run's directory
+ * sits directly under /tmp, whatever TMPDIR the caller had.
+ */
+export function runTmpBase(platform = process.platform) {
+  return platform === 'win32' ? tmpdir() : '/tmp';
 }
 
 /** Signal every process in group `pgid`; false once the group is empty. */
@@ -70,17 +81,18 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   }
 
   const home = mkdtempSync(join(tmpdir(), 'helmo-test-home-'));
-  // Every fixture the suite makes lands under the scratch home, so removing
-  // it below removes them too, red run or green. The suites mkdtemp under
-  // os.tmpdir() and few remove what they made: the shared tmpdir on the
-  // company box held 543,725 leftover entries when this was written (H-2505).
-  const tmp = join(home, 'tmp');
-  mkdirSync(tmp);
-  // The run gets a process group of its own, and the group is ended before the
-  // home is removed. A case that times out leaves its spawned loop running past
-  // vitest, and those orphans went on writing fixtures into the home after it
-  // was gone (H-2505's forced-timeout control). Stdin is not passed: a
-  // detached group reading the terminal would be stopped, and no suite reads it.
+  // Every fixture the suite makes lands in the run's own temporary directory,
+  // so removing it below removes them too, red run or green. The suites
+  // mkdtemp under os.tmpdir() and few remove what they made: the shared tmpdir
+  // on the company box held 543,725 leftover entries when this was written
+  // (H-2505).
+  const tmp = mkdtempSync(join(runTmpBase(), 'helmo-run-'));
+  // The run gets a process group of its own, and the group is ended before its
+  // directories are removed. A case that times out leaves its spawned loop
+  // running past vitest, and those orphans went on writing fixtures after the
+  // directory was gone (H-2505's forced-timeout control). Stdin is not passed:
+  // a detached group reading the terminal would be stopped, and no suite
+  // reads it.
   const child = spawn(command, args, {
     env: { ...testEnv(process.env, { home }), TMPDIR: tmp, TMP: tmp, TEMP: tmp },
     stdio: ['ignore', 'inherit', 'inherit'],
@@ -93,5 +105,6 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
     child.on('exit', (status) => resolve(status ?? 1));
   });
   if (child.pid) await endGroup(child.pid);
+  rmSync(tmp, { recursive: true, force: true });
   rmSync(home, { recursive: true, force: true });
 }

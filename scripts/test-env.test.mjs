@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -176,13 +176,30 @@ test('the command wrapper keeps the run\'s temporary files and removes them, red
     const dir = mkdtempSync(join(tmpdir(), 'fixture-'));
     console.log(JSON.stringify({ dir, home: process.env.REV_HOME, tmp: [process.env.TMPDIR, process.env.TMP, process.env.TEMP] }));
     process.exit(Number(process.argv[1]));`;
-  for (const code of ['0', '7']) {
-    const r = spawnSync(process.execPath, [SELF, '--', process.execPath, '-e', make, code], { encoding: 'utf8' });
-    assert.equal(r.status, Number(code));
-    const seen = JSON.parse(r.stdout);
-    assert.ok(seen.dir.startsWith(`${seen.home}/`), `${seen.dir} was made outside the scratch home ${seen.home}`);
-    assert.deepEqual(seen.tmp, Array(3).fill(join(seen.home, 'tmp')));
-    assert.equal(existsSync(seen.dir), false, `${seen.dir} outlived the run`);
+  // The caller's TMPDIR is as deep as `adopt-runtime prepare` makes it, where
+  // nesting the run under it put tsx's socket past the Unix path cap.
+  const deep = mkdtempSync(join(tmpdir(), 'gp-runtime-helmo-'));
+  const callerTmp = join(deep, 'tmp', 'x'.repeat(Math.max(1, 90 - deep.length)));
+  mkdirSync(callerTmp, { recursive: true });
+  try {
+    for (const code of ['0', '7']) {
+      const r = spawnSync(process.execPath, [SELF, '--', process.execPath, '-e', make, code], {
+        encoding: 'utf8', env: { ...process.env, TMPDIR: callerTmp },
+      });
+      assert.equal(r.status, Number(code));
+      const seen = JSON.parse(r.stdout);
+      const [tmp] = seen.tmp;
+      assert.deepEqual(seen.tmp, Array(3).fill(tmp));
+      assert.ok(seen.dir.startsWith(`${tmp}/`), `${seen.dir} was made outside the run's ${tmp}`);
+      // tsx listens on $TMPDIR/tsx-<uid>/<pid>.pipe; macOS caps the path at 104.
+      const socket = join(tmp, 'tsx-4294967294', '4194304.pipe');
+      assert.ok(Buffer.byteLength(socket) < 104, `${socket} is past the socket path cap`);
+      assert.equal(existsSync(seen.dir), false, `${seen.dir} outlived the run`);
+      assert.equal(existsSync(tmp), false, `${tmp} outlived the run`);
+      assert.equal(existsSync(seen.home), false, `${seen.home} outlived the run`);
+    }
+  } finally {
+    rmSync(deep, { recursive: true, force: true });
   }
 });
 
@@ -196,7 +213,7 @@ test('a process the run leaves behind is ended before its home is removed (H-250
     setInterval(() => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'events.log'), 'x'); }, 20);`;
   const leave = `const { spawn } = require('node:child_process');
     const c = spawn(process.execPath, ['-e', ${JSON.stringify(orphan)}], { stdio: 'ignore' });
-    console.log(JSON.stringify({ pid: c.pid, home: process.env.REV_HOME }));
+    console.log(JSON.stringify({ pid: c.pid, home: process.env.REV_HOME, tmp: process.env.TMPDIR }));
     setTimeout(() => process.exit(3), 200);`;
   const r = spawnSync(process.execPath, [SELF, '--', process.execPath, '-e', leave], { encoding: 'utf8' });
   assert.equal(r.status, 3, 'the red exit survives the cleanup');
@@ -204,9 +221,11 @@ test('a process the run leaves behind is ended before its home is removed (H-250
   try {
     assert.throws(() => process.kill(seen.pid, 0), { code: 'ESRCH' }, `orphan ${seen.pid} outlived the run`);
     execFileSync('sleep', ['0.1']);
+    assert.equal(existsSync(seen.tmp), false, `${seen.tmp} outlived the run`);
     assert.equal(existsSync(seen.home), false, `${seen.home} outlived the run`);
   } finally {
     try { process.kill(seen.pid, 'SIGKILL'); } catch {}
+    rmSync(seen.tmp, { recursive: true, force: true });
     rmSync(seen.home, { recursive: true, force: true });
   }
 });

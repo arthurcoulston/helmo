@@ -5419,8 +5419,13 @@ export class Store {
     ).run(assignee, clear, clear, clear, ts, id);
   }
 
+  // The seat alone. getWorkstreamInfo also sums the stream's spend over every
+  // ticket in it, and every create and handoff asks for the seat, so going
+  // through it made each write cost the size of the stream: seeding 10,000
+  // tickets took ~4 minutes, quadratically (H-2505).
   private workstreamSeat(name: string): string | null {
-    return this.getWorkstreamInfo(name).seat ?? null;
+    const row = this.db.prepare('SELECT seat FROM workstreams WHERE name = ?').get(name) as { seat: string | null } | undefined;
+    return row?.seat ?? null;
   }
 
   private applyReleaseHandoff(ts: string, ticketId: string, actor: Actor, payload: Record<string, unknown>, seq: number): void {

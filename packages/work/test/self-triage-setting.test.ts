@@ -9,6 +9,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Store } from '../src/store.js';
 import { buildServer } from '../src/tools.js';
 import { Actor } from '../src/types.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 // H-2147. The self-triage rule waits for a second seat's touch. An
 // installation with no seat giving that touch sees its filings stall until
@@ -233,7 +234,7 @@ describe('helmo self-triage CLI (H-2147)', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  const cli = (actor: Actor, ...argv: string[]) => spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...argv], {
+  const cli = (actor: Actor, ...argv: string[]) => spawnSync(process.execPath, [...CLI_ENTRY, ...argv], {
     cwd: new URL('..', import.meta.url).pathname,
     env: { ...process.env, HELMO_DB: dbPath, HELMO_ACTOR: JSON.stringify(actor) },
     encoding: 'utf8',

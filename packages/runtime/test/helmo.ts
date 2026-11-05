@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { productCheckout } from '@helmo/core/checkout';
+import { certifiedDist } from '../../../scripts/certified-dist.mjs';
 
 // The work record is a package in this workspace when the products share one
 // and a repository cloned beside this checkout when they do not; keyed on the
@@ -27,3 +28,10 @@ for (const file of [join(HELMO_ROOT, 'src', 'cli.ts'), join(HELMO_ROOT, 'src', '
     );
   }
 }
+
+// helmo-cli.mjs and helmo-server.mjs load Helmo's build when it certifies the
+// source checked out now, and the source under tsx otherwise (H-2505). Decided
+// here, once per test file, and handed to every child through its environment;
+// an empty value is the decision to run the source.
+process.env['TEST_WORK_CLI'] = certifiedDist(HELMO_ROOT, 'cli.js') ?? '';
+process.env['TEST_WORK_SERVER'] = certifiedDist(HELMO_ROOT, 'server.js') ?? '';

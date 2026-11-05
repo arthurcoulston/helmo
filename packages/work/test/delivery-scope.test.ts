@@ -9,6 +9,7 @@ import { Store as RoadmapStore } from '../../roadmap/src/store.js';
 import { Store } from '../src/store.js';
 import { buildServer } from '../src/tools.js';
 import { Actor } from '../src/types.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 // H-2070. One item in Ship Next should mean only tickets connected to it get
 // worked. The roster's project filter was a per-worker list someone
@@ -351,7 +352,7 @@ describe('Ship Next bounds autonomous work (H-2070)', () => {
     shipNext(alpha);
     const db = join(dir, 'helmo.db');
     new Store(db).close();
-    const run = (...args: string[]) => spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...args], {
+    const run = (...args: string[]) => spawnSync(process.execPath, [...CLI_ENTRY, ...args], {
       cwd: new URL('..', import.meta.url).pathname,
       env: { ...process.env, HELMO_DB: db, HELMO_ACTOR: JSON.stringify(operator) }, encoding: 'utf8',
     });

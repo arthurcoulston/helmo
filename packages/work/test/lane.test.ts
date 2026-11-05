@@ -10,6 +10,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Store } from '../src/store.js';
 import { buildServer } from '../src/tools.js';
 import { Actor } from '../src/types.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 // A pool worker's scope was a Rev-side ticket allowlist, read at config
 // load, so every new lane ticket needed a roster edit and a restart (an
@@ -304,7 +305,7 @@ describe('lane through the CLI', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   function as(actor: Actor, ...argv: string[]) {
-    const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...argv], {
+    const r = spawnSync(process.execPath, [...CLI_ENTRY, ...argv], {
       cwd: new URL('..', import.meta.url).pathname,
       env: { ...process.env, HELMO_DB: dbPath, HELMO_ACTOR: JSON.stringify(actor) },
       encoding: 'utf8',

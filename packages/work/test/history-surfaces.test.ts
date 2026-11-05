@@ -25,6 +25,7 @@ import { Store } from '../src/store.js';
 import { buildServer } from '../src/tools.js';
 import { Actor } from '../src/types.js';
 import { serveRecord } from './support/served-record.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 const mason: Actor = { name: 'mason', kind: 'agent', model: 'claude-opus-5', version: '0.7', session: 'rev:mason' };
 
@@ -72,7 +73,7 @@ function cliEnv() {
 }
 
 function run(...args: string[]) {
-  return spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...args], {
+  return spawnSync(process.execPath, [...CLI_ENTRY, ...args], {
     cwd: new URL('..', import.meta.url).pathname,
     env: cliEnv(),
     encoding: 'utf8',

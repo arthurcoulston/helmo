@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { COMMAND_FLAGS } from '../src/cli-flags.js';
 import { Store } from '../src/store.js';
 import { Actor } from '../src/types.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 // H-1782 / H-1783. `flag()` read a flag's value as "the argv slot after the
 // flag's name", so a flag written bare returned undefined — indistinguishable
@@ -37,7 +38,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 function cli(...argv: string[]): { status: number | null; stdout: string; stderr: string } {
   const r = spawnSync(
     process.execPath,
-    ['--import', 'tsx', 'src/cli.ts', ...argv],
+    [...CLI_ENTRY, ...argv],
     {
       cwd: new URL('..', import.meta.url).pathname,
       env: { ...process.env, HELMO_DB: dbPath, HELMO_ACTOR: JSON.stringify(writer) },
@@ -484,7 +485,7 @@ describe('launch-admit stays the harness call it was (H-574)', () => {
   const worker: Actor = { ...writer, session: 'rev:builder-loop' };
 
   function as(actor: Actor, ...argv: string[]) {
-    const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...argv], {
+    const r = spawnSync(process.execPath, [...CLI_ENTRY, ...argv], {
       cwd: new URL('..', import.meta.url).pathname,
       env: { ...process.env, HELMO_DB: dbPath, HELMO_ACTOR: JSON.stringify(actor) },
       encoding: 'utf8',

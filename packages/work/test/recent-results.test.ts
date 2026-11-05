@@ -20,6 +20,7 @@ import { checkInBound, recentResults, RECENT_RESULTS_LIMIT } from '../src/presen
 import { Store } from '../src/store.js';
 import { buildServer } from '../src/tools.js';
 import { Actor, CompletionAccount, Evidence, Ticket } from '../src/types.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 /** The contract's immutable reading instant (§4). Every offset below is from
  *  this, so a failure names a boundary rather than a date. */
@@ -376,7 +377,7 @@ describe('the account through the real write and read paths', () => {
 describe('the account through the CLI', () => {
   const dir = mkdtempSync(join(tmpdir(), 'helmo-results-'));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
-  const cli = (...args: string[]) => JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...args], {
+  const cli = (...args: string[]) => JSON.parse(execFileSync(process.execPath, [...CLI_ENTRY, ...args], {
     cwd: new URL('..', import.meta.url).pathname,
     encoding: 'utf8',
     env: { ...process.env, HELMO_DB: join(dir, 'helmo.db'), HELMO_ACTOR: JSON.stringify(builder) },

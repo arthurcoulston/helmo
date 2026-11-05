@@ -10,6 +10,7 @@ import { localRecordRef, qualifiedRecordRef } from '../src/reference.js';
 import { Store } from '../src/store.js';
 import { buildServer } from '../src/tools.js';
 import { Actor } from '../src/types.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 // H-2502. Two installations mint ids from their own counters, so H-1 exists in
 // both and means two unrelated records. The fixture is the proof: A and B are
@@ -156,7 +157,7 @@ describe('helmo-cli, across two installations with the same ids', () => {
   // A real child process, because the CLI's refusal has to reach the caller as
   // its own JSON on stderr with a non-zero exit, not as a thrown object.
   function cli(target: ReturnType<typeof makeInstall>, ...argv: string[]) {
-    const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...argv], {
+    const r = spawnSync(process.execPath, [...CLI_ENTRY, ...argv], {
       cwd: new URL('..', import.meta.url).pathname,
       env: { ...process.env, ROADMAP_LABEL: '', HELMO_HOME: target.home, HELMO_LABEL: target.install.label, REV_LABEL: '', HELMO_ACTOR: JSON.stringify(seat), HELMO_DB: '' },
       encoding: 'utf8',

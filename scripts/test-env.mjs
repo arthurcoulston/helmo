@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -40,8 +40,14 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   }
 
   const home = mkdtempSync(join(tmpdir(), 'helmo-test-home-'));
+  // Every fixture the suite makes lands under the scratch home, so removing
+  // it below removes them too, red run or green. The suites mkdtemp under
+  // os.tmpdir() and few remove what they made: the shared tmpdir on the
+  // company box held 543,725 leftover entries when this was written (H-2505).
+  const tmp = join(home, 'tmp');
+  mkdirSync(tmp);
   try {
-    execFileSync(command, args, { env: testEnv(process.env, { home }), stdio: 'inherit' });
+    execFileSync(command, args, { env: { ...testEnv(process.env, { home }), TMPDIR: tmp, TMP: tmp, TEMP: tmp }, stdio: 'inherit' });
   } catch (error) {
     process.exitCode = typeof error.status === 'number' ? error.status : 1;
   } finally {

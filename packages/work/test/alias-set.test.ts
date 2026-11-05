@@ -8,6 +8,7 @@ import { installation } from '../src/install.js';
 import { localRecordRef, qualifiedRecordRef } from '../src/reference.js';
 import { Store } from '../src/store.js';
 import { Actor } from '../src/types.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 // T1.b, the legacy installation-name alias set. One installation answers to two
 // names: the path-derived `dev.helmo…` it would have called itself standing
@@ -77,7 +78,7 @@ describe('the alias set through a real CLI process', () => {
   // in-process call shares this suite's handles, so a byte digest across it
   // would prove nothing.
   function cli(label: string, ...argv: string[]) {
-    const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...argv], {
+    const r = spawnSync(process.execPath, [...CLI_ENTRY, ...argv], {
       cwd: new URL('..', import.meta.url).pathname,
       env: { ...process.env, ROADMAP_LABEL: '', HELMO_HOME: home, HELMO_LABEL: '', REV_LABEL: label, HELMO_DB: '', HELMO_ACTOR: JSON.stringify(seat) },
       encoding: 'utf8',

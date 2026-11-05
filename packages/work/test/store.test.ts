@@ -7,6 +7,7 @@ import Database from 'better-sqlite3';
 import { actionFingerprint, questionFingerprint } from '../src/presentation.js';
 import { LAST_DUE_SQL, SILENT_ASSIGNEE_SQL, Store } from '../src/store.js';
 import { Actor, ActorKind, HelmoError } from '../src/types.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 const builder: Actor = { name: 'builder-loop', kind: 'agent', model: 'claude-sonnet-5', version: '1.0', session: 'rev:builder-loop' };
 const reviewer: Actor = { name: 'reviewer-loop', kind: 'agent', model: 'gpt-6-codex', version: '2.1', session: 'rev:reviewer-loop' };
@@ -3276,7 +3277,7 @@ describe('event indexes under concurrent polling', () => {
 
     const cwd = new URL('..', import.meta.url).pathname;
     const polls = await Promise.all(Array.from({ length: 8 }, (_, i) => new Promise<{ code: number | null; stderr: string }>((resolve) => {
-      const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'wake-check', '--workstream', 'helmo-dev', '--assignee', `seat-${i}`, '--since-seq', '0'], {
+      const child = spawn(process.execPath, [...CLI_ENTRY, 'wake-check', '--workstream', 'helmo-dev', '--assignee', `seat-${i}`, '--since-seq', '0'], {
         cwd, env: { ...process.env, HELMO_DB: dbPath },
       });
       let stderr = '';

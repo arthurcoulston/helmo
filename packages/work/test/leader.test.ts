@@ -8,6 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Store } from '../src/store.js';
 import { Actor } from '../src/types.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 // H-2073. An installation may name one agent as its leader: the seat that sets
 // direction for the backlog. A store that names its leader lets that agent
@@ -89,7 +90,7 @@ describe('helmo leader CLI (H-2073)', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  const cli = (actor: Actor, ...argv: string[]) => spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...argv], {
+  const cli = (actor: Actor, ...argv: string[]) => spawnSync(process.execPath, [...CLI_ENTRY, ...argv], {
     cwd: new URL('..', import.meta.url).pathname,
     env: { ...process.env, HELMO_DB: dbPath, HELMO_ACTOR: JSON.stringify(actor) },
     encoding: 'utf8',

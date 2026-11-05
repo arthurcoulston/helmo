@@ -8,6 +8,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Store } from '../src/store.js';
 import { buildServer } from '../src/tools.js';
 import { Actor, writingActor } from '../src/types.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 // The seat stamp (H-687). Rev stamps a loop server's HELMO_ACTOR with the seat
 // id; the agent inside cannot know it, but the tool guidance asks it to send a
@@ -84,7 +85,7 @@ describe('the seat stamp survives an explicit actor (H-687)', () => {
 
     const r = spawnSync(
       process.execPath,
-      ['--import', 'tsx', 'src/cli.ts', 'update', '--ticket', id, '--note', 'claiming to build it', '--status', 'in_progress', '--actor', JSON.stringify(stated)],
+      [...CLI_ENTRY, 'update', '--ticket', id, '--note', 'claiming to build it', '--status', 'in_progress', '--actor', JSON.stringify(stated)],
       { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, HELMO_DB: dbPath, HELMO_ACTOR: JSON.stringify(seat) }, encoding: 'utf8' },
     );
     expect(r.status, r.stderr).toBe(0);
@@ -241,7 +242,7 @@ describe('a supervised worker cannot shed or borrow its binding (H-574)', () => 
     store.close();
     const cli = (env: Actor, ...extra: string[]) => spawnSync(
       process.execPath,
-      ['--import', 'tsx', 'src/cli.ts', 'update', '--ticket', id, '--note', 'closing', '--status', 'done', '--completion-category', 'maintenance', '--completion-summary', 'Closed by a test fixture.', ...extra],
+      [...CLI_ENTRY, 'update', '--ticket', id, '--note', 'closing', '--status', 'done', '--completion-category', 'maintenance', '--completion-summary', 'Closed by a test fixture.', ...extra],
       { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, HELMO_DB: dbPath, HELMO_ACTOR: JSON.stringify(env) }, encoding: 'utf8' },
     );
     const spoof = cli(boundB, '--actor', JSON.stringify({ ...stated, session: 'rev:builder-a', generation: 'launch-a' }));

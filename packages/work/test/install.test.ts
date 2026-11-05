@@ -11,6 +11,7 @@ import { installation, InstallationError, requestedInstallation, requireInstalla
 import { Store } from '../src/store.js';
 import { MAX_TOOL_INPUT_ELEMENTS } from '../src/tools.js';
 import { Actor } from '../src/types.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 // H-2472. Four entry points each resolved HELMO_DB on their own, and an
 // installation had no name: the only thing that said which Helmo you were
@@ -184,7 +185,7 @@ describe('every entry point reaches one installation through its home (H-2472)',
 
   it('the CLI reads the seeded ticket, from HELMO_HOME and from HELMO_DB alike', () => {
     for (const vars of [{ HELMO_HOME: home }, { HELMO_DB: join(home, 'helmo.db') }]) {
-      const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'get', ticket], {
+      const r = spawnSync(process.execPath, [...CLI_ENTRY, 'get', ticket], {
         cwd: repo,
         env: spawnEnv(vars),
         encoding: 'utf8',
@@ -411,7 +412,7 @@ describe('the CLI names the installation it used, in a result and in a refusal (
   const title = 'Name the installation this result came from';
 
   const cli = (args: string[], vars: Record<string, string>) =>
-    spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...args], {
+    spawnSync(process.execPath, [...CLI_ENTRY, ...args], {
       cwd: repo,
       env: spawnEnv(vars),
       encoding: 'utf8',

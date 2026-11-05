@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -169,6 +169,21 @@ test('the command wrapper scrubs its child and preserves a red exit', () => {
     const result = spawnSync(process.execPath, [${JSON.stringify(SELF)}, '--', process.execPath, '-e', 'process.exit(7)'], { stdio: 'ignore' });
     process.stdout.write(String(result.status));`;
   assert.equal(execFileSync(process.execPath, ['-e', probe], { encoding: 'utf8' }), '7');
+});
+
+test('the command wrapper keeps the run\'s temporary files and removes them, red or green (H-2505)', () => {
+  const make = `const { mkdtempSync } = require('node:fs'); const { tmpdir } = require('node:os'); const { join } = require('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'fixture-'));
+    console.log(JSON.stringify({ dir, home: process.env.REV_HOME, tmp: [process.env.TMPDIR, process.env.TMP, process.env.TEMP] }));
+    process.exit(Number(process.argv[1]));`;
+  for (const code of ['0', '7']) {
+    const r = spawnSync(process.execPath, [SELF, '--', process.execPath, '-e', make, code], { encoding: 'utf8' });
+    assert.equal(r.status, Number(code));
+    const seen = JSON.parse(r.stdout);
+    assert.ok(seen.dir.startsWith(`${seen.home}/`), `${seen.dir} was made outside the scratch home ${seen.home}`);
+    assert.deepEqual(seen.tmp, Array(3).fill(join(seen.home, 'tmp')));
+    assert.equal(existsSync(seen.dir), false, `${seen.dir} outlived the run`);
+  }
 });
 
 test('the same scrub applies in place, so a suite is isolated by where it runs', () => {

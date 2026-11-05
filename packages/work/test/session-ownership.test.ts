@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { Store } from '../src/store.js';
 import { buildServer } from '../src/tools.js';
 import type { Actor } from '../src/types.js';
+import { CLI_ENTRY } from './support/cli.js';
 
 const desk: Actor = { name: 'builder', kind: 'agent', model: 'launcher-model', version: 'launcher-version' };
 const loop: Actor = { ...desk, session: 'rev:builder' };
@@ -162,7 +163,7 @@ describe('the CLI shares the server-bound session rule', () => {
       const before = store.getEvents(ticket.id);
       store.close();
       const result = spawnSync(process.execPath, [
-        '--import', 'tsx', 'src/cli.ts', 'update', '--ticket', ticket.id, '--note', 'Forged edit.', '--body-append', 'Forbidden.',
+        ...CLI_ENTRY, 'update', '--ticket', ticket.id, '--note', 'Forged edit.', '--body-append', 'Forbidden.',
         '--actor', JSON.stringify({ ...stated, session: holder.session ?? '' }),
       ], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, HELMO_DB: dbPath, HELMO_ACTOR: JSON.stringify(env) }, encoding: 'utf8' });
       expect(result.status, result.stderr).toBe(1);

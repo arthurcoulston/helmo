@@ -28,6 +28,7 @@ import { commandName, runCommand } from './command-name.js';
 import { assertTicketIdentity, readTicketLaunches, sessionTrace, type LaunchEvidence } from './session-trace.js';
 import { coverageReading } from './context-coverage.js';
 import { contextInventory, renderInventory } from './context-inventory.js';
+import { CompositionRefused, inspect as inspectComposition, renderChange, renderInspection, rollback as rollbackComposition, upgrade as upgradeComposition, readLock } from './composition.js';
 import { contextTrace, recordForLaunch, sourceRevisionForLaunch } from './context-trace.js';
 import { contextAt, contextEvolution, contextFind, renderContextAt, renderContextEvolution, renderContextFind, PREVIEW_CHARS } from './context-query.js';
 import { contextReach, launchQuestions, renderContextReach } from './context-reached.js';
@@ -185,6 +186,9 @@ const COMMAND_HELP: Record<string, string> = {
     + `       [--acquired]       also roll up what those runs FETCHED — every file, ticket, command and\n`
     + `                          query, by kind and by distinct source, per seat and over the cohort.\n`
     + `                          Reads every call of every record, so it costs more than the report above`,
+  composition: `usage: ${commandName} composition inspect --lock <file> [--json]\n`
+    + `       ${commandName} composition upgrade --lock <file> [--to <commit>] [--accept '<layer>:<## section>']... [--ticket <id>]\n`
+    + `       ${commandName} composition rollback --lock <file>`,
   'context-trace': `usage: ${commandName} context-trace <seat> [--launch <id>] [--record <path>]\n`
     + `       the whole record's reading, per required category\n`
     + `   or: --at <call>      what was in that call's context, and where each part came from\n`
@@ -482,6 +486,34 @@ switch (cmd) {
   // own per-request ledger and reports every required category's state with
   // its reason, so a category the host stopped retaining reads as partial
   // rather than as a figure that quietly stopped being true.
+  // A seat's context as pinned layers with an upgrade and a rollback (GP
+  // H-2520, R-66). The lock names the consumer, so inspection reads that
+  // loop's roster paths and says whether the pinned release reaches it.
+  case 'composition': {
+    const verb = rest[0];
+    const lockPath = flag('lock');
+    if (!lockPath || !['inspect', 'upgrade', 'rollback'].includes(verb ?? '')) {
+      console.error(COMMAND_HELP['composition']);
+      process.exit(1);
+    }
+    try {
+      if (verb === 'inspect') {
+        const l = loops[readLock(lockPath).consumer];
+        const report = inspectComposition(lockPath, l && { constitution: l.constitution, skills: l.skills });
+        console.log(rest.includes('--json') ? JSON.stringify(report, null, 2) : renderInspection(report));
+        if (report.state === 'broken') process.exitCode = 2;
+      } else if (verb === 'upgrade') {
+        const accept = rest.flatMap((a, i) => (a === '--accept' && rest[i + 1] !== undefined ? [rest[i + 1]!] : []));
+        console.log(renderChange(upgradeComposition(lockPath, { to: flag('to'), accept, ticket: flag('ticket') }), 'upgrade'));
+      } else {
+        console.log(renderChange(rollbackComposition(lockPath), 'rollback'));
+      }
+    } catch (e) {
+      console.error(e instanceof CompositionRefused ? e.message : cliError(e));
+      process.exit(1);
+    }
+    break;
+  }
   case 'context-trace': {
     const record = flag('record');
     let path: string;
@@ -1349,6 +1381,7 @@ switch (cmd) {
   tail <loop>              print the path of the loop's event trace
   trace <ticket@install>   join one ticket to content-off launch/session metadata and Work events
   context-coverage [seat]  is the account of what each seat loads still true? per path, with repairs
+  composition <verb>       inspect|upgrade|rollback --lock <file> — a seat's context as pinned, explained layers
   context-trace <seat>     what one session's context was, per model invocation, from the host's own ledger
                            --at <call> | --changes | --find <text> read it as an operator: parts and their origins
   context-inventory [seat] what every run in a window was given, and in how many of them — with the runs

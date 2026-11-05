@@ -1007,6 +1007,45 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   (`cat in a 37-part compound command` on the H-2510 run) overstates the
   parts and is a hint, never a verdict; and codex reach rests on context-query's per-call arithmetic, said in `gaps`.
 
+- `composition.ts` — a seat's context as PINNED LAYERS with an upgrade and a
+  rollback (GP H-2520, R-66). `systemPrompt` composes the roster's
+  constitution and skills live from disk. An edit to a shared profile
+  therefore reaches every consumer at its next launch, and nothing recorded
+  which version a seat was meant to carry. A lock (`composition/1`,
+  consumer-owned, kept in the consumer's own repository) names each layer:
+  its source, its role (one constitution, listed first, then skills in
+  order), whether it is `upstream` (shared) or `local` (this consumer's
+  amendment), its owner, why it is included, and any `## ` sections it
+  overrides in another layer and why. It also lists declared memory roots,
+  which no layer may sit under.
+  `composition upgrade --lock <f>` pins every layer to one commit (default
+  HEAD) and writes the effective files under the lock's `output_dir`. It
+  records the release with its pins, its outputs' sha256s and the previous
+  release in `history`. `rollback` writes the previous release back from its
+  pinned commits and refuses unless it reproduces the recorded bytes.
+  `inspect` explains sources, versions, reasons, overrides, commits since the
+  pin and output integrity. It also says whether the consumer's roster paths
+  ARE the outputs, because a lock the roster does not point at pins nothing.
+  It exits 2 when broken.
+  THE COMPOSER WRITES FILES; THE LAUNCH PATH IS UNCHANGED. The roster's
+  `constitution` and `skills` point at the effective files, so
+  required-context, context-coverage, receipts, context-trace and the Team
+  page read a pinned seat exactly as they read any other. No adapter learns a
+  new shape. A local amendment survives upgrade because it is its own
+  committed source, never text spliced into another file.
+  REFUSALS, each with its reason:
+  - a source missing at the target;
+  - a source with uncommitted changes, because a pin would drop them;
+  - an output whose bytes no longer match its release, because a hand edit
+    would be overwritten (it belongs in a local layer);
+  - an overridden upstream section that vanished, or that changed since it
+    was accepted, until `--accept '<layer>:<## section>'`;
+  - one section claimed by two overrides;
+  - a `## ` section two layers both define, with no override choosing;
+  - a layer under a memory root.
+  Nothing is written on a refusal, and a refused upgrade leaves the previous
+  release current.
+
 - `context-acquired.ts` — where an ACQUIRED input in a context came from
   (R-56 H-3818). A run's context is three different things wearing one shape:
   what was CONFIGURED (context-coverage accounts for that), what the run

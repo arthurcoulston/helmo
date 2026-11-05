@@ -70,6 +70,64 @@ describe('redeploy with unavailable process inspection (GP H-2554)', () => {
     expect(request.stderr).toContain('No supervisor running');
     expect(existsSync(join(home, 'state', 'supervisor', 'REDEPLOY'))).toBe(false);
   });
+
+  it('reports denied fleet observations as unknown without creating or clearing stall episodes (GP H-2532)', () => {
+    const home = markedHome();
+    const work = join(home, 'work.mjs');
+    writeFileSync(work, `console.log(JSON.stringify({tickets:[{id:'H-1',assignee:'alpha',workstream:'test',lane:'harness'}]}));`);
+    writeFileSync(join(home, 'roster.toml'), `[global]
+helmo_cli = "${work}"
+helmo_mcp_server = "/tmp/helmo-server.js"
+[loops.alpha]
+workstream = "test"
+cwd = "${join(home, 'alpha')}"
+runtime = "mock"
+lane = "harness"
+[loops.beta]
+seat = "alpha"
+workstream = "test"
+cwd = "${join(home, 'beta')}"
+runtime = "mock"
+lane = "product"
+`);
+    for (const name of ['alpha', 'beta']) {
+      mkdirSync(join(home, 'state', name), { recursive: true });
+      writeFileSync(join(home, 'state', name, 'RUNNING'), '424242\ncmd /rev/cli.js run\n');
+    }
+    const episodes = join(home, 'state', 'supervisor', 'stalled-work.json');
+    const prior = JSON.stringify({ format: 1, episodes: [{ id: 'unavailable_seat:H-previous', checks: 7 }] });
+    writeFileSync(episodes, prior);
+    const denied = probe(home, 'EPERM', ['status', '--json']);
+    expect(denied.status, denied.stderr).toBe(0);
+    const status = JSON.parse(denied.stdout);
+    expect(status.supervisor).toBe('unobservable');
+    expect(status.loops.map((l: { state: string }) => l.state)).toEqual(['UNKNOWN', 'UNKNOWN']);
+    expect(status.unserved_lanes).toBe(null);
+    expect(status.unavailable_seats).toBe(null);
+    expect(status.ready_without_progress).toBe(null);
+    expect(status.stalled_work).toBe(null);
+    expect(readFileSync(episodes, 'utf8')).toBe(prior);
+
+    const text = probe(home, 'EPERM', ['status']);
+    expect(text.status, text.stderr).toBe(0);
+    expect(text.stdout).toContain('supervisor: unobservable');
+    expect(text.stdout).toContain('STALL EPISODES: unknown');
+    expect(text.stdout).not.toContain('is UNKNOWN; coordinator');
+    expect(readFileSync(episodes, 'utf8')).toBe(prior);
+
+    const dead = JSON.parse(probe(home, 'ESRCH', ['status', '--json']).stdout);
+    expect(dead.supervisor).toBe('down');
+    expect(dead.loops.map((l: { state: string }) => l.state)).toEqual(['CRASHED', 'CRASHED']);
+    expect(dead.unavailable_seats[0].reason).toContain('alpha is CRASHED');
+    expect(dead.stalled_work.some((e: { id: string }) => e.id === 'unavailable_seat:H-1')).toBe(true);
+
+    writeFileSync(join(home, 'state', 'alpha', 'STOP'), 'operator');
+    writeFileSync(join(home, 'state', 'beta', 'HOLD'), 'operator');
+    const held = JSON.parse(probe(home, 'EPERM', ['status', '--json']).stdout);
+    expect(held.loops.map((l: { state: string }) => l.state)).toEqual(['STOP', 'HOLD']);
+    expect(held.unavailable_seats).toEqual([]);
+    expect(held.stalled_work).toEqual([]);
+  }, 30_000);
 });
 
 // R-56's population reader at the surface an operator types. The arithmetic is

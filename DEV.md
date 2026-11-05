@@ -113,7 +113,10 @@ composing `RecordTable` — it has no expanding record — and UI.md says what t
 geometry is and why. Runtime `status` also reconciles complete unavailable-seat
 observations into `state/supervisor/stalled-work.json`: the same case/ticket
 updates one durable episode, a resolved observation disappears, and unreadable
-episode state is reported as unknown rather than an empty healthy result. The
+episode state is reported as unknown rather than an empty healthy result.
+Unavailable process inspection also makes the affected backlog check unknown;
+status preserves prior episodes until it has a complete observation, rather
+than creating false unavailable-worker stalls or clearing existing ones. The
 same independent check records ready work an eligible worker has not yet removed
 from the complete backlog; a claim/launch is the progress signal, so a lost
 incremental wake cannot hide the ticket. Team profiles

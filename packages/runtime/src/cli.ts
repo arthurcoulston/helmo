@@ -276,14 +276,20 @@ function controlArg(): string[] {
 
 const listed = (names: string[]) => names.map((n) => `'${n}'`).join(', ');
 
-/** Lane work held because no live worker serves its lane, or null
- *  when Helmo could not be read. A loop drawing work is RUNNING or IDLE. */
+// These checks reconcile complete observations, including clearing episodes
+// that disappeared. Unknown process state cannot establish either a new stall
+// or its resolution, so preserve the prior record until observation succeeds.
+function availabilityState(name: string): string | null {
+  const s = state(name);
+  if (s === 'UNKNOWN') throw new Error(`Process inspection unavailable for ${name}`);
+  return s === 'RUNNING' || s === 'IDLE' ? null : s;
+}
+
+/** Lane work held because no live worker serves its lane, or null when Work
+ *  or process observation is unavailable. Drawing work is RUNNING or IDLE. */
 function laneGaps(): ReturnType<typeof unservedLaneWork> | null {
   try {
-    return unservedLaneWork(g, Object.values(loops), (name) => {
-      const s = state(name);
-      return s === 'RUNNING' || s === 'IDLE' ? null : s;
-    });
+    return unservedLaneWork(g, Object.values(loops), availabilityState);
   } catch {
     return null;
   }
@@ -291,10 +297,7 @@ function laneGaps(): ReturnType<typeof unservedLaneWork> | null {
 
 function unavailableSeats(): ReturnType<typeof unavailableSeatWork> | null {
   try {
-    return unavailableSeatWork(g, Object.values(loops), (name) => {
-      const s = state(name);
-      return s === 'RUNNING' || s === 'IDLE' ? null : s;
-    });
+    return unavailableSeatWork(g, Object.values(loops), availabilityState);
   } catch {
     return null;
   }
@@ -302,10 +305,7 @@ function unavailableSeats(): ReturnType<typeof unavailableSeatWork> | null {
 
 function readyWithoutProgress(): ReturnType<typeof eligibleSeatBacklog> | null {
   try {
-    return eligibleSeatBacklog(g, Object.values(loops), (name) => {
-      const s = state(name);
-      return s === 'RUNNING' || s === 'IDLE' ? null : s;
-    });
+    return eligibleSeatBacklog(g, Object.values(loops), availabilityState);
   } catch {
     return null;
   }
@@ -879,15 +879,15 @@ switch (cmd) {
       // loop works on, and only those tickets are out of its reach.
       ...Object.keys(loops).filter((name) => pidAlive(name) && sHas(name, 'SEAT_SHARED'))
         .map((name) => `SHARED SEAT: ${name} works on beside ${(sGet(name, 'SEAT_SHARED') ?? '').trim()}`),
-      ...(gaps === null ? ['UNSERVED LANE WORK: unreadable — Helmo did not answer']
+      ...(gaps === null ? ['UNSERVED LANE WORK: unknown — Work or process observation unavailable']
         : gaps.map((gap) => `UNSERVED LANE WORK: ${gap.ticket} (${gap.seat}, lane ${gap.lane}) — ${gap.reason}`)),
-      ...(unavailable === null ? ['UNAVAILABLE SEAT WORK: unreadable — Helmo did not answer']
+      ...(unavailable === null ? ['UNAVAILABLE SEAT WORK: unknown — Work or process observation unavailable']
         : unavailable.map((gap) => `UNAVAILABLE SEAT WORK: ${gap.ticket} (${gap.seat}) — ${gap.reason}; ${gap.action}`)),
-      ...(ready === null ? ['READY-PROGRESS CHECK: unreadable — Helmo did not answer']
+      ...(ready === null ? ['READY-PROGRESS CHECK: unknown — Work or process observation unavailable']
         : ready.map((gap) => `READY WITHOUT PROGRESS: ${gap.ticket} (${gap.seat}) — ${gap.reason}; ${gap.action}`)),
       ...(selfTriage === null ? ['SELF-TRIAGE CHECK: unreadable — Helmo did not answer']
         : selfTriage.map((gap) => `SELF-TRIAGE HOLD: ${gap.ticket} (${gap.seat}) — ${gap.reason}; ${gap.action}`)),
-      ...(episodes === null ? ['STALL EPISODES: unreadable — prior observation state could not be reconciled']
+      ...(episodes === null ? ['STALL EPISODES: unknown — complete observation unavailable; prior state preserved']
         : episodes.map((episode) => `STALL EPISODE: ${episode.id} — observed ${episode.checks} time${episode.checks === 1 ? '' : 's'} since ${episode.first_observed_at}`)),
     ];
     if (laneLines.length) console.log(`\n${laneLines.join('\n')}`);

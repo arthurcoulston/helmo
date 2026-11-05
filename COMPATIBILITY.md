@@ -270,41 +270,46 @@ were the description.
 
 ## Which MCP protocol revision the servers speak
 
-Measured 2026-11-05 (H-2524) on the installed release 5af1d96, through the
-same launcher path the fleet uses.
+Since H-2531 the three stdio entries — `helmo-mcp` (`dist/server.js`),
+`roadmap-mcp` and `helmo mcp` (`dist/unified-server.js`) — are built on the v2
+SDK (`@modelcontextprotocol/server` 2.4) and serve **both eras from one
+process**. The client's opening line picks the era for that connection.
 
-- **Helmo's MCP servers are legacy-era.** They are built on
-  `@modelcontextprotocol/sdk` 1.32.2, which answers `initialize` with protocol
-  `2025-11-25`. The current specification revision is
-  [2026-07-28](https://modelcontextprotocol.io/specification/versioning). It
-  drops the handshake for per-request `_meta` versions and requires
-  `server/discover`. Helmo does not claim that revision, so neither
-  requirement binds it yet.
-- **A probe is refused at once rather than left to time out.** A
-  `server/discover` sent before `initialize` gets JSON-RPC `-32601 Method not
-  found` immediately. That is exactly the non-modern error the spec tells a
-  dual-era stdio client to fall back on.
-- **Both clients this team runs are dual-era, so both work.** Claude Code
-  2.1.300 was recorded sending `server/discover`, then `initialize` at
-  `2025-11-25`, then `tools/list` and `tools/call`, all served. The Codex
-  0.166.0 binary carries `server/discover` and every revision from
-  `2024-11-05` to `2026-07-28`, and Codex seats write to this record through
-  this server every day. A **modern-only** client would fail here; none is in
-  use.
-- **The advertised tools conform to 2025-11-25.** All 23 work tools and 12
-  roadmap tools have names within `[A-Za-z0-9_.-]{1,128}`, an object
-  `inputSchema` and a description. None declares the optional `outputSchema`.
-- **The stdio framing carries U+2028, U+2029, NEL and lone surrogates
-  intact**, through the guarded launcher and on the server alone. A hang
-  that once followed a note containing U+2028 was not reproduced on the
-  server side.
-- **Not covered:** the Streamable HTTP surface (`dist/remote.js`) serves no
-  Good Plumb consumer. Its static bearer, rather than the MCP authorization
-  flow, is a deliberate exception: OAuth runs in the worker in front of it.
-  That surface was not measured here.
+- **2025-11-25, the legacy handshake, still works.** An `initialize` at
+  `2025-11-25` is answered at `2025-11-25`, then `tools/list` and
+  `tools/call` exactly as before. Claude Code 2.1.300 and Codex 0.166.0 open
+  this way today.
+- **2026-07-28 works.** A `server/discover` carrying the `_meta` envelope
+  (`io.modelcontextprotocol/protocolVersion`, `clientInfo`,
+  `clientCapabilities`) is answered with `supportedVersions: ["2026-07-28"]`,
+  and every later request stamped with that envelope is served. Server
+  identity rides on each response's `_meta` (`io.modelcontextprotocol/serverInfo`).
+  A modern-only client now works here too.
+- **A probe without the envelope still gets `-32601` at once.** A dual-era
+  client that probes with a bare `server/discover` falls back to `initialize`
+  as it did against the v1 server.
+- **The tool surface does not change with the era.** Tool names and argument
+  keys are identical in both. Compared with the v1 release 0d62587 — 26 work
+  tools, 12 roadmap tools, 38 on `helmo mcp` — every name, description and
+  schema is unchanged but for two stamps: `inputSchema.$schema` now names
+  JSON Schema 2020-12 (the 2025-11-25 default dialect) instead of draft-07,
+  and the `execution: {taskSupport: "forbidden"}` line is gone, because v2
+  dropped tasks and an absent field already means no task support. The
+  `maxToolInputElements` ceiling (GHSA-46jr-4wx8-v453) applies in both eras,
+  and now also to `helmo mcp`, which built its own server without it.
+- **U+2028, U+2029 and NEL round-trip through a write and a read in both
+  eras.** A lone surrogate is answered, never hung on, and comes back as
+  U+FFFD, the same as the v1 release returned it: no UTF-8 store can hold it.
+- **Pinned by** `packages/work/test/protocol-eras.test.ts`, which speaks raw
+  JSON lines to all three entries in both eras.
+- **Not dual-era:** the Streamable HTTP surface (`dist/remote.js`) moved to
+  `@modelcontextprotocol/node` with its bearer gate and 4 MiB body cap
+  unchanged, but it still connects one server per request by hand, so it
+  speaks 2025-11-25 only. It serves no Good Plumb consumer. Its static bearer,
+  rather than the MCP authorization flow, is a deliberate exception: OAuth runs
+  in the worker in front of it.
 
-The dated item is the SDK itself. v1.x is the maintenance line, and 2026-07-28
-will not be added to it. Bug and security fixes are promised only for "at least
-six months after" v2's 2026-07-27 release, so they may stop from 2027-01-27.
-The move to the v2 SDK (`@modelcontextprotocol/server`) as a dual-era server
-belongs before that date (H-2531).
+Before H-2531 (measured 2026-11-05, H-2524, release 5af1d96) the servers were
+legacy-only on `@modelcontextprotocol/sdk` 1.32.2. That line's bug and security
+fixes are promised only until "at least six months after" v2's 2026-07-27
+release, so they may stop from 2027-01-27.

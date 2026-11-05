@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { prepareServer } from '@helmo/core';
 import { loaded } from './build.js';
 import { installationLine, requestedInstallation, requireInstallation } from './install.js';
@@ -18,6 +18,9 @@ const envActor: Actor | null = process.env['HELMO_ACTOR'] ? (JSON.parse(process.
 const store = prepareServer(install, () => new Store(install.db, install, envActor));
 console.error(`Helmo MCP (stdio) — ${installationLine(install, store.installationIdentity())}`);
 
-const server = buildServer(store, envActor);
-const transport = new StdioServerTransport();
-await server.connect(transport);
+// serveStdio, not server.connect(): it reads the client's opening and pins
+// the connection to the era that client speaks — a 2025-11-25 `initialize`
+// or a 2026-07-28 `server/discover` — from one factory (H-2531). A server
+// connected by hand answers only the legacy era, and stays reachable only
+// while every client keeps its fallback.
+serveStdio(() => buildServer(store, envActor));

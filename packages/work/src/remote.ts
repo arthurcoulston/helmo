@@ -10,7 +10,7 @@
 // hop needs no session affinity; GET/DELETE get 405 per the stateless
 // Streamable HTTP pattern.
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { mkdirSync } from 'node:fs';
 import { loaded } from './build.js';
 import { installationLine, requestedInstallation, requireInstallation } from './install.js';
@@ -57,7 +57,7 @@ const listener = createServer((req: IncomingMessage, res: ServerResponse) => {
     // Remote callers never inherit a machine identity: no HELMO_ACTOR here,
     // so every write must carry a truthful per-call actor or be rejected (H-3).
     const server = buildServer(store, null);
-    const transport = new StreamableHTTPServerTransport({
+    const transport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
       maxRequestBodySize: MAX_REQUEST_BODY_BYTES,

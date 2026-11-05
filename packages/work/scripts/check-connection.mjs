@@ -1,8 +1,8 @@
 // Connects to the Helmo MCP server exactly as a registered agent would
 // (same command + env as the user-scope Claude Code config) and does a
 // read-only sanity check. Safe to run anytime.
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { Client } from '@modelcontextprotocol/client';
 
 const transport = new StdioClientTransport({
   command: 'node',

@@ -24,11 +24,12 @@
   "type": "module",
   "dependencies": {
     "@helmo/core": "2.0.0",
-    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@modelcontextprotocol/server": "^2.4.0",
     "better-sqlite3": "^13.0.2",
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.1.2",
     "tsx": "^4.23.5",

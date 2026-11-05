@@ -1,4 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { Store } from './store.js';
 import { Actor, ACTOR_KINDS, DEP_TYPES, EFFORT_SIZES, HEALTH, HORIZONS, Project, RoadmapError, SHIPPED, STATUSES, statusReading, TERMINAL, VALUE_LEVELS } from './types.js';

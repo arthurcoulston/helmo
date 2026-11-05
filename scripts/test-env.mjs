@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,6 +31,36 @@ export function scrubInPlace(env = process.env, home = mkdtempSync(join(tmpdir()
   return home;
 }
 
+/** Signal every process in group `pgid`; false once the group is empty. */
+export function signalGroup(pgid, signal) {
+  try {
+    process.kill(-pgid, signal);
+    return true;
+  } catch (error) {
+    if (error.code === 'ESRCH') return false;
+    throw error;
+  }
+}
+
+/**
+ * End what is left of a finished run's process group: SIGTERM, a grace for
+ * cases' own cleanup, then SIGKILL. A process that made a group or session of
+ * its own is outside this reach and remains its case's to stop.
+ */
+export async function endGroup(pgid, { graceMs = 5000, pollMs = 100 } = {}) {
+  const gone = async (ms) => {
+    for (const until = Date.now() + ms; Date.now() < until;) {
+      if (!signalGroup(pgid, 0)) return true;
+      await new Promise((r) => setTimeout(r, pollMs));
+    }
+    return !signalGroup(pgid, 0);
+  };
+  if (!signalGroup(pgid, 'SIGTERM')) return;
+  if (await gone(graceMs)) return;
+  signalGroup(pgid, 'SIGKILL');
+  await gone(2000);
+}
+
 if (process.argv[1] === new URL(import.meta.url).pathname) {
   const separator = process.argv.indexOf('--');
   const [command, ...args] = separator === -1 ? [] : process.argv.slice(separator + 1);
@@ -46,11 +76,22 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   // company box held 543,725 leftover entries when this was written (H-2505).
   const tmp = join(home, 'tmp');
   mkdirSync(tmp);
-  try {
-    execFileSync(command, args, { env: { ...testEnv(process.env, { home }), TMPDIR: tmp, TMP: tmp, TEMP: tmp }, stdio: 'inherit' });
-  } catch (error) {
-    process.exitCode = typeof error.status === 'number' ? error.status : 1;
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
+  // The run gets a process group of its own, and the group is ended before the
+  // home is removed. A case that times out leaves its spawned loop running past
+  // vitest, and those orphans went on writing fixtures into the home after it
+  // was gone (H-2505's forced-timeout control). Stdin is not passed: a
+  // detached group reading the terminal would be stopped, and no suite reads it.
+  const child = spawn(command, args, {
+    env: { ...testEnv(process.env, { home }), TMPDIR: tmp, TMP: tmp, TEMP: tmp },
+    stdio: ['ignore', 'inherit', 'inherit'],
+    detached: true,
+  });
+  const forward = (signal) => child.pid && signalGroup(child.pid, signal);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, forward);
+  process.exitCode = await new Promise((resolve) => {
+    child.on('error', (error) => { console.error(`test-env: ${error.message}`); resolve(1); });
+    child.on('exit', (status) => resolve(status ?? 1));
+  });
+  if (child.pid) await endGroup(child.pid);
+  rmSync(home, { recursive: true, force: true });
 }

@@ -186,6 +186,31 @@ test('the command wrapper keeps the run\'s temporary files and removes them, red
   }
 });
 
+test('a process the run leaves behind is ended before its home is removed (H-2505)', () => {
+  // A timed-out case's loop outlives vitest and keeps writing fixtures. The
+  // stand-in here is a grandchild that, like the loop, re-creates its state
+  // directory and writes into it every 20ms, left running by a command that
+  // exits red.
+  const orphan = `const { mkdirSync, writeFileSync } = require('node:fs'); const { join } = require('node:path');
+    const dir = join(process.env.TMPDIR, 'state');
+    setInterval(() => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'events.log'), 'x'); }, 20);`;
+  const leave = `const { spawn } = require('node:child_process');
+    const c = spawn(process.execPath, ['-e', ${JSON.stringify(orphan)}], { stdio: 'ignore' });
+    console.log(JSON.stringify({ pid: c.pid, home: process.env.REV_HOME }));
+    setTimeout(() => process.exit(3), 200);`;
+  const r = spawnSync(process.execPath, [SELF, '--', process.execPath, '-e', leave], { encoding: 'utf8' });
+  assert.equal(r.status, 3, 'the red exit survives the cleanup');
+  const seen = JSON.parse(r.stdout);
+  try {
+    assert.throws(() => process.kill(seen.pid, 0), { code: 'ESRCH' }, `orphan ${seen.pid} outlived the run`);
+    execFileSync('sleep', ['0.1']);
+    assert.equal(existsSync(seen.home), false, `${seen.home} outlived the run`);
+  } finally {
+    try { process.kill(seen.pid, 'SIGKILL'); } catch {}
+    rmSync(seen.home, { recursive: true, force: true });
+  }
+});
+
 test('the same scrub applies in place, so a suite is isolated by where it runs', () => {
   const env = { ...LEAKED };
   const home = scrubInPlace(env);

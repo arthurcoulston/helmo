@@ -371,6 +371,9 @@ export function contextReach(
   if (actions.some((a) => a.basis === 'opaque_wrapper')) unsafe.push('exec code has no observed nested execution metadata; mentioned commands are not executions');
   const outputIds = new Set(allParts.flatMap((p) => p.acquired ?? []).map((a) => a.call_id));
   if (actions.some((a) => a.basis === 'host_event' && (a.parent_call_id === null || !outputIds.has(a.parent_call_id)))) unsafe.push('nested execution has no unambiguously joined model-context result');
+  const commands = [...allParts.flatMap((p) => p.acquired ?? []).filter((a) => a.kind === 'command').map((a) => a.source),
+    ...actions.filter((a) => a.basis === 'host_event' && rec(a.request) && 'command' in a.request).map((a) => rec(a.request) ? str(a.request['command']) : null)];
+  if (commands.some((command) => command === null || /[$`]/.test(command))) unsafe.push('a command has dynamic or unreadable arguments, so unresolved source paths cannot support absence');
   const completeness = unsafe.length === 0 ? null : unsafe.join('; ');
 
   const compactions = evo.changes.filter((c) => c.compaction !== null).map((c) => c.ordinal);

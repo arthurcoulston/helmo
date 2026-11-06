@@ -304,3 +304,11 @@ describe('Codex nested execution and before-action reach', () => {
     expect(s.before_action!.verdict).toBe('reached_before');
   });
 });
+
+
+it('a shell command with a dynamic source path cannot establish absence', () => {
+  const event = { ...commandEvent('dynamic'), command: ['/bin/zsh', '-lc', 'cat "$SOURCE_FILE"'] };
+  const path = write('dynamic-shell.jsonl', codex([{ code: 'await tools.exec_command(args);', events: [event], output: 'opaque result' }]));
+  const s = of(ask(path, ['skills/notes.md']), 'skills/notes.md');
+  expect(s.verdict).toBe('unknown');
+});

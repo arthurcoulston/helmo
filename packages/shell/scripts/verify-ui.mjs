@@ -1061,7 +1061,7 @@ try {
      which is what went unsaid when it was narrowed (H-3900). */
   assert.deepEqual(
     await capabilities.locator('[data-withheld]').evaluateAll((els) => els.map((e) => e.getAttribute('data-withheld'))),
-    ['helmo_answer_ticket', 'helmo_set_workstream'],
+    ['helmo_answer_ticket', 'helmo_set_workstream', 'helmo_acknowledge_notice'],
     'the page states exactly the tools the work record withholds',
   );
   await capabilities.getByText(/an answer is the human's decision/).waitFor();

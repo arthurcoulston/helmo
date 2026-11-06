@@ -4842,7 +4842,10 @@ export class Store {
           },
         };
       }
-      if (t.status !== 'open') throw new HelmoError(`Only open work can be held for capacity; ${t.id} is ${t.status}.`);
+      // Releasing a supervised claim retires its generation. Install an ordinary
+      // claim's hold in that same update, before retirement fences further writes.
+      const parkingOrdinary = t.status === 'in_progress' && input.status === 'open' && !t.workflow_attempt_id;
+      if (t.status !== 'open' && !parkingOrdinary) throw new HelmoError(`Only open work can be held for capacity; ${t.id} is ${t.status}. An ordinary in-progress claim may be reopened and held in one update.`);
     }
 
     if (t.schedule && (input.status === 'in_progress' || input.status === 'done')) {

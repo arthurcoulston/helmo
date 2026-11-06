@@ -11,6 +11,7 @@ import { HELMO_CLI as HELM_CLI, HELMO_SERVER, HELMO_STORE } from './helmo.js';
 import { loadRoster } from '../src/config.js';
 import { launchClaim } from '../src/helm.js';
 import { recordLaunchIntent } from '../src/launch-journal.js';
+import { claimedWorkPrompt } from '../src/claimed-work-prompt.js';
 
 const { Store } = await import(HELMO_STORE);
 
@@ -260,6 +261,48 @@ describe('pool workers on one seat (H-574)', { timeout: 60000 }, () => {
     }
   });
 
+  it.each(['denied process observation', 'nested sandbox initialization'])('parks a resumed ordinary claim for %s and draws independent work next launch (GP H-2566)', (capability) => {
+    // No process observation or model launch is needed for the prompt and
+    // Store contract. The full launch cases elsewhere retain that coverage.
+    const dir = mkdtempSync(join(tmpdir(), 'capability-claim-'));
+    const store = new Store(join(dir, 'fixture.db'));
+    const seeder = { name: 'seeder', kind: 'agent' as const, model: 'fixture', version: '0' };
+    const worker = { name: 'builder', kind: 'agent' as const, model: 'fixture', version: '0', session: 'rev:w1', generation: 'launch-1' };
+    const task = (title: string) => store.createTicket(seeder, { title, body: 'Acceptance remains unproved.', workstream: 'fixture', type: 'ops' });
+    const claim = (actor: typeof worker) => store.launchClaim(actor, 'fixture', 'builder', actor.generation);
+    try {
+      const id = task('Acceptance needs unavailable capability').id;
+      expect(claim(worker)).toMatchObject({ claimed: true, ticket_id: id });
+      const independent = task('Independent ready work').id;
+      const resumed = { ...worker, generation: 'launch-2' };
+      expect(claim(resumed)).toMatchObject({ ticket_id: id, resumed: true });
+      for (const isResumed of [false, true]) {
+        const args = { ticket: id, worker: 'rev:w1', seat: 'builder', cwd: dir, resumed: isResumed };
+        const p = claimedWorkPrompt({ ...args, workflowBound: false });
+        expect(p).toContain(isResumed ? `Rev has resumed ticket ${id}` : `Rev has already claimed ticket ${id}`);
+        expect(p).toContain('by default, leave unfinished work in progress');
+        expect(p).not.toContain('it stays with this worker until it is finished');
+        expect(p).toContain(`set ${id} back to open with capacity_hold in the same Helmo update`);
+        expect(p).toContain('a reason, provenance and a concrete reconsider_when release condition');
+        expect(p).toContain('End this session after parking it');
+        expect(p).toContain('do not claim, start or change any other ticket');
+        expect(p).toContain("Use your actual identity; do not mark acceptance proved, widen access, use host execution or release another worker's claim");
+        const gated = claimedWorkPrompt({ ...args, workflowBound: true });
+        expect(gated).not.toContain('back to open');
+        expect(gated).not.toContain('with capacity_hold');
+        expect(gated).toContain('This claim is workflow-bound: retain it in progress even when a prerequisite is unavailable');
+      }
+      const hold = { reason: capability, provenance: 'GP H-2566 synthetic launch denial', reconsider_when: `A supported launch supplies ${capability} verification` };
+      expect(() => store.updateTicket(resumed, { ticket_id: id, capacity_hold: hold, note: 'Premature hold' })).toThrow(/Only open work/);
+      expect(() => store.updateTicket({ ...resumed, session: 'rev:w2' }, { ticket_id: id, status: 'open', capacity_hold: hold, note: 'Foreign release' })).toThrow(/execution_claim_held/);
+      store.updateTicket(resumed, { ticket_id: id, status: 'open', capacity_hold: hold, note: 'Acceptance unproved; next step: verify in a capable supported launch.' });
+      expect(() => store.updateTicket(resumed, { ticket_id: id, capacity_hold: null, note: 'Retired launch must not resume work' })).toThrow(/stale_generation/);
+      expect(store.getTicket(id)).toMatchObject({ status: 'open', assignee: 'builder', capacity_hold: hold, evidence: [], completion_account: null });
+      expect(claim({ ...worker, generation: 'launch-3' })).toMatchObject({ claimed: true, ticket_id: independent });
+      expect(store.getTicket(id)).toMatchObject({ status: 'open', assignee: 'builder', capacity_hold: hold });
+    } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it('a worker idle on a kept claim wakes when another seat writes on it, and only then', async () => {
     // A deployed fleet hit this: the claim was kept waiting on review, the
     // worker idled on it, and a Reviewer PASS and a coordinator's note on the
@@ -488,6 +531,19 @@ process.exit(r.status ?? 1);
   describe('a workflow-bound claim (H-687)', () => {
     const run = (e: Env) => execFileSync('npx', ['tsx', REV_CLI, 'run', 'w1', '--count', '1'], { env: e.env, encoding: 'utf8', cwd: join(import.meta.dirname, '..') });
 
+    it('refuses atomic capability parking for workflow-bound work (GP H-2566)', () => {
+      const e = setup((h) => worker('w1', h, 'true'));
+      const id = seedWorkflow(e, 'Workflow acceptance remains bound');
+      const actor = { name: 'builder', kind: 'agent' as const, model: 'fixture', version: '0', session: 'rev:w1', generation: 'fixture-workflow' };
+      const store = new Store(e.db);
+      try {
+        expect(store.launchClaim(actor, 'rev-test', 'builder', actor.generation)).toMatchObject({ claimed: true, ticket_id: id });
+        expect(() => store.updateTicket(actor, { ticket_id: id, status: 'open', capacity_hold: { reason: 'unavailable', provenance: 'fixture', reconsider_when: 'capable launch' }, note: 'Must not park workflow claim' })).toThrow(/Only open work/);
+        expect(store.getTicket(id)).toMatchObject({ status: 'in_progress', capacity_hold: null });
+        expect(attemptState(e)).toBe('running');
+      } finally { store.close(); }
+    });
+
     it('keeps an unfinished claim unquarantined, and its next launch resumes and revalidates it by the launch its admission belongs to', () => {
       const e = setup((h) => worker('w1', h, `${BOUND}; printf '%s' "$REV_PROMPT" > $REV_HOME/prompt-wf; [ -f $REV_HOME/second ] || exit 1; ${FINISH}`) + worker('w2', h, 'true'));
       const id = seedWorkflow(e, 'Gated work left unfinished');
@@ -510,6 +566,8 @@ process.exit(r.status ?? 1);
       // Its admission is spent, so it is never told to set the claim back to open.
       expect(readFileSync(join(e.home, 'prompt-wf'), 'utf8')).toContain(`Rev has resumed ticket ${id}`);
       expect(readFileSync(join(e.home, 'prompt-wf'), 'utf8')).not.toContain('back to open');
+      expect(readFileSync(join(e.home, 'prompt-wf'), 'utf8')).not.toContain('then apply capacity_hold');
+      expect(readFileSync(join(e.home, 'prompt-wf'), 'utf8')).toContain('This claim is workflow-bound: retain it in progress even when a prerequisite is unavailable');
     });
 
     it('keeps a claim whose session never started, because its launch admission is spent', () => {

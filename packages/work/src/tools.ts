@@ -358,7 +358,7 @@ export function buildServer(
             stop_conditions: z.string().describe('What stops new discretionary starts before expiry'),
             shared_reserve: z.string().describe("Capacity kept back for the operator's sessions and urgent work"),
           }).optional(),
-        }).nullable().optional().describe('Set a deliberate capacity hold, optionally with a temporary bounded-batch release, or pass null to remove it. A release makes only the tickets carrying its batch_id executable until its expiry; the original hold then applies again automatically. Dependencies, dates, reservations, and human/review gates still apply.'),
+        }).nullable().optional().describe('Set a deliberate capacity hold on open work, or atomically reopen and hold an ordinary in-progress claim with status open in the same update (releasing a claim retires the launch identity). Workflow-bound claims cannot use this atomic parking path. Include a temporary bounded-batch release if authorized, or pass null to remove the hold. A release makes only the tickets carrying its batch_id executable until its expiry; the original hold then applies again automatically. Dependencies, dates, reservations, and human/review gates still apply.'),
         actor: actorSchema,
       }),
     },

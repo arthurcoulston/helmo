@@ -250,6 +250,9 @@ Pinned releases accept both the historical three-component layout and C1's one
   only that exact attempt may change status, edit, hand off, return or record
   completion. A same-name sibling, a legacy session with no generation, or an
   agent `takeover` gets note-only; humans and orchestrators keep routing.
+  An ordinary in-progress claim can be reopened with `capacity_hold` in one
+  update, atomically releasing and holding it; foreign-claim checks still apply,
+  and workflow-bound claims cannot use that path.
   Leaving in_progress retires the generation in `retired_generations`, and
   `append` refuses any write by a retired one. The owner repeating `status:
   in_progress` is a checkpoint, not a release, and keeps its claim (H-1646);

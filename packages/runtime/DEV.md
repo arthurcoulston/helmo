@@ -107,7 +107,15 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   only for a reserved decision not already made. A resumed ordinary claim that
   cannot advance until another ticket is done may be linked and set back to
   open, still reserved to the seat, so the held claim does not starve its own
-  prerequisite; workflow-bound claims never are. For a scoped seat, Rev
+  prerequisite. An ordinary claim whose remaining acceptance needs an
+  unavailable launch capability may also be parked: record the unproved
+  acceptance and next step, then set it open with a capacity hold in one
+  Helmo update (release retires the launch identity), with reason, provenance and a
+  concrete reconsideration condition. End that session; independent ready
+  work can be drawn next launch while acceptance stays unproved and owned.
+  This grants no host execution, wider access, identity substitution or release
+  of another worker's claim. Workflow-bound claims stay in progress even for
+  unavailable prerequisites, preserving their launch admission. For a scoped seat, Rev
   snapshots ready IDs around each clean, unproductive pass and keeps a
   per-ticket streak in `.silent_decline_streaks.json`. When a streak reaches
   three, Rev files (or notes on) one coordination ticket per loop in

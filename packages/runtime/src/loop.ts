@@ -22,6 +22,7 @@ import { workingTreeInstructions } from './team.js';
 import { ITERATION_PROMPT_OPENING } from './summon-trace.js';
 import { launchGroupFile, launchSessionRunning, readLaunch, recordLaunchAdmission, recordLaunchClaim, recordLaunchDispatch, recordLaunchIntent, recordLaunchSession, recordLaunchTouched, settleLaunch, unsettledLaunches } from './launch-journal.js';
 import { commandName } from './command-name.js';
+import { claimedWorkPrompt } from './claimed-work-prompt.js';
 
 const sleep = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
 
@@ -740,17 +741,8 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       }
     };
     const draw = claimedTicket
-      ? (resumedClaim
-        ? `Rev has resumed ticket ${claimedTicket} for this launch: worker ${seatId(l)} of seat '${seatName(l)}' left it in progress last time, and it stays with this worker until it is finished. Your workspace is ${l.cwd}, as before. Read ${claimedTicket} with its history first and continue from its last recorded next step rather than starting over. `
-        : `Rev has already claimed ticket ${claimedTicket} for this launch, as seat '${seatName(l)}' from worker ${seatId(l)}. `) +
-        `It is the only ticket you work this session: other workers on this seat hold their own claims, so do not claim, start or change any other ticket. You may file tickets you discover, linked to ${claimedTicket}. Work ${claimedTicket} to a natural stopping point; if it is unfinished when you stop, leave it in progress with its next step recorded, and this worker's next launch resumes it. ` +
-        // A held claim waiting on another ticket starves that prerequisite: the
-        // only-ticket rule keeps this worker off it, and the hold keeps the
-        // claim resumed. An ordinary claim may go back to open, still
-        // reserved to the seat; a workflow-bound one never is (H-687).
-        (admission.admissionId || admission.workflowAttemptId
-          ? ''
-          : `If it cannot advance until another ticket is done, link that blocker and set ${claimedTicket} back to open with its next step recorded rather than holding the claim; it stays reserved to this seat and returns when the blocker clears. `)
+      ? claimedWorkPrompt({ ticket: claimedTicket, worker: seatId(l), seat: seatName(l), cwd: l.cwd,
+          resumed: resumedClaim, workflowBound: !!(admission.admissionId || admission.workflowAttemptId) })
       : l.workstream === '*'
         ? `Use your Helmo tools: first list tickets assigned to you, then survey fresh activity and unclaimed filings across all workstreams — your constitution says what your work is. If nothing has materially changed since your last pass, end the session WITHOUT filing a ticket or writing a note: producing nothing is the idle signal this loop reads, and a no-change sweep record is itself fresh motion that wakes you again (H-545). Otherwise work to a natural stopping point, `
         : `Use your Helm tools: first list tickets assigned to you, then ready work in workstream '${l.workstream}'. A ticket reserved for you is yours to work whatever its workstream. If nothing in EITHER list is workable — both are empty, or every ticket is blocked, time-gated, or already sitting with the human — end the session WITHOUT filing a ticket or writing a note: producing nothing is the idle signal this loop reads, and recording the no-change finding re-certifies you as busy and buys another full-price pass, evidence attached or not (H-545, H-740). The one exception is a question only the human can answer that is not already pending — return that once, then stop. Otherwise work ONE ticket to a natural stopping point, `;

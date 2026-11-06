@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { contextActions } from './context-query.js';
 // rev — run and control loops. Control verbs are sentinel writes; anything
 // that reads state is safe from any context (the watch officer uses these).
 import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
@@ -197,6 +198,8 @@ const COMMAND_HELP: Record<string, string> = {
     + `   or: --find <text>    which part of which call's context held it, and when it entered\n`
     + `   or: --reached [--source <path>]...  whether each source the launch names (and each --source)\n`
     + `                        reached the session: whole or partial, which version, still there at the end\n`
+    + `   or: --actions       recorded tool action ids without arguments or results\n`
+    + `       --reached --before <action-id>  delivery before a recorded action\n`
     + `       [--chars <n>|--full|--json]\n`
     + `       [--verbatim]       with --json: every part's retained content blocks and every tool's whole\n`
     + `                          definition, as the host wrote them — the export an audit reads\n`
@@ -516,12 +519,18 @@ switch (cmd) {
   }
   case 'context-trace': {
     const record = flag('record');
+    if (flag('before') !== undefined && !rest.includes('--reached')) {
+      console.error('--before requires --reached'); process.exit(1);
+    }
+    if ((rest.includes('--reached') || rest.includes('--actions')) && ['--at', '--changes', '--find'].some((f) => rest.includes(f))) {
+      console.error('one question at a time: --actions, --reached, --at, --changes or --find'); process.exit(1);
+    }
     let path: string;
     // Whether named sources reached the session, how much of each and which
     // version (GP H-2518). Asked of a launch, its receipt is read whatever the
     // host record's state, because a missing record is a finding about the
     // session and not a reason to withhold what the launch was handed.
-    if (rest.includes('--reached')) {
+    if (rest.includes('--reached') || rest.includes('--actions')) {
       const asked = rest.flatMap((a, i) => (a === '--source' && rest[i + 1] !== undefined ? [resolvePath(rest[i + 1]!)] : []));
       let receipt: ReturnType<typeof readReceipt> = null;
       let recordPath: string | null = record ?? null;
@@ -546,15 +555,24 @@ switch (cmd) {
       }
       const questions = launchQuestions(receipt);
       for (const p of asked) if (!questions.some((q) => q.path === p)) questions.push({ path: p, configured: ['asked'] });
+      if (rest.includes('--actions')) {
+        if (recordPath === null) { console.error(missing ?? 'no host record'); process.exit(1); }
+        const result = contextActions(recordPath);
+        if ('error' in result) { console.error(result.error); process.exit(1); }
+        console.log(rest.includes('--json') ? JSON.stringify(result, null, 2) : result.actions.map((a) => `${a.id}  ${a.tool}  ${a.basis}  issuing call ${a.issued_call ?? 'unknown'}${a.target ? `  ${a.target}` : ''}`).join('\n'));
+        break;
+      }
       if (questions.length === 0) {
         console.error('nothing to ask about: this launch has no receipt naming its sources, so name them with --source <path>');
         process.exit(1);
       }
-      const answer = contextReach(recordPath, questions, { receipt, cwd, recordMissing: missing });
+      const answer = contextReach(recordPath, questions, { receipt, cwd, recordMissing: missing, before: flag('before') });
       if ('error' in answer) {
         console.error(answer.error);
         process.exit(1);
       }
+      // Full commands can carry secrets; keep reach output metadata-only.
+      for (const source of answer.sources) for (const d of source.deliveries) d.request = null;
       console.log(rest.includes('--json') ? JSON.stringify(answer, null, 2) : renderContextReach(answer));
       break;
     }

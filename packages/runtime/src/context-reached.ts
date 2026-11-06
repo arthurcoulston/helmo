@@ -44,7 +44,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative } from 'node:path';
 import type { AcquiredInput } from './context-acquired.js';
-import { contextAt, contextEvolution, type QueryPart } from './context-query.js';
+import { contextActions, contextAt, contextEvolution, type ContextAction, type QueryPart } from './context-query.js';
 import type { TraceSource } from './context-trace.js';
 import { readRetained, type StartupReceipt } from './startup-context.js';
 
@@ -79,7 +79,7 @@ export interface ReachQuestion {
  *  claude host strips from an instruction file it loads (measured on the GP
  *  `CLAUDE.md`, 2026-11-05). It is never reported as `whole`: the frontmatter
  *  did not reach the session. */
-export type Extent = 'whole' | 'whole_body' | 'partial' | 'none' | 'failed' | 'write';
+export type Extent = 'whole' | 'whole_body' | 'partial' | 'none' | 'failed' | 'write' | 'unknown';
 
 /** One delivery of a source into the session: at launch, or acquired later. */
 export interface Delivery {
@@ -121,6 +121,7 @@ export interface SourceReach {
   deliveries: Delivery[];
   verdict: ReachVerdict;
   detail: string;
+  before_action?: { verdict: 'reached_before' | 'not_observed_before' | 'unknown'; detail: string; deliveries: number[] };
   obeyed: 'not_determinable';
 }
 
@@ -133,6 +134,8 @@ export interface ContextReach {
    *  the record was read whole with every part readable. */
   completeness: string | null;
   sources: SourceReach[];
+  actions?: ContextAction[];
+  action?: ContextAction | null;
   gaps: string[];
 }
 
@@ -229,7 +232,7 @@ export function matchContent(returned: string, versions: { v: KnownVersion; text
     return {
       extent: 'partial',
       version: best.v,
-      evidence: `${best.found} of ${best.v.label}'s ${best.of} substantive lines are in what came back, and its whole text is not${versions.length > 1 ? ' (the version with the largest share is named; a partial read cannot fix the version exactly)' : ''}`,
+      evidence: `${best.found} of ${best.v.label}'s ${best.of} substantive lines are in what came back, and its whole text is not${versions.length > 1 ? ' (the version with the largest share is named; a partial read cannot fix the version exactly)' : ' (a partial read cannot fix the version exactly)'}`,
     };
   }
   return { extent: 'none', version: null, evidence: 'none of any known version\'s substantive lines is in what came back' };
@@ -239,12 +242,18 @@ export function matchContent(returned: string, versions: { v: KnownVersion; text
 function resultText(payload: unknown[] | null, callId: string | null): string | null {
   if (payload === null || callId === null) return null;
   const texts: string[] = [];
-  const collect = (v: unknown): void => {
-    if (typeof v === 'string') texts.push(v);
-    else if (Array.isArray(v)) v.forEach(collect);
+  const collect = (v: unknown, depth = 0): void => {
+    if (depth > 8) return;
+    if (typeof v === 'string') {
+      texts.push(v);
+      if (/^\s*[\[{]/.test(v)) {
+        try { collect(JSON.parse(v), depth + 1); } catch { /* clipped or plain text */ }
+      }
+    }
+    else if (Array.isArray(v)) v.forEach((x) => collect(x, depth + 1));
     else if (rec(v)) {
-      if (typeof v['text'] === 'string') texts.push(v['text']);
-      else for (const k of ['content', 'output']) if (k in v) collect(v[k]);
+      if (typeof v['text'] === 'string') collect(v['text'], depth + 1);
+      else for (const k of ['content', 'output']) if (k in v) collect(v[k], depth + 1);
     }
   };
   for (const b of payload) {
@@ -277,7 +286,8 @@ function commandPaths(command: string, cwd: string | null): { token: string; res
 function commandShape(command: string, segment: number): string {
   const segments = command.split(/&&|\|\||;|\n/).map((s) => s.trim()).filter(Boolean);
   const seg = command.split(/&&|\|\||;|\n/)[segment]?.trim() ?? '';
-  const verb = seg.split(/\s+/)[0] ?? '?';
+  const token = seg.split(/\s+/)[0] ?? '';
+  const verb = /^(cat|head|tail|sed|rg|grep|less|more)$/.test(token) ? token : 'shell command';
   const piped = seg.includes('|');
   const parts = segments.length;
   return `${verb}${piped ? ' (piped)' : ''}${parts > 1 ? ` in a ${parts}-part compound command` : ''}`;
@@ -301,7 +311,7 @@ interface Acquisition { input: AcquiredInput; part: QueryPart; entered: number }
 export function contextReach(
   recordPath: string | null,
   questions: ReachQuestion[],
-  opts: { receipt?: StartupReceipt | null; cwd?: string | null; recordMissing?: string } = {},
+  opts: { receipt?: StartupReceipt | null; cwd?: string | null; recordMissing?: string; before?: string } = {},
 ): ContextReach | { error: string } {
   const receipt = opts.receipt ?? null;
   const cwd = opts.cwd ?? receipt?.cwd ?? null;
@@ -338,6 +348,10 @@ export function contextReach(
 
   const evo = contextEvolution(recordPath, { verbatim: true });
   if ('error' in evo) return unknownAll(`the host record could not be read: ${evo.error}`, evo.source);
+  const actionRead = contextActions(recordPath, true);
+  const actions = 'error' in actionRead ? [] : actionRead.actions;
+  const action = opts.before === undefined ? null : actions.find((a) => a.id === opts.before);
+  if (opts.before !== undefined && action === undefined) return { error: `no recorded action with id ${opts.before}; use --actions to list action ids` };
   const last = evo.changes.length - 1;
   const first = last >= 0 ? contextAt(recordPath, 0, { chars: Infinity }) : null;
   const end = last >= 0 ? contextAt(recordPath, last, { chars: Infinity }) : null;
@@ -354,6 +368,9 @@ export function contextReach(
   const orphaned = allParts.flatMap((p) => p.acquired ?? []).filter((a) => a.basis === 'request_absent').length;
   if (orphaned > 0) unsafe.push(`${orphaned} tool result(s) have no readable request, so what they fetched is unknown`);
   if (endOk === null) unsafe.push('the last call\'s context could not be read');
+  if (actions.some((a) => a.basis === 'opaque_wrapper')) unsafe.push('exec code has no observed nested execution metadata; mentioned commands are not executions');
+  const outputIds = new Set(allParts.flatMap((p) => p.acquired ?? []).map((a) => a.call_id));
+  if (actions.some((a) => a.basis === 'host_event' && (a.parent_call_id === null || !outputIds.has(a.parent_call_id)))) unsafe.push('nested execution has no unambiguously joined model-context result');
   const completeness = unsafe.length === 0 ? null : unsafe.join('; ');
 
   const compactions = evo.changes.filter((c) => c.compaction !== null).map((c) => c.ordinal);
@@ -374,6 +391,16 @@ export function contextReach(
         if (seen.has(key)) continue;
         seen.add(key);
         acquisitions.push({ input: a, part: p, entered: c.ordinal });
+        // Execution events are not context. Search only the outer result.
+        for (const event of actions.filter((x) => x.basis === 'host_event' && x.parent_call_id === a.call_id)) {
+          if (!rec(event.request)) continue;
+          const command = str(event.request['command']);
+          const file = str(event.request['file_path']);
+          const source = command ?? file;
+          if (source === null) continue;
+          acquisitions.push({ input: { ...a, tool: event.tool, kind: command !== null ? 'command' : 'file',
+            source, source_field: command !== null ? 'command' : 'file_path', request: { ...event.request, workdir: event.cwd } }, part: p, entered: c.ordinal });
+        }
       }
     }
   }
@@ -433,7 +460,7 @@ export function contextReach(
           shape = `read lines ${from}${args['limit'] !== undefined ? `-${from + Number(args['limit']) - 1}` : ' onward'}`;
         } else shape = 'read with no range';
       } else if (input.kind === 'command' && input.source !== null) {
-        const hit = commandPaths(input.source, cwd).find((t) => t.resolved.some((r) => samePath(r, q.path)));
+        const hit = commandPaths(input.source, str(args['workdir']) ?? str(args['cwd']) ?? cwd).find((t) => t.resolved.some((r) => samePath(r, q.path)));
         if (hit) { route = 'command'; shape = commandShape(input.source, hit.segment); }
       }
       if (shape === null) continue;
@@ -449,7 +476,7 @@ export function contextReach(
       }
       const text = resultText(part.payload, input.call_id);
       if (text === null) {
-        deliveries.push({ ...base, extent: 'none', version: null, evidence: 'the result\'s content is not readable here, so its extent is unknown' });
+        deliveries.push({ ...base, extent: 'unknown', version: null, evidence: 'the result\'s content is not readable here, so its extent is unknown' });
         continue;
       }
       const m = matchContent(text, known.texts);
@@ -470,12 +497,14 @@ export function contextReach(
     } else if (read.length > 0) {
       verdict = 'reached_partial';
       detail = `only in part: ${read.map((d) => `${d.shape} at call ${d.entered}`).join('; ')}`;
+    } else if (known.texts.length === 0) {
+      verdict = 'unknown'; detail = 'no known version is readable here, so returned content cannot establish source extent or revision';
+    } else if (deliveries.some((d) => d.extent === 'unknown')) {
+      verdict = 'unknown'; detail = 'a request named it, but its returned content is unreadable';
     } else if (deliveries.length > 0) {
       verdict = 'mentioned_only';
       detail = `named by ${deliveries.length} request(s), none returning its content: ${deliveries.map((d) => `${d.shape} (${d.extent})`).join('; ')}`;
-    } else if (known.texts.length === 0) {
-      verdict = 'unknown';
-      detail = 'no version of this source is readable here, so its bytes cannot be looked for; no request named it';
+
     } else if (completeness !== null) {
       verdict = 'unknown';
       detail = `not found in what is readable, and the record cannot support an absence: ${completeness}`;
@@ -484,7 +513,19 @@ export function contextReach(
       detail = `no request named it and no known version's bytes are in the first call's context; the record was read whole with every part readable (${known.versions.length} version(s) looked for)`;
     }
     if (read.length > 0 && read.every((d) => d.version === null)) detail += '; the bytes match no version known here';
-    return { path: q.path, configured: q.configured, versions: known.versions, versions_note: known.note, launch: launchFor(q.path), deliveries, verdict, detail, obeyed: 'not_determinable' };
+    let before_action: SourceReach['before_action'];
+    if (opts.before !== undefined) {
+      const prior = read.flatMap((d) => d.entered !== null && action?.issued_call != null && d.entered <= action.issued_call ? [deliveries.indexOf(d)] : []);
+      const sameBatch = deliveries.some((d) => (action?.parent_call_id != null && d.call_id === action.parent_call_id)
+        || (action?.basis === 'direct_request' && action.issued_call != null && d.route !== 'startup' && d.entered === action.issued_call + 1));
+      before_action = prior.length > 0
+        ? { verdict: 'reached_before', detail: 'these deliveries entered model context no later than the call that issued the action; this proves arrival, not retention or obedience; see each extent and revision', deliveries: prior }
+        : { verdict: sameBatch || completeness !== null || action?.issued_call == null || action?.basis === 'opaque_wrapper' ? 'unknown' : 'not_observed_before',
+          detail: sameBatch ? 'source output and action belong to the same tool batch; completion order does not establish delivery to the model before the nested action'
+            : action?.issued_call == null ? 'the action has no known issuing model call'
+            : completeness !== null ? `no earlier delivery proved; ${completeness}` : 'no source delivery observed in the context that issued the action', deliveries: [] };
+    }
+    return { path: q.path, configured: q.configured, versions: known.versions, versions_note: known.note, launch: launchFor(q.path), deliveries, verdict, detail, ...(before_action ? { before_action } : {}), obeyed: 'not_determinable' };
   });
 
   return {
@@ -493,6 +534,8 @@ export function contextReach(
     calls: evo.changes.length,
     source: evo.source,
     completeness,
+    actions: actions.map((a) => ({ ...a, request: null })),
+    action: action ? { ...action, request: null } : null,
     sources,
     gaps: [...gaps, ...(evo.harness === 'codex' ? ['codex records turns and items, not each call\'s message array: a call\'s context is this reader\'s arithmetic, as context-query says'] : [])],
   };
@@ -521,10 +564,10 @@ export function renderContextReach(r: ContextReach): string {
     out.push(`${s.verdict.padEnd(15)} ${s.path}`);
     out.push(`  configured: ${s.configured.join(', ') || '—'}${s.launch ? `; launch receipt: ${s.launch.claim === s.launch.role ? s.launch.claim : `${s.launch.claim} ${s.launch.role}`}${s.launch.host_confirmed === null ? '' : s.launch.host_confirmed ? ', host confirmed the bytes' : ', host did NOT confirm the bytes'}` : ''}`);
     out.push(`  ${s.detail}`);
+    if (s.before_action) out.push(`  before ${r.action?.tool ?? '?'} (${r.action?.id ?? '?'}): ${s.before_action.verdict} — ${s.before_action.detail}`);
     for (const d of s.deliveries) {
       out.push(`  - call ${d.entered ?? '?'}: ${d.shape} -> ${d.extent}${d.version ? ` (${d.version.label}, sha256 ${d.version.sha256.slice(0, 12)})` : ''}${d.retained_to_end === true ? ', still in context at the end' : d.retained_to_end === false ? `, ${d.left}` : ''}`);
       out.push(`      ${d.evidence}`);
-      if (d.route === 'command' && d.request) out.push(`      command: ${d.request.replace(/\s+/g, ' ').slice(0, 160)}${d.request.length > 160 ? '…' : ''}`);
     }
     out.push(`  versions known: ${s.versions.map((v) => v.label).join(', ') || 'none'}${s.versions_note ? ` (${s.versions_note})` : ''}`);
     out.push('  obeyed: not determinable from any record here');

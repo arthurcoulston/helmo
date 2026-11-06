@@ -1815,8 +1815,8 @@ describe('where an acquired input came from', () => {
     const path = write('rollout.jsonl', [
       { type: 'session_meta', timestamp: '2026-10-29T04:00:00.000Z', payload: { session_id: '01a185da-8c88-7463-8b6f-cf9d0d6945cd', cwd: '/tmp/seat' } },
       { type: 'turn_context', timestamp: '2026-10-29T04:00:02.000Z', payload: { turn_id: 'turn-1', model: 'gpt-6-astra' } },
-      // A custom tool call carries its WHOLE input as a string: that string
-      // is the thing that was run, and there is no field to read it out of.
+      // An unqualified custom exec string cannot establish a shell read:
+      // the same surface carries code-mode JavaScript. Keep it opaque.
       { type: 'response_item', timestamp: '2026-10-29T04:00:02.500Z', payload: { type: 'message', role: 'user', content: [{ type: 'text', text: 'go' }] } },
       { type: 'response_item', timestamp: '2026-10-29T04:00:03.000Z', payload: { type: 'custom_tool_call', call_id: 'call_1', name: 'exec', input: 'sed -n 1,40p /tmp/seat/AGENTS.md' } },
       { type: 'token_usage_record', timestamp: '2026-10-29T04:00:03.050Z', payload: { response_id: 'resp_one', turn_id: 'turn-1', usage: { input_tokens: 100 } } },
@@ -1836,7 +1836,7 @@ describe('where an acquired input came from', () => {
       // The ask, then the request the model made, then its output.
       null,
       null,
-      [['command', 'sed -n 1,40p /tmp/seat/AGENTS.md', 'exec']],
+      [['tool', null, 'exec']],
       null,
       // The arguments were written as a JSON string; no field in the parsed
       // object names a thing, so the set itself is the identity — quoted

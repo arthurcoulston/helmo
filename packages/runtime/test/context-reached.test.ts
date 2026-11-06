@@ -230,3 +230,77 @@ describe('what stayed in the context', () => {
     expect(text).toMatch(/obeyed: not determinable/);
   });
 });
+
+// Code-mode execution events are observations; code strings are not. These
+// fixtures deliberately put convincing reads in unexecuted code and hidden
+// event output so neither can become a false delivery.
+import { contextActions } from '../src/context-query.js';
+const codex = (steps: { code: string; events?: Record<string, unknown>[]; output?: unknown }[]): unknown[] => {
+  const out: unknown[] = [{ type: 'session_meta', payload: { id: SESSION, cwd: repo } }, { type: 'turn_context', payload: { model: 'test', turn_id: 't' } }];
+  out.push({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'task' }] } });
+  steps.forEach((s, i) => {
+    out.push({ type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id: `c${i}`, input: s.code } });
+    out.push({ type: 'token_usage_record', payload: { response_id: `r${i}`, usage: { input_tokens: 100 } } });
+    for (const item of s.events ?? []) out.push({ type: 'event_msg', payload: { type: 'item_completed', item } });
+    if (s.output !== undefined) out.push({ type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: `c${i}`, output: [{ type: 'input_text', text: JSON.stringify({ output: s.output }) }] } });
+  });
+  out.push({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'done' }] } });
+  out.push({ type: 'token_usage_record', payload: { response_id: 'last', usage: { input_tokens: 200 } } });
+  return out;
+};
+const commandEvent = (id: string, text = NOTES) => ({ type: 'CommandExecution', id, command: ['/bin/zsh', '-lc', 'cat skills/notes.md'], cwd: `file://${repo}`, status: 'completed', aggregated_output: text, exit_code: 0 });
+const actEvent = { type: 'McpToolCall', id: 'action', server: 'helmo', tool: 'helmo_create_ticket', arguments: { title: 'secret title', body: 'SECRET_BODY' }, status: 'completed', result: { content: [] } };
+
+describe('Codex nested execution and before-action reach', () => {
+  it('joins executed reads to decoded wrapper output and proves earlier arrival', () => {
+    const path = write('nested-before.jsonl', codex([
+      { code: 'text(await tools.exec_command(dynamicArgs));', events: [commandEvent('read')], output: NOTES },
+      { code: 'await tools.makeTicket(args);', events: [actEvent], output: 'created' },
+    ]));
+    const s = of(ask(path, ['skills/notes.md'], { before: 'action' }), 'skills/notes.md');
+    expect(s.verdict).toBe('reached_whole');
+    expect(s.deliveries[0]!.version!.sha256).toHaveLength(64);
+    expect(s.before_action!.verdict).toBe('reached_before');
+    const a = contextActions(path);
+    expect('error' in a).toBe(false);
+    expect(JSON.stringify(a)).not.toContain('SECRET_BODY');
+    expect(JSON.stringify(a)).not.toContain(NOTES);
+  });
+
+  it('a concurrent batch has unknown within-batch delivery ordering', () => {
+    const path = write('nested-batch.jsonl', codex([{ code: 'await Promise.all([read(),write()]);', events: [actEvent, commandEvent('read')], output: NOTES }]));
+    const s = of(ask(path, ['skills/notes.md'], { before: 'action' }), 'skills/notes.md');
+    expect(s.verdict).toBe('reached_whole');
+    expect(s.before_action!.verdict).toBe('unknown');
+    expect(s.before_action!.detail).toContain('same tool batch');
+  });
+
+  it('mentioned but unexecuted commands are opaque, never file reads', () => {
+    const path = write('nested-mention.jsonl', codex([{ code: `if(false) await tools.exec_command({cmd:'cat ${repo}/skills/notes.md'});`, output: 'nothing executed' }]));
+    const s = of(ask(path, ['skills/notes.md']), 'skills/notes.md');
+    expect(s.deliveries).toEqual([]);
+    expect(s.verdict).toBe('unknown');
+    const a = contextActions(path);
+    if ('error' in a) throw new Error(a.error);
+    expect(a.actions.map((a) => a.basis)).toEqual(['opaque_wrapper']);
+  });
+
+  it('unforwarded event output and missing wrapper results cannot prove delivery', () => {
+    for (const output of [undefined, 'result hidden']) {
+      const path = write(`hidden-${String(output)}.jsonl`, codex([{ code: 'await read();', events: [commandEvent('read')], output }]));
+      const s = of(ask(path, ['skills/notes.md']), 'skills/notes.md');
+      expect(s.verdict).not.toBe('reached_whole');
+      expect(s.deliveries.some((d) => d.extent === 'whole')).toBe(false);
+      if (output === undefined) expect(s.verdict).toBe('unknown');
+    }
+  });
+
+  it('compares a Claude direct action to the same earlier-delivery question', () => {
+    const path = write('claude-before.jsonl', session([
+      { tool: 'Read', use: { file_path: join(repo, 'skills/notes.md') }, result: NOTES },
+      { tool: 'Write', use: { file_path: '/tmp/result', content: 'result' }, result: 'ok' },
+    ]));
+    const s = of(ask(path, ['skills/notes.md'], { before: 't1' }), 'skills/notes.md');
+    expect(s.before_action!.verdict).toBe('reached_before');
+  });
+});

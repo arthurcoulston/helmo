@@ -1944,6 +1944,97 @@ const viewOf = (options: QueryOptions): View => ({
   verbatim: options.verbatim === true,
 });
 
+/** A recorded tool action, distinct from code merely mentioning a tool. No
+ * arguments or result content are exported unless verbatim was requested. */
+export interface ContextAction {
+  id: string;
+  tool: string;
+  basis: 'host_event' | 'direct_request' | 'opaque_wrapper';
+  parent_call_id: string | null;
+  issued_call: number | null;
+  target: string | null;
+  status: string | null;
+  evidence: string;
+  request: unknown;
+  cwd: string | null;
+}
+
+/** Uses the same bounded record reader and call arithmetic as contextAt.
+ * Never evaluates code. Codex item_completed events prove nested execution;
+ * they do NOT prove the script forwarded the result to the model. */
+export function contextActions(path: string, verbatim = false): { actions: ContextAction[]; source: TraceSource } | { error: string } {
+  const r = read(path);
+  if ('error' in r) return { error: r.error };
+  const actions: ContextAction[] = [];
+  const target = (args: unknown): string | null => {
+    if (!rec(args)) return null;
+    // Closed identifiers only; ticket bodies and commands never enter this view.
+    const t = str(args['ticket_id']);
+    return t !== null && /^H-\d+(?:@[A-Za-z0-9_.-]+)?$/.test(t) ? t : null;
+  };
+  if (r.harness === 'claude') {
+    const evo = claudeEvolution(indexClaude(r.entries), { chars: 0, verbatim: true });
+    for (const c of evo.changes) for (const part of c.added) for (const b of part.payload ?? []) {
+      if (!rec(b) || b['type'] !== 'tool_use' || typeof b['id'] !== 'string') continue;
+      if (actions.some((a) => a.id === b['id'])) continue;
+      actions.push({ id: b['id'], tool: str(b['name']) ?? '(unnamed)', basis: 'direct_request', parent_call_id: null,
+        issued_call: c.ordinal > 0 ? c.ordinal - 1 : null, target: target(b['input']), status: 'requested',
+        evidence: `tool_use in context at call ${c.ordinal}; issued by the preceding model call`, request: verbatim ? b['input'] : null, cwd: null });
+    }
+  } else {
+    const ix = indexCodex(r.entries);
+    const pending = new Map<string, { index: number; tool: string; args: unknown }>();
+    const requests = new Map<string, { index: number; tool: string; args: unknown }>();
+    const events: { item: Record<string, unknown>; line: number; parent: string | null }[] = [];
+    let index = 0;
+    const issued = (n: number): number | null => {
+      if (ix.calls.length === 0) return null;
+      const k = ix.calls.findIndex((c) => n >= c.inputs && n < c.before);
+      return k < 0 ? null : k;
+    };
+    for (const [line, e] of r.entries.entries()) {
+      const p = rec(e['payload']) ? e['payload'] : null;
+      if (!p) continue;
+      if (e['type'] === 'response_item') {
+        const id = str(p['call_id']);
+        if (id !== null && codexOutput(p)) pending.delete(id);
+        else if (id !== null && ('input' in p || 'arguments' in p)) {
+          const tool = [str(p['namespace']), str(p['name'])].filter(Boolean).join('/');
+          const req = { index, tool, args: acquiredArgs(p['input'] ?? p['arguments']) };
+          pending.set(id, req); requests.set(id, req);
+        }
+        index++;
+      } else if (e['type'] === 'event_msg' && p['type'] === 'item_completed' && rec(p['item'])) {
+        const item = p['item'];
+        if (item['type'] !== 'CommandExecution' && item['type'] !== 'McpToolCall') continue;
+        const id = str(item['id']);
+        const parent = id !== null && pending.has(id) ? id : pending.size === 1 && /^(?:functions[/.])?exec$/.test([...pending.values()][0]!.tool) ? [...pending.keys()][0]! : null;
+        events.push({ item, line, parent });
+      }
+    }
+    for (const { item, line, parent } of events) {
+      const req = parent === null ? undefined : requests.get(parent);
+      const cmd = item['command'];
+      const command = Array.isArray(cmd) && cmd.length === 3 && /^-(?:l?c)$/.test(String(cmd[1])) ? cmd[2] : cmd;
+      const args = item['type'] === 'CommandExecution' ? { command } : acquiredArgs(item['arguments']);
+      let cwd = str(item['cwd']) ?? ix.cwd;
+      if (cwd?.startsWith('file://')) { try { cwd = decodeURIComponent(new URL(cwd).pathname); } catch { cwd = null; } }
+      actions.push({ id: str(item['id']) ?? `event:${line}`, tool: item['type'] === 'CommandExecution' ? 'exec_command' : `${str(item['server']) ?? '?'}/${str(item['tool']) ?? '?'}`,
+        basis: 'host_event', parent_call_id: parent, issued_call: req ? issued(req.index) : null,
+        target: target(args), status: str(item['status']), evidence: `item_completed ${item['type']} at record line ${line + 1}${parent === null ? '; no unambiguous parent request' : '; parent is the sole pending request (or matching call id)'}`,
+        request: verbatim ? args : null, cwd });
+    }
+    for (const [id, req] of requests) {
+      if (events.some((e) => e.parent === id)) continue;
+      const wrapper = typeof req.args === 'string' && /^(?:functions[/.])?exec$/.test(req.tool);
+      actions.push({ id, tool: req.tool, basis: wrapper ? 'opaque_wrapper' : 'direct_request', parent_call_id: null,
+        issued_call: issued(req.index), target: target(req.args), status: 'requested',
+        evidence: wrapper ? 'exec request recorded; no nested execution events observed; code is not evidence of execution' : 'host response_item records this tool request', request: verbatim && !wrapper ? req.args : null, cwd: ix.cwd });
+    }
+  }
+  return { actions, source: r.source };
+}
+
 /** What was in the context of one model call, and where each part came from. */
 export function contextAt(path: string, ordinal: number, options: QueryOptions = {}): (ContextAt & { source: TraceSource }) | { error: string; source: TraceSource } {
   const r = read(path);

@@ -134,3 +134,28 @@ the instance roster.
 See [AGENT-INSTALL.md](../../AGENT-INSTALL.md) for the full install and mock-loop verification. Security
 issues should follow [SECURITY.md](../../SECURITY.md). Rev is available under the
 [MIT License](../../LICENSE).
+
+### Source delivery before a tool action
+
+`context-trace <seat> --launch <full-launch-id> --actions` lists recorded tool
+ids without arguments or result content. Then ask
+`context-trace <seat> --launch <full-launch-id> --reached --source <absolute-path> --before <action-id>`.
+Both accept `--json`; `--record <path>` is the equivalent for an existing host
+record without a launch receipt.
+
+Codex nested actions come from host `item_completed` execution events, never
+from evaluating or searching JavaScript for apparent tool calls. The reader
+joins an event to its matching call id or its sole pending wrapper; concurrent
+wrappers without that join keep an unknown issuing call. A script with no
+execution events stays opaque. Existing shell requests carrying `cmd` or
+`command` remain readable.
+
+Delivery is checked only against text returned in model-context results,
+including JSON envelopes emitted by code-mode `text()`. Event output that was
+never forwarded is not context. Results report whole/partial extent and known
+content hashes; a partial match names a candidate revision, not an exact one.
+`before_action` links earlier deliveries, or reports unknown when ordering or
+content cannot be established. Within one tool batch, completion order does
+not prove delivery to the model before another action. Arrival does not prove
+retention at the action or model obedience. Reach output omits raw commands,
+arguments and results; the existing explicit query/verbatim export is separate.

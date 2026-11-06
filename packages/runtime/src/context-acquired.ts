@@ -117,6 +117,7 @@ const SOURCE_FIELDS: { field: string; kind: AcquiredKind }[] = [
   { field: 'skill', kind: 'skill' },
   { field: 'url', kind: 'web' },
   { field: 'command', kind: 'command' },
+  { field: 'cmd', kind: 'command' },
   { field: 'subagent_type', kind: 'tool' },
   { field: 'pattern', kind: 'search' },
   { field: 'query', kind: 'search' },
@@ -230,7 +231,12 @@ export function acquiredInput(
       is_error: isError,
     };
   }
-  const { kind, source, field, basis } = named(request.args);
+  // Code-mode exec input is JavaScript, never a shell command. Nested
+  // execution is read from host events, not guessed from this source code.
+  const wrapper = typeof request.args === 'string' && /^(?:functions[/.])?exec$/.test(request.tool ?? '');
+  const { kind, source, field, basis } = wrapper
+    ? { kind: 'tool' as const, source: null, field: null, basis: 'no_source_field' as const }
+    : named(request.args);
   return {
     call_id: callId,
     tool: request.tool,

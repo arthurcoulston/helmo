@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { assertBuilt } from '../../../scripts/build.mjs';
 import { launchBrowser } from '../../work/scripts/browser.mjs';
@@ -11,7 +12,9 @@ import { env } from '../../cli/test/installation.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 assertBuilt(root);
 const { Store } = await import('../../work/dist/store.js');
-const dir = mkdtempSync(join(tmpdir(), 'helmo-work-lanes-'));
+const dir = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'helmo-work-lanes-'));
+mkdirSync(dir, { recursive: true });
+const axeSource = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 for (const name of ['work', 'roadmap', 'runtime']) mkdirSync(join(dir, name));
 const actor = { name: 'fixture', kind: 'orchestrator', model: 'fixture', version: 'fixture' };
 const builder = { ...actor, name: 'builder', kind: 'agent' };
@@ -74,6 +77,9 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${theme}/${width}: page overflow`);
     const clipped = await tr(unassigned).locator('[data-column="work"]').evaluate((cell) => [...cell.querySelectorAll('span')].filter((node) => node.textContent.includes('Routing:')).some((node) => node.getBoundingClientRect().right > innerWidth));
     assert.equal(clipped, false, `${theme}/${width}: routing outside viewport`);
+    await page.addScriptTag({ path: axeSource });
+    const audit = await page.evaluate(async () => (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'] })).violations);
+    assert.deepEqual(audit.map(({ id, nodes }) => ({ id, nodes: nodes.length })), [], `${theme}/${width}: accessibility`);
     await page.screenshot({ path: join(dir, `${theme}-${width}.png`), fullPage: true });
   }
   assert.deepEqual(errors, []);

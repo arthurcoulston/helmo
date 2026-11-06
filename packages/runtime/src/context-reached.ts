@@ -30,8 +30,9 @@
 //     version this machine can name: the launch receipt's retained copy, the
 //     file's recent commits and the working tree now. When none matches, the
 //     reading says so rather than reporting the current file.
-//   - RETAINED. Whether the delivering part was still in the LAST call's
-//     context, or left it, and at which compaction if one followed.
+//   - RETAINED. Per-call observations, losses bounded by the last positive
+//     and first complete negative observation, and later reacquisitions.
+//     A compaction is reported only when it falls inside that interval.
 //   - OBEYED. Never answered. Every figure here is about what was supplied,
 //     and the field says so on every source so a reader cannot infer it.
 //
@@ -44,7 +45,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative } from 'node:path';
 import type { AcquiredInput } from './context-acquired.js';
-import { contextActions, contextAt, contextEvolution, type ContextAction, type QueryPart } from './context-query.js';
+import { contextActions, contextCallReader, type ContextAt, type ContextAction, type QueryPart } from './context-query.js';
 import type { TraceSource } from './context-trace.js';
 import { readRetained, type StartupReceipt } from './startup-context.js';
 
@@ -105,6 +106,18 @@ export interface Delivery {
   retained_to_end: boolean | null;
   /** What happened to it, when it left. */
   left: string | null;
+  residence?: { call: number; present: boolean | null; evidence: string }[];
+  /** A loss is bounded by calls, not attributed to an arbitrary later
+   * compaction. Unknown intermediate calls widen the interval. */
+  losses?: { after_call: number; by_call: number; compactions: number[]; evidence: string }[];
+}
+
+export interface Availability {
+  call: number;
+  at: string | null;
+  state: 'whole' | 'whole_body' | 'partial' | 'not_observed' | 'unknown';
+  version: KnownVersion | null;
+  evidence: string[];
 }
 
 export type ReachVerdict = 'reached_whole' | 'reached_body' | 'reached_partial' | 'mentioned_only' | 'not_in_record' | 'unknown';
@@ -119,9 +132,13 @@ export interface SourceReach {
    *  what it handed over and whether the host confirmed the bytes. */
   launch: { claim: string; role: string; sha256: string | null; host_confirmed: boolean | null } | null;
   deliveries: Delivery[];
+  availability?: Availability[];
+  /** A transcript summary is recorded evidence, not proof it was in a call.
+   * A mention or excerpt is never promoted to full source text. */
+  summaries?: { call: number; at: string | null; extent: Extent; mentions_path: boolean; evidence: string }[];
   verdict: ReachVerdict;
   detail: string;
-  before_action?: { verdict: 'reached_before' | 'not_observed_before' | 'unknown'; detail: string; deliveries: number[] };
+  before_action?: { verdict: 'reached_before' | 'not_observed_before' | 'unknown'; detail: string; deliveries: number[]; availability: Availability | null };
   obeyed: 'not_determinable';
 }
 
@@ -346,15 +363,16 @@ export function contextReach(
 
   if (recordPath === null) return unknownAll(opts.recordMissing ?? 'no host record for this session was found, so nothing can be said about what reached it after launch', null);
 
-  const evo = contextEvolution(recordPath, { verbatim: true });
-  if ('error' in evo) return unknownAll(`the host record could not be read: ${evo.error}`, evo.source);
+  const reader = contextCallReader(recordPath, { verbatim: true });
+  if ('error' in reader) return unknownAll(`the host record could not be read: ${reader.error}`, reader.source);
+  const evo = reader.evolution();
   const actionRead = contextActions(recordPath, true);
   const actions = 'error' in actionRead ? [] : actionRead.actions;
   const action = opts.before === undefined ? null : actions.find((a) => a.id === opts.before);
   if (opts.before !== undefined && action === undefined) return { error: `no recorded action with id ${opts.before}; use --actions to list action ids` };
-  const last = evo.changes.length - 1;
-  const first = last >= 0 ? contextAt(recordPath, 0, { chars: Infinity }) : null;
-  const end = last >= 0 ? contextAt(recordPath, last, { chars: Infinity }) : null;
+  const last = reader.calls - 1;
+  const first = last >= 0 ? reader.at(0) : null;
+  const end = last >= 0 ? reader.at(last) : null;
   const firstOk = first !== null && !('error' in first) ? first : null;
   const endOk = end !== null && !('error' in end) ? end : null;
 
@@ -368,6 +386,13 @@ export function contextReach(
   const orphaned = allParts.flatMap((p) => p.acquired ?? []).filter((a) => a.basis === 'request_absent').length;
   if (orphaned > 0) unsafe.push(`${orphaned} tool result(s) have no readable request, so what they fetched is unknown`);
   if (endOk === null) unsafe.push('the last call\'s context could not be read');
+  const missingInput = new Set<string>();
+  for (let i = 0; i < reader.calls; i++) {
+    const call = reader.at(i);
+    if ('error' in call) missingInput.add(call.error);
+    else for (const gap of call.unobserved) missingInput.add(gap);
+  }
+  unsafe.push(...missingInput);
   if (actions.some((a) => a.basis === 'opaque_wrapper')) unsafe.push('exec code has no observed nested execution metadata; mentioned commands are not executions');
   const outputIds = new Set(allParts.flatMap((p) => p.acquired ?? []).map((a) => a.call_id));
   if (actions.some((a) => a.basis === 'host_event' && (a.parent_call_id === null || !outputIds.has(a.parent_call_id)))) unsafe.push('nested execution has no unambiguously joined model-context result');
@@ -377,13 +402,6 @@ export function contextReach(
   const completeness = unsafe.length === 0 ? null : unsafe.join('; ');
 
   const compactions = evo.changes.filter((c) => c.compaction !== null).map((c) => c.ordinal);
-  const endCalls = new Set((endOk?.parts ?? []).flatMap((p) => (p.acquired ?? []).map((a) => a.call_id)).filter((x): x is string => x !== null));
-  const retention = (callId: string | null, entered: number): { retained_to_end: boolean | null; left: string | null } => {
-    if (endOk === null || callId === null) return { retained_to_end: null, left: null };
-    if (endCalls.has(callId)) return { retained_to_end: true, left: null };
-    const k = compactions.find((c) => c > entered);
-    return { retained_to_end: false, left: k === undefined ? 'not in the last call\'s context, and no compaction boundary is recorded after it entered' : `left the context at the compaction recorded at call ${k}` };
-  };
 
   const acquisitions: Acquisition[] = [];
   const seen = new Set<string>();
@@ -411,6 +429,41 @@ export function contextReach(
   const sources: SourceReach[] = questions.map((q) => {
     const known = versionsOf.get(q.path)!;
     const deliveries: Delivery[] = [];
+    const availability: Availability[] = [];
+    const matchesByText = new Map<string, ReturnType<typeof matchContent>>();
+    const match = (text: string) => {
+      let m = matchesByText.get(text);
+      if (!m) { m = matchContent(text, known.texts); matchesByText.set(text, m); }
+      return m;
+    };
+    const places = (call: ContextAt) => [
+      ...(call.instructions?.blocks ?? []).map((b, i) => ({ where: `instruction block ${i} (${b.sha256})`, text: b.text ?? '' })),
+      ...call.parts.flatMap((p) => [
+        { where: `message ${p.slot} (${p.origin}; ${p.via.join(', ')}${p.caveat ? `; ${p.caveat}` : ''})`, text: p.text ?? '' },
+        ...(p.acquired ?? []).map((a) => ({ where: `message ${p.slot}, result ${a.call_id} (${p.origin}; ${p.via.join(', ')}${p.caveat ? `; ${p.caveat}` : ''})`, text: resultText(p.payload, a.call_id) ?? '' })),
+      ]),
+    ];
+    const recordIncomplete = evo.source.truncated || evo.source.unparseable > 0;
+    const observe = (call: ContextAt): Availability => {
+      const matches = places(call).map((p) => ({ ...p, m: match(p.text) })).filter((p) => p.m.extent !== 'none');
+      const rank = { whole: 3, whole_body: 2, partial: 1, none: 0 };
+      matches.sort((a, b) => rank[b.m.extent] - rank[a.m.extent]);
+      const best = matches[0];
+      const gaps = [...call.unobserved, ...(recordIncomplete ? ['the record is truncated or has unparseable lines'] : []), ...(known.texts.length === 0 ? ['no known source version is readable'] : [])];
+      return { call: call.ordinal, at: call.at,
+        state: best ? best.m.extent as Availability['state'] : gaps.length > 0 ? 'unknown' : 'not_observed',
+        version: best?.m.version ?? null,
+        evidence: [...matches.map((p) => `${p.where}: ${p.m.evidence}`), ...gaps],
+      };
+    };
+    const summaries = evo.changes.filter((c) => c.compaction !== null).map((c) => {
+      const text = c.compaction!.replacement_text;
+      const match = text === null ? null : matchContent(text, known.texts);
+      return { call: c.ordinal, at: c.compaction!.at, extent: match?.extent ?? 'unknown' as Extent,
+        mentions_path: text !== null && (text.includes(q.path) || text.includes(q.path.split('/').at(-1)!)),
+        evidence: text === null ? 'no separate boundary-summary text is readable here; replacement items, where recorded, are inspected in call availability'
+          : `the boundary's recorded summary only (not a call input): ${match!.evidence}` };
+    });
 
     // At launch: the version's bytes in the first call's instructions or its
     // messages. The host decides what a discovered file becomes, so the bytes
@@ -435,18 +488,11 @@ export function contextReach(
       }
       if (found !== null) {
         const { m } = found;
-        const body = m.version === null ? null : known.texts.find((x) => x.v === m.version)!.text;
-        const needle = body === null ? null
-          : m.extent === 'whole_body' ? body.replace(/^---\n[\s\S]*?\n---\n+/, '').replace(/\n+$/, '')
-          : body.replace(/\n+$/, '');
-        const stillThere = endOk === null || needle === null || m.extent === 'partial' ? null
-          : [...(endOk.instructions?.blocks ?? []).map((b) => b.text ?? ''), ...endOk.parts.map((p) => p.text ?? '')].some((t) => t.includes(needle));
         deliveries.push({
           route: 'startup', call_id: null, tool: null, entered: 0, request: null,
           shape: `at launch, in ${found.where}`,
           extent: m.extent, version: m.version, evidence: m.evidence,
-          retained_to_end: stillThere,
-          left: stillThere === false ? (compactions.length > 0 ? `left the context at the compaction recorded at call ${compactions[0]}` : 'not in the last call\'s context') : null,
+          retained_to_end: null, left: null,
         });
       }
     }
@@ -467,8 +513,7 @@ export function contextReach(
         if (hit) { route = 'command'; shape = commandShape(input.source, hit.segment); }
       }
       if (shape === null) continue;
-      const { retained_to_end, left } = retention(input.call_id, entered);
-      const base = { route, call_id: input.call_id, tool: input.tool, entered, request: input.source, shape, retained_to_end, left };
+      const base = { route, call_id: input.call_id, tool: input.tool, entered, request: input.source, shape, retained_to_end: null, left: null };
       if (shape === 'a whole-file write' || shape === 'an edit') {
         deliveries.push({ ...base, extent: input.is_error === true ? 'failed' : 'write', version: null, evidence: input.is_error === true ? 'the host marked the result an error: nothing was written' : 'the session wrote to it; a write delivers no content of the file', retained_to_end: null, left: null });
         continue;
@@ -484,6 +529,51 @@ export function contextReach(
       }
       const m = matchContent(text, known.texts);
       deliveries.push({ ...base, extent: m.extent, version: m.version, evidence: m.evidence });
+    }
+
+    // Inspect every call, including calls BEFORE a compaction. A final hit
+    // cannot erase an earlier loss, and a final miss cannot date it.
+    for (let i = 0; i < reader.calls; i++) {
+      const call = reader.at(i);
+      if ('error' in call) {
+        availability.push({ call: i, at: null, state: 'unknown', version: null, evidence: [call.error] });
+        continue;
+      }
+      availability.push(observe(call));
+      for (const d of deliveries) {
+        if (d.entered === null || d.entered > i || !['whole', 'whole_body', 'partial'].includes(d.extent)) continue;
+        // Startup is tracked by its exact matched bytes; a tool delivery by
+        // both call id AND returned bytes, so a rewritten result is not retained.
+        const original = acquisitions.find((a) => a.input.call_id === d.call_id);
+        const originalText = original ? resultText(original.part.payload, d.call_id) : null;
+        const vtext = known.texts.find((v) => v.v === d.version)?.text ?? null;
+        const needle = vtext === null ? null : (d.extent === 'whole_body' ? vtext.replace(/^---\n[\s\S]*?\n---\n+/, '') : vtext).replace(/\n+$/, '');
+        const present = d.route === 'startup'
+          ? needle !== null && d.extent !== 'partial' && places(call).some((p) => matchContent(p.text, [{ v: d.version!, text: needle }]).extent === 'whole')
+          : call.parts.some((p) => (p.acquired ?? []).some((a) => a.call_id === d.call_id) && originalText !== null && resultText(p.payload, d.call_id) === originalText);
+        const unknown = recordIncomplete || call.unobserved.length > 0 || (d.route === 'startup' && (needle === null || d.extent === 'partial'));
+        (d.residence ??= []).push({ call: i, present: present ? true : unknown ? null : false,
+          evidence: present ? (d.route === 'startup' ? 'matched startup bytes are in this call' : 'this call holds the same tool result id and returned content')
+            : unknown ? `retention cannot be determined: ${[...call.unobserved, ...(recordIncomplete ? ['record incomplete'] : []), ...(d.route === 'startup' && d.extent === 'partial' ? ['startup extent is partial'] : [])].join('; ')}`
+            : 'this complete call does not hold the delivering content' });
+      }
+    }
+    for (const d of deliveries) {
+      let lastPresent: number | null = null;
+      let missing = false;
+      d.losses = [];
+      for (const o of d.residence ?? []) {
+        if (o.present === true) { lastPresent = o.call; missing = false; }
+        else if (o.present === false && lastPresent !== null && !missing) {
+          d.losses.push({ after_call: lastPresent, by_call: o.call,
+            compactions: compactions.filter((k) => k > lastPresent! && k <= o.call),
+            evidence: `present at call ${lastPresent}; not observed at call ${o.call}; intermediate unknown calls do not establish a loss boundary` });
+          missing = true;
+        }
+      }
+      d.retained_to_end = d.residence?.at(-1)?.present ?? null;
+      const loss = d.losses[0];
+      d.left = loss ? `no longer observed between calls ${loss.after_call} and ${loss.by_call}${loss.compactions.length > 0 ? `; compaction recorded at call ${loss.compactions.join(', ')} in that interval` : '; no compaction recorded in that interval'}` : null;
     }
 
     const read = deliveries.filter((d) => d.extent === 'whole' || d.extent === 'whole_body' || d.extent === 'partial');
@@ -508,9 +598,9 @@ export function contextReach(
       verdict = 'mentioned_only';
       detail = `named by ${deliveries.length} request(s), none returning its content: ${deliveries.map((d) => `${d.shape} (${d.extent})`).join('; ')}`;
 
-    } else if (completeness !== null) {
+    } else if (completeness !== null || availability.some((o) => o.state === 'unknown')) {
       verdict = 'unknown';
-      detail = `not found in what is readable, and the record cannot support an absence: ${completeness}`;
+      detail = `not found in what is readable, and the record cannot support an absence: ${completeness ?? 'some call inputs are incomplete; see availability evidence'}`;
     } else {
       verdict = 'not_in_record';
       detail = `no request named it and no known version's bytes are in the first call's context; the record was read whole with every part readable (${known.versions.length} version(s) looked for)`;
@@ -518,23 +608,24 @@ export function contextReach(
     if (read.length > 0 && read.every((d) => d.version === null)) detail += '; the bytes match no version known here';
     let before_action: SourceReach['before_action'];
     if (opts.before !== undefined) {
+      const atAction = action?.issued_call == null ? null : availability.find((o) => o.call === action.issued_call) ?? null;
       const prior = read.flatMap((d) => d.entered !== null && action?.issued_call != null && d.entered <= action.issued_call ? [deliveries.indexOf(d)] : []);
       const sameBatch = deliveries.some((d) => (action?.parent_call_id != null && d.call_id === action.parent_call_id)
         || (action?.basis === 'direct_request' && action.issued_call != null && d.route !== 'startup' && d.entered === action.issued_call + 1));
       before_action = prior.length > 0
-        ? { verdict: 'reached_before', detail: 'these deliveries entered model context no later than the call that issued the action; this proves arrival, not retention or obedience; see each extent and revision', deliveries: prior }
+        ? { verdict: 'reached_before', detail: 'these deliveries entered model context no later than the call that issued the action; arrival is historical; availability reports the issuing call separately and proves no obedience', deliveries: prior, availability: atAction }
         : { verdict: sameBatch || completeness !== null || action?.issued_call == null || action?.basis === 'opaque_wrapper' ? 'unknown' : 'not_observed_before',
           detail: sameBatch ? 'source output and action belong to the same tool batch; completion order does not establish delivery to the model before the nested action'
             : action?.issued_call == null ? 'the action has no known issuing model call'
-            : completeness !== null ? `no earlier delivery proved; ${completeness}` : 'no source delivery observed in the context that issued the action', deliveries: [] };
+            : completeness !== null ? `no earlier delivery proved; ${completeness}` : 'no source delivery observed in the context that issued the action', deliveries: [], availability: atAction };
     }
-    return { path: q.path, configured: q.configured, versions: known.versions, versions_note: known.note, launch: launchFor(q.path), deliveries, verdict, detail, ...(before_action ? { before_action } : {}), obeyed: 'not_determinable' };
+    return { path: q.path, configured: q.configured, versions: known.versions, versions_note: known.note, launch: launchFor(q.path), deliveries, availability, summaries, verdict, detail, ...(before_action ? { before_action } : {}), obeyed: 'not_determinable' };
   });
 
   return {
     session_id: endOk?.session_id ?? firstOk?.session_id ?? evo.session_id,
     harness: evo.harness,
-    calls: evo.changes.length,
+    calls: reader.calls,
     source: evo.source,
     completeness,
     actions: actions.map((a) => ({ ...a, request: null })),
@@ -568,8 +659,16 @@ export function renderContextReach(r: ContextReach): string {
     out.push(`  configured: ${s.configured.join(', ') || '—'}${s.launch ? `; launch receipt: ${s.launch.claim === s.launch.role ? s.launch.claim : `${s.launch.claim} ${s.launch.role}`}${s.launch.host_confirmed === null ? '' : s.launch.host_confirmed ? ', host confirmed the bytes' : ', host did NOT confirm the bytes'}` : ''}`);
     out.push(`  ${s.detail}`);
     if (s.before_action) out.push(`  before ${r.action?.tool ?? '?'} (${r.action?.id ?? '?'}): ${s.before_action.verdict} — ${s.before_action.detail}`);
+    if (s.before_action?.availability) out.push(`    issuing call ${s.before_action.availability.call}: ${s.before_action.availability.state}`);
+    for (const [i, o] of (s.availability ?? []).entries()) {
+      const previous = s.availability?.[i - 1];
+      if (previous?.state === o.state && previous.version?.sha256 === o.version?.sha256) continue;
+      out.push(`  availability at call ${o.call}: ${o.state}${o.version ? ` (${o.version.label})` : ''}`);
+      for (const e of o.evidence) out.push(`    ${e}`);
+    }
+    for (const summary of s.summaries ?? []) out.push(`  summary recorded at boundary call ${summary.call}: ${summary.extent}${summary.mentions_path ? ', mentions source path' : ''}; ${summary.evidence}`);
     for (const d of s.deliveries) {
-      out.push(`  - call ${d.entered ?? '?'}: ${d.shape} -> ${d.extent}${d.version ? ` (${d.version.label}, sha256 ${d.version.sha256.slice(0, 12)})` : ''}${d.retained_to_end === true ? ', still in context at the end' : d.retained_to_end === false ? `, ${d.left}` : ''}`);
+      out.push(`  - call ${d.entered ?? '?'}: ${d.shape} -> ${d.extent}${d.version ? ` (${d.version.label}, sha256 ${d.version.sha256.slice(0, 12)})` : ''}${d.retained_to_end === true ? ', observed in context at the end' : d.retained_to_end === false ? ', not observed in the last call' : ', final retention unknown'}${d.left ? `; ${d.left}` : ''}`);
       out.push(`      ${d.evidence}`);
     }
     out.push(`  versions known: ${s.versions.map((v) => v.label).join(', ') || 'none'}${s.versions_note ? ` (${s.versions_note})` : ''}`);

@@ -218,7 +218,7 @@ describe('what stayed in the context', () => {
     ], { compactAfter: 1 })), ['skills/notes.md', 'short.md']);
     const notes = of(r, 'skills/notes.md').deliveries[0]!;
     expect(notes.retained_to_end).toBe(false);
-    expect(notes.left).toBe('left the context at the compaction recorded at call 2');
+    expect(notes.left).toBe('no longer observed between calls 1 and 2; compaction recorded at call 2 in that interval');
     expect(of(r, 'short.md').deliveries[0]!.retained_to_end).toBe(true);
   });
 
@@ -228,6 +228,96 @@ describe('what stayed in the context', () => {
     expect(text).toMatch(/^reached_whole +\S*skills\/notes\.md$/m);
     expect(text).toMatch(/^not_in_record +\S*never\.md$/m);
     expect(text).toMatch(/obeyed: not determinable/);
+  });
+});
+
+/** One observed loss BEFORE any compaction, a new read, an unreadable
+ * intermediate call, and a second boundary. The summaries deliberately differ. */
+function multiBoundary(): unknown[] {
+  const out = session([{ tool: 'Read', use: { file_path: join(repo, 'skills/notes.md') }, result: numbered(NOTES) }], { startup: FRONT });
+  const blob = (hash: string, role: string, content: unknown[]) => out.push({ type: 'api-request-blob', sessionId: SESSION, hash, message: { role, content } });
+  const req = (i: number, base: string | null, keep: number, tail: string[]) => out.push({ type: 'api-request', sessionId: SESSION, id: `r${i}`, shapeHash: 's0', timestamp: `2026-11-05T15:00:${20 + i}.000Z`, ...(base === null ? {} : { base }), keep, tail });
+  const boundary = (i: number, text: string) => {
+    out.push({ type: 'system', subtype: 'compact_boundary', timestamp: `2026-11-05T15:00:${20 + i - 1}.500Z`, compactMetadata: { trigger: 'auto' } });
+    out.push({ type: 'user', isCompactSummary: true, message: { content: text } });
+  };
+  blob('task', 'user', [{ type: 'text', text: 'do the next task' }]);
+  req(2, null, 0, ['task']); // drops startup AND notes, no compaction
+  boundary(3, 'Remember skills/notes.md, which covers writing memory.');
+  blob('summary1', 'user', [{ type: 'text', text: 'Remember skills/notes.md, which covers writing memory.' }]);
+  blob('action', 'assistant', [{ type: 'tool_use', id: 'act', name: 'Write', input: { file_path: join(repo, 'output.md'), content: 'done' } }]);
+  req(3, null, 0, ['summary1', 'action']);
+  blob('a2', 'assistant', [{ type: 'tool_use', id: 't2', name: 'Read', input: { file_path: join(repo, 'skills/notes.md') } }]);
+  blob('u2', 'user', [{ type: 'tool_result', tool_use_id: 't2', content: numbered(NOTES) }]);
+  req(4, 'r3', 2, ['a2', 'u2']); // reacquisition
+  req(5, 'unrecorded', 8, ['missing-blob']);
+  req(6, null, 0, ['task']); // first established absence since call 4
+  boundary(7, NOTES.split('\n')[0]!); // excerpt, never whole
+  blob('summary2', 'user', [{ type: 'text', text: NOTES.split('\n')[0]! }]);
+  req(7, null, 0, ['summary2']);
+  req(8, 'r7', 1, ['a0', 'u0']); // original delivery returns
+  boundary(9, 'the session is finished'); // no model call after this boundary
+  return out;
+}
+
+describe('time of loss and reacquisition (GP H-2588)', () => {
+  it('does not move a pre-compaction loss to a later boundary or erase it on return', () => {
+    const r = ask(write('multi-boundary.jsonl', multiBoundary()), ['skills/notes.md', 'CLAUDE.md'], { before: 'act' });
+    expect(r.calls).toBe(9); // trailing boundary is not a model call
+    const notes = of(r, 'skills/notes.md');
+    expect(notes.deliveries).toHaveLength(2);
+    expect(notes.deliveries[0]!.retained_to_end).toBe(true);
+    expect(notes.deliveries[0]!.losses).toEqual([expect.objectContaining({ after_call: 1, by_call: 2, compactions: [] })]);
+    expect(notes.deliveries[0]!.left).toContain('no compaction recorded in that interval');
+    expect(notes.deliveries[1]!.losses).toEqual([expect.objectContaining({ after_call: 4, by_call: 6, compactions: [] })]);
+    expect(notes.deliveries[1]!.residence!.find((o) => o.call === 5)!.present).toBeNull();
+    expect(notes.availability!.map((o) => o.state)).toEqual(['not_observed', 'whole', 'not_observed', 'not_observed', 'whole', 'unknown', 'not_observed', 'partial', 'whole']);
+    expect(notes.before_action!.verdict).toBe('reached_before');
+    expect(notes.before_action!.availability!.call).toBe(2);
+    expect(notes.before_action!.availability!.state).toBe('not_observed');
+    expect(of(r, 'CLAUDE.md').deliveries[0]!.losses![0]).toMatchObject({ after_call: 1, by_call: 2, compactions: [] });
+    expect(notes.summaries!.map((s) => s.extent)).toEqual(['none', 'partial', 'none']);
+    expect(notes.summaries![0]!.mentions_path).toBe(true);
+    expect(renderContextReach(r)).toContain('issuing call 2: not_observed');
+  });
+
+  it('keeps full positive observations but refuses negative retention over malformed records', () => {
+    const path = write('incomplete-multi.jsonl', multiBoundary());
+    // An unparseable event might hide an earlier input or boundary.
+    writeFileSync(path, '\nnot-json\n', { flag: 'a' });
+    const notes = of(ask(path, ['skills/notes.md']), 'skills/notes.md');
+    expect(notes.availability![1]!.state).toBe('whole');
+    expect(notes.availability![2]!.state).toBe('unknown');
+    expect(notes.deliveries[0]!.losses).toEqual([]);
+    expect(notes.deliveries[0]!.residence!.find((o) => o.call === 2)!.present).toBeNull();
+  });
+
+  it('reads Codex replacement history at each boundary and leaves missing replacement unknown', () => {
+    const message = (text: string) => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+    const usage = () => ({ type: 'token_usage_record', payload: { usage: { input_tokens: 100 } } });
+    const entries: unknown[] = [
+      { type: 'session_meta', payload: { id: SESSION, cwd: repo } },
+      { type: 'world_state', payload: { full: true, state: { agents_md: { text: 'host instructions' } } } },
+      { type: 'turn_context', payload: { turn_id: 'fixture' } },
+      { type: 'response_item', payload: message(NOTES) }, usage(),
+      { type: 'compacted', payload: { replacement_history: [message('Remember skills/notes.md')] } }, usage(),
+      { type: 'response_item', payload: message(NOTES) }, usage(),
+      { type: 'compacted', payload: {} }, usage(),
+    ];
+    const s = of(ask(write('codex-boundaries.jsonl', entries), ['skills/notes.md']), 'skills/notes.md');
+    expect(s.availability!.map((o) => o.state)).toEqual(['whole', 'not_observed', 'whole', 'unknown']);
+    expect(s.deliveries[0]!.losses![0]).toMatchObject({ after_call: 0, by_call: 1, compactions: [1] });
+    expect(s.availability![3]!.evidence).toContain('the replacement history is missing');
+  });
+
+  it('does not claim complete absence over an empty missing chain between readable calls', () => {
+    const entries = session([]);
+    entries.push({ type: 'api-request', id: 'r1', sessionId: SESSION, shapeHash: 's0', base: 'not-retained', keep: 3, tail: [] });
+    entries.push({ type: 'api-request', id: 'r2', sessionId: SESSION, shapeHash: 's0', keep: 0, tail: ['m0', 'm1'] });
+    const r = ask(write('missing-middle.jsonl', entries), ['never.md']);
+    expect(r.completeness).toContain('the base message list is missing');
+    expect(r.sources[0]!.verdict).toBe('unknown');
+    expect(r.sources[0]!.availability!.map((o) => o.state)).toEqual(['not_observed', 'unknown', 'not_observed']);
   });
 });
 

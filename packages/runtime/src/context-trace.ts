@@ -368,6 +368,8 @@ export interface ClaudeIndex {
   compactions: TraceCompaction[];
   summaryBytes: number | null;
   summaryText: string | null;
+  /** Each boundary's own summary. Never reuse the final summary earlier. */
+  summaries: Map<TraceCompaction, string>;
   /** The exact message list of one call, or null where the chain hits a base
    *  this record does not hold. */
   listFor: (r: Record<string, unknown>) => string[] | null;
@@ -391,6 +393,7 @@ export function indexClaude(entries: Record<string, unknown>[]): ClaudeIndex {
   const models = new Set<string>();
   let summaryBytes: number | null = null;
   let summaryText: string | null = null;
+  const summaries = new Map<TraceCompaction, string>();
   const shapeTexts = new Map<string, ClaudeShapeText>();
 
   for (const e of entries) {
@@ -469,7 +472,11 @@ export function indexClaude(entries: Record<string, unknown>[]): ClaudeIndex {
     } else if (e['isCompactSummary'] === true) {
       const message = e['message'];
       const content = record(message) ? message['content'] : null;
-      if (typeof content === 'string') { summaryBytes = bytes(content); summaryText = content; }
+      if (typeof content === 'string') {
+        summaryBytes = bytes(content); summaryText = content;
+        const boundary = compactions.at(-1);
+        if (boundary && !summaries.has(boundary)) summaries.set(boundary, content);
+      }
     } else if ((type === 'user' || type === 'assistant') && record(e['message']) && e['isSidechain'] !== true) {
       // The host's own narrative of the session, and the place the content of
       // the messages it kept no blob for actually is. A sidechain entry is a
@@ -644,6 +651,7 @@ export function indexClaude(entries: Record<string, unknown>[]): ClaudeIndex {
     compactions,
     summaryBytes,
     summaryText,
+    summaries,
     listFor,
     reconstructedFor,
     recovery,

@@ -208,6 +208,9 @@ export interface ContextAt {
   host_tokens: { input: number | null; cached: number | null; basis: string } | null;
   /** Which call, and how many the session made. */
   ordinal: number;
+  /** Missing input that prevents a negative content finding at this call.
+   * Positive plaintext matches remain evidence even when other input is missing. */
+  unobserved: string[];
   of: number;
   at: string | null;
   model: string | null;
@@ -596,6 +599,11 @@ function claudeAt(ix: ClaudeIndex, ordinal: number, view: View): ContextAt | { e
     // as absent rather than as our own byte total dressed up as tokens.
     host_tokens: null,
     ordinal,
+    unobserved: [
+      ...(list === null ? ['the base message list is missing'] : []),
+      ...(claudeInstructions(ix, shapeRef, view) === null ? ['the instruction shape is missing'] : []),
+      ...(parts.some((p) => p.origin === 'unreadable') ? ['message content is unreadable'] : []),
+    ],
     of: ix.requests.length,
     at: str(r['timestamp']),
     model: params ? str(params['model']) : null,
@@ -667,11 +675,12 @@ function claudeEvolution(ix: ClaudeIndex, view: View): ContextEvolution {
     let compaction: ContextChange['compaction'] = null;
     if (pending.length > 0 && at !== null && (pending[0]!.at === null || pending[0]!.at <= at)) {
       const c = pending.shift()!;
-      const { text, truncated } = clip(ix.summaryText ?? '', view.chars);
+      const summary = ix.summaries.get(c) ?? null;
+      const { text, truncated } = clip(summary ?? '', view.chars);
       compaction = {
         ...c,
-        replacement_text: ix.summaryText === null ? null : text,
-        replacement_truncated: ix.summaryText === null ? false : truncated,
+        replacement_text: summary === null ? null : text,
+        replacement_truncated: summary === null ? false : truncated,
       };
     }
 
@@ -712,7 +721,8 @@ function claudeEvolution(ix: ClaudeIndex, view: View): ContextEvolution {
   // A boundary after the last call still happened, and dropping it would lose
   // the one compaction a session that ended on it ever had.
   for (const c of pending) {
-    const { text, truncated } = clip(ix.summaryText ?? '', view.chars);
+    const summary = ix.summaries.get(c) ?? null;
+    const { text, truncated } = clip(summary ?? '', view.chars);
     changes.push({
       ordinal: ix.requests.length,
       at: c.at,
@@ -722,7 +732,7 @@ function claudeEvolution(ix: ClaudeIndex, view: View): ContextEvolution {
       previously: null,
       instructions: null,
       host_input_tokens: null,
-      compaction: { ...c, replacement_text: ix.summaryText === null ? null : text, replacement_truncated: ix.summaryText === null ? false : truncated },
+      compaction: { ...c, replacement_text: summary === null ? null : text, replacement_truncated: summary === null ? false : truncated },
       notable: [`compaction (${c.trigger ?? 'trigger unrecorded'}) after the last model call in this record`],
     });
   }
@@ -1514,6 +1524,13 @@ function codexAt(ix: CodexIndex, ordinal: number, view: View): ContextAt | { err
       basis: `the host's own usage record for response ${usage.response_id ?? '(unrecorded)'}, in its units; the cached figure is of that input, not additional to it`,
     },
     ordinal,
+    unobserved: [
+      ...(codexBaseShort(ix, ordinal, byUsage) ? ['the earlier thread segment is missing'] : []),
+      ...(compaction !== null && compaction.replacement_items.length === 0 ? ['the replacement history is missing'] : []),
+      ...(parts.some((p) => p.origin === 'unreadable') ? ['item plaintext is unreadable'] : []),
+      ...(codexInstructionsAt(ix, call.before, view) === null ? ['the instruction state is missing'] : []),
+      ...(deltasBefore.length > 0 ? ['instruction deltas are not reconstructed'] : []),
+    ],
     of,
     at: call.at,
     model: turn.model,
@@ -2037,11 +2054,30 @@ export function contextActions(path: string, verbatim = false): { actions: Conte
 
 /** What was in the context of one model call, and where each part came from. */
 export function contextAt(path: string, ordinal: number, options: QueryOptions = {}): (ContextAt & { source: TraceSource }) | { error: string; source: TraceSource } {
+  const reader = contextCallReader(path, options);
+  return 'error' in reader ? reader : reader.at(ordinal);
+}
+
+/** A bounded, immutable read indexed once for callers comparing many calls.
+ * No new collector or alternate reconstruction: these are the same At and
+ * Evolution readers used by the individual operator commands. */
+export function contextCallReader(path: string, options: QueryOptions = {}) {
   const r = read(path);
   if ('error' in r) return r;
   const view = viewOf(options);
-  const answer = r.harness === 'claude' ? claudeAt(indexClaude(r.entries), ordinal, view) : codexAt(indexCodexRecord(path, r.entries), ordinal, view);
-  return 'error' in answer ? { error: answer.error, source: r.source } : { ...answer, source: r.source };
+  const claude = r.harness === 'claude' ? indexClaude(r.entries) : null;
+  const codex = claude === null ? indexCodexRecord(path, r.entries) : null;
+  return {
+    source: r.source,
+    calls: claude !== null ? claude.requests.length : codex!.calls.length || codex!.turns.length,
+    at(ordinal: number): ReturnType<typeof contextAt> {
+      const answer = claude !== null ? claudeAt(claude, ordinal, view) : codexAt(codex!, ordinal, view);
+      return 'error' in answer ? { error: answer.error, source: r.source } : { ...answer, source: r.source };
+    },
+    evolution() {
+      return { ...(claude !== null ? claudeEvolution(claude, view) : codexEvolution(codex!, view)), source: r.source };
+    },
+  };
 }
 
 /** What changed through the run: what each call added, what the host dropped,

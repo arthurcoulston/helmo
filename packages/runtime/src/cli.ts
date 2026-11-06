@@ -199,7 +199,8 @@ const COMMAND_HELP: Record<string, string> = {
     + `   or: --reached [--source <path>]...  whether each source the launch names (and each --source)\n`
     + `                        reached the session: whole or partial, which version, still there at the end\n`
     + `   or: --actions       recorded tool action ids without arguments or results\n`
-    + `       --reached --before <action-id>  delivery before a recorded action\n`
+    + `       --reached --before <action-id>  historical arrival and source availability at the issuing call\n`
+    + `                        includes per-call availability, bounded loss intervals and recorded summaries\n`
     + `       [--chars <n>|--full|--json]\n`
     + `       [--verbatim]       with --json: every part's retained content blocks and every tool's whole\n`
     + `                          definition, as the host wrote them — the export an audit reads\n`

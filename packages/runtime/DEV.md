@@ -982,8 +982,8 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   `context-trace <seat> --launch <id> --reached [--source <path>]...` asks it.
   The sources are the receipt's composed and discovered files, its contract
   items, and each `--source`. It reads `contextEvolution` (verbatim) and
-  `contextAt` for the first and last calls, so it answers over the same join
-  context-trace measures and parses no record of its own.
+  an indexed `contextCallReader` for every call, so it answers over the same
+  join context-trace measures and parses no record of its own.
   EXTENT IS READ OFF CONTENT, never the command. A delivery is `whole` only
   when a known version's whole text is in what came back: a Read is
   un-numbered first, and `cat` inside a compound command is whole when it is.
@@ -999,8 +999,23 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   retained copy, the file's last `VERSION_DEPTH` commits, and the working tree
   now. A match names its label (`team@d2936ee9`). No match says so rather than
   borrowing today's file.
-  RETENTION is whether the delivering part is in the LAST call's context. When
-  it is not, the reading names the first compaction recorded after it entered.
+  RETENTION is observed at each call (GP H-2588). Each delivery's `residence`
+  holds positive, negative or unknown observations. `losses` bounds a loss by
+  its last observed presence and first complete negative call, with only the
+  compactions actually inside that interval. A later reread or return does
+  not erase the earlier loss. `retained_to_end` describes the final call only,
+  not uninterrupted retention. Startup retention tracks its exact matched
+  bytes; tool retention tracks both result id and returned content.
+  Each source's `availability` separately reports whole, whole_body, partial,
+  not_observed or unknown at every call, with message/hash/reconstruction
+  evidence and version. `--before` keeps historical arrival distinct from
+  this availability at the action's issuing call. Each boundary's own
+  recorded summary is matched separately; a mention is not full source text,
+  and a transcript summary alone is not proof of delivery to a model call.
+  Missing message chains, instruction state, replacement history, opaque
+  plaintext and malformed/truncated records prevent a negative finding.
+  Claude's exact request lists and Codex's reconstructed item windows retain
+  their different evidence strength. A trailing boundary is not a model call.
   ABSENCE is claimed (`not_in_record`) only over a record read whole with no
   unreadable part and no result whose request left the context. Anything less
   is `unknown`, with the reason in `completeness`. A launch whose host record

@@ -2,7 +2,7 @@ import { TeamView, type TeamData } from "./TeamView"
 import { RuntimeView, type RuntimeData } from "./RuntimeView"
 import * as React from "react"
 import { RoadmapView, type RoadmapData } from "./RoadmapView"
-import { CopyReference, TicketDetails, WorkRecord, type WorkRecordData } from "./WorkRecord"
+import { CopyReference, TicketDetails, WorkRecord, filterWorkRows, type WorkRecordData } from "./WorkRecord"
 import { time } from "./RecordTable"
 import { RecentResults, resultsOf } from "./RecentResults"
 import { TeamActivity, activityOf } from "./TeamActivity"
@@ -849,7 +849,7 @@ function WorkView({ awaiting, notices, record, selected }: { awaiting: Awaiting;
     <AwaitingYou awaiting={awaiting} />
     {notices ? <ForYourInformation notices={notices} awaiting={awaiting} /> : null}
     <Separator />
-    <WorkRecord data={record} selected={selected} />
+    <WorkRecord data={record} selected={selected} lane={new URLSearchParams(location.search).get("lane") ?? ""} />
   </>
 }
 
@@ -884,7 +884,7 @@ function AreaView({ area, areas, onHeaderBadges }: { area: Destination; areas: s
     if (area.id !== "work" || state.status !== "ready") return onHeaderBadges([])
     const record = (state.data as { record?: WorkRecordData }).record
     onHeaderBadges(record ? [
-      ...[["motion", "in motion"], ["ready", "ready"], ["blocked", "blocked"], ["scheduled", "scheduled"], ["standing", "standing"], ["done", "done"], ["cancelled", "cancelled"]].map(([group, label]) => ({ label: `${record.rows.filter((row) => row.display.group === group).length} ${label}` })),
+      ...[["motion", "in motion"], ["ready", "ready"], ["blocked", "blocked"], ["scheduled", "scheduled"], ["standing", "standing"], ["done", "done"], ["cancelled", "cancelled"]].map(([group, label]) => ({ label: `${filterWorkRows(record.rows, new URLSearchParams(location.search).get("lane") ?? "").filter((row) => row.display.group === group).length} ${label}` })),
       { label: "Archived", href: "?whole=1" },
     ] : [])
   }, [area.id, state, onHeaderBadges])

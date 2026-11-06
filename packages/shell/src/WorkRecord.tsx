@@ -55,6 +55,29 @@ type Row = {
     progress: { at: string; note: string; actor: { name: string } } | null
   }
 }
+// Routing is independent of ownership: an explicit lane does not assign a seat.
+export function workLaneKey(row: Pick<Row, "assignee" | "lane">): string {
+  return row.lane ? `lane:${row.lane}` : row.assignee === "builder" ? "general-builder" : "none"
+}
+export function workLaneLabel(key: string): string {
+  if (key === "general-builder") return "General Builder (routing)"
+  if (key === "lane:harness") return "Harness Builder"
+  if (key === "lane:product") return "Product Builder"
+  return key === "none" ? "No lane (other work)" : `Lane: ${key.slice(5)}`
+}
+export function workRoutingLabel(row: Pick<Row, "assignee" | "lane">): string {
+  return row.lane && row.assignee && row.assignee !== "builder" ? `Lane: ${row.lane}` : workLaneLabel(workLaneKey(row))
+}
+export function filterWorkRows<T extends Pick<Row, "assignee" | "lane">>(rows: T[], lane: string): T[] {
+  return lane ? rows.filter((row) => workLaneKey(row) === lane) : rows
+}
+function laneHref(lane: string): string {
+  const query = new URLSearchParams(typeof location === "undefined" ? "" : location.search)
+  if (lane) query.set("lane", lane)
+  else query.delete("lane")
+  return `?${query}`
+}
+
 export type WorkRecordData = {
   whole: boolean; closed_tail: number; total: number; rows: Row[]
   /* Only the archive read is paged; the current record's bound is
@@ -471,6 +494,7 @@ function columnsFor(open: Opener): RecordColumn<Row>[] {
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-2">
             <span className="text-muted-foreground text-xs">{[record.workstream, record.project, record.type].filter(Boolean).join(" · ")}</span>
+            {workLaneKey(record) !== "none" ? <span className="text-muted-foreground text-xs break-words [overflow-wrap:anywhere]">{!record.assignee ? "Unassigned · " : ""}Routing: {workRoutingLabel(record)}</span> : null}
             <Signals row={record} />
           </div>
         </div>
@@ -489,7 +513,7 @@ function columnsFor(open: Opener): RecordColumn<Row>[] {
     /* Who is the exception: assignees are short names, but the record holds
        "claude-code-interactive" at 137px from before they were, and a column
        sized for that would cost every row. It wraps instead. */
-    { id: "assignee", header: () => "Who", cell: ({ row }) => <span className="text-xs">{row.original.assignee ?? "—"}</span>, meta: { className: "w-24 whitespace-normal break-words" } },
+    { id: "assignee", header: () => "Who", cell: ({ row }) => <span className="text-xs" title={row.original.status === "in_progress" ? "Claimed by" : "Assigned to"}>{row.original.assignee ?? "Unassigned"}</span>, meta: { className: "w-24 whitespace-normal break-words" } },
     { id: "updated", header: () => "Updated", cell: ({ row }) => <span className="text-muted-foreground text-xs">{time(row.original.closed_at ?? row.original.updated_at)}</span>, meta: { className: "w-32" } },
   ]
 }
@@ -497,11 +521,11 @@ function columnsFor(open: Opener): RecordColumn<Row>[] {
 /* One page of the archive. The first page carries no cursor, so a bookmark
    taken from the archive's front stays the shortest URL it was before the
    archive was paged at all. */
-const archiveHref = (cursor: number) => (cursor ? `?whole=1&cursor=${cursor}` : "?whole=1")
+const archiveHref = (cursor: number, lane = "") => `?${new URLSearchParams({ whole: "1", ...(cursor ? { cursor: String(cursor) } : {}), ...(lane ? { lane } : {}) })}`
 
 const GROUPS = [["motion", "In motion"], ["ready", "Ready"], ["blocked", "Blocked"], ["scheduled", "Scheduled"], ["standing", "Standing"], ["done", "Done"], ["cancelled", "Cancelled"]]
 
-export function WorkRecord({ data, selected }: { data: WorkRecordData; selected: string }) {
+export function WorkRecord({ data, selected, lane = "" }: { data: WorkRecordData; selected: string; lane?: string }) {
   const [expanded, setExpanded] = React.useState<ExpandedState>({})
   const [openId, setOpenId] = React.useState("")
   /* One Sheet serves every row, so there is no SheetTrigger for Radix to
@@ -519,14 +543,22 @@ export function WorkRecord({ data, selected }: { data: WorkRecordData; selected:
   const columns = React.useMemo(() => columnsFor(openRecord), [openRecord])
   /* One row array per group, kept across refreshes that return the same
      records, so a poll does not rebuild the table models. */
-  const groups = React.useMemo(() => GROUPS.map(([key, label]) => ({ key: key!, label: label!, rows: data.rows.filter((r) => r.display.group === key) })), [data])
+  const groups = React.useMemo(() => GROUPS.map(([key, label]) => ({ key: key!, label: label!, rows: filterWorkRows(data.rows, lane).filter((r) => r.display.group === key) })), [data, lane])
   /* Only a record one of these tables actually draws. A decision, an action
      and a sitting are drawn as their own cards above, with their own controls,
      and a fragment naming one must scroll to that card — opening a Sheet over
      it would put a modal between Arthur and the request he came for. */
   const open = React.useMemo(() => groups.flatMap((group) => group.rows), [groups]).find((row) => row.id === openId)
 
+  const laneKeys = [...new Set(["lane:harness", "lane:product", "general-builder", ...data.rows.map(workLaneKey), ...(lane ? [lane] : [])])]
+  const visibleCount = groups.reduce((count, group) => count + group.rows.length, 0)
+  const backlogCount = data.rows.filter((row) => GROUPS.some(([key]) => key === row.display.group)).length
   return <>
+    <nav aria-label="Backlog lane" className="flex flex-wrap items-center gap-2">
+      <Button variant={lane ? "outline" : "default"} size="sm" asChild><a href={laneHref("")} aria-current={!lane ? "true" : undefined}>All work</a></Button>
+      {laneKeys.map((key) => <Button key={key} variant={lane === key ? "default" : "outline"} size="sm" className="h-auto whitespace-normal text-left" asChild><a href={laneHref(key)} aria-current={lane === key ? "true" : undefined}>{workLaneLabel(key)}</a></Button>)}
+    </nav>
+    <p className="text-muted-foreground text-xs" role="status">{visibleCount} of {backlogCount} backlog rows on this page · {lane ? workLaneLabel(lane) : "all lanes"}. Routing does not indicate a claim. Requests and grooming above include all lanes.</p>
     {data.whole ? <nav aria-label="Record scope" className="flex flex-wrap items-center gap-2 text-sm">
       <Button variant="outline" size="sm" asChild><a href="?">Return to current record</a></Button>
       {/* The archive is one page of closed work at a time. Both ends are
@@ -534,9 +566,9 @@ export function WorkRecord({ data, selected }: { data: WorkRecordData; selected:
           no denominator leaves them walking to find out whether they are
           nearly done. */}
       {data.archive ? <>
-        {data.archive.cursor ? <Button variant="outline" size="sm" asChild><a href={archiveHref(Math.max(0, data.archive.cursor - data.archive.limit))}>Newer completed work</a></Button> : null}
-        {data.archive.next_cursor !== null ? <Button variant="outline" size="sm" asChild><a href={archiveHref(data.archive.next_cursor)}>Older completed work</a></Button> : null}
-        <span className="text-muted-foreground">Completed {data.archive.cursor + 1}–{data.archive.cursor + data.archive.returned} of {data.archive.closed_total}</span>
+        {data.archive.cursor ? <Button variant="outline" size="sm" asChild><a href={archiveHref(Math.max(0, data.archive.cursor - data.archive.limit), lane)}>Newer completed work</a></Button> : null}
+        {data.archive.next_cursor !== null ? <Button variant="outline" size="sm" asChild><a href={archiveHref(data.archive.next_cursor, lane)}>Older completed work</a></Button> : null}
+        <span className="text-muted-foreground">Completed across all lanes {data.archive.cursor + 1}–{data.archive.cursor + data.archive.returned} of {data.archive.closed_total}</span>
       </> : null}
     </nav> : null}
     {data.hygiene.length ? <Collapsible>
@@ -565,8 +597,8 @@ export function WorkRecord({ data, selected }: { data: WorkRecordData; selected:
           onOpen={(from) => openRecord(row.id, from)}
         />}
       />
-    </section>{group.key === "done" && !data.whole ? <a className="text-sm underline underline-offset-4" href="?whole=1">See all completed tickets.</a> : null}</React.Fragment> : null)}
-    {!data.rows.length ? <p className="text-muted-foreground text-sm">No work has been recorded.</p> : null}
+    </section>{group.key === "done" && !data.whole ? <a className="text-sm underline underline-offset-4" href={archiveHref(0, lane)}>See all completed tickets.</a> : null}</React.Fragment> : null)}
+    {!visibleCount ? <p className="text-muted-foreground text-sm">{lane ? "No backlog rows match this lane on this page." : "No work has been recorded."}</p> : null}
     <Sheet open={!!open} onOpenChange={(next) => { if (!next) setOpenId("") }}>
       <SheetContent
         className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"

@@ -615,7 +615,7 @@ try {
   // stores in `packages/work/test/api-floor.test.ts`.
   await page.goto(`${origin}/work?whole=1`);
   const scope = page.getByRole('navigation', { name: 'Record scope', exact: true });
-  await scope.getByText(/^Completed 1–\d+ of \d+$/).waitFor();
+  await scope.getByText(/^Completed across all lanes 1–\d+ of \d+$/).waitFor();
   assert.equal(await scope.getByRole('link', { name: 'Older completed work', exact: true }).count(), 0, 'a single-page archive must not offer a next page');
   await page.goto(`${origin}/work`);
   const sidebar = page.locator('[data-slot="sidebar"]');

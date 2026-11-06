@@ -124,6 +124,14 @@ are fetched only from configured roster members and shown in standard
 Collapsible components; a missing profile is an explicit Alert. All standalone
 entries serve the same application with navigation limited to their API areas.
 
+Work backlog rows expose routing separately from ownership. Harness and Product
+lanes are named; General Builder (routing) means only a Builder assignment with
+no lane. An explicit lane never assigns an unassigned ticket. `?lane=` filters
+the existing backlog groups and header counts, defaulting to all work; request
+cards and grooming remain all-lane. Counts describe rows on the current page,
+and archive totals explicitly cover all lanes. The filter composes existing
+Button links, wraps on narrow screens, and survives refresh and popout URLs.
+
 Work's record sections, bounded terminal history, full-record link, hash
 bookmarks, copy controls, evidence and lazy event history are in the application
 (H-2937). `WorkRecord.tsx` owns that composition. The server supplies grouping,

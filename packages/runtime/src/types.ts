@@ -106,6 +106,7 @@ export interface LoopConfig {
   mcp_extra?: string;      // optional path to JSON with additional MCP servers
   skills?: string[];       // crew skill files appended to the constitution at spawn (H-247)
   memory_dir?: string;     // path to this seat's memory corpus — inventoried by the Team reading, never loaded at spawn (H-3001)
+  workspace_runner?: string[]; // optional argv implementing ticket workspace --begin/--end protocol
   mock_cmd?: string;       // mock runtime only: shell command to run per iteration
   burn_usd_per_hour?: number;  // breaker overrides for this loop (else the global)
   burn_usd_per_day?: number;
@@ -127,6 +128,7 @@ export interface SessionResult {
   cost_usd?: number;
   outputTail: string; // last lines of session output, for traces and escalations
   provider_session_id?: string;
+  workspace_group_pending?: true; // leave the launch dispatched until orphan fencing proves absence
 }
 
 export const SENTINELS = ['STOP', 'HOLD', 'BLOCKED', 'LIMIT', 'IDLE', 'IDLE_AT', 'RUNNING', 'PACE', 'PARKED', 'SEAT_HELD', 'SEAT_SHARED', 'BACKOFF', 'WEDGED', 'REDEPLOY', 'RELOAD', 'OUT_OF_SCOPE'] as const;

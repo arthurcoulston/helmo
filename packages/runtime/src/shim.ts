@@ -6,6 +6,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { beginTicketWorkspace, completeTicketWorkspace, type TicketWorkspace } from './ticket-workspace.js';
 import { tokenLogPath } from './config.js';
 import { claudeApiConfig, claudeApiSettings, usesClaudeApi } from './claude-api.js';
 import { reserveApiRun, settleApiRun } from './api-allocation.js';
@@ -86,7 +87,7 @@ export function sessionEnv(l: LoopConfig): NodeJS.ProcessEnv {
 
 // `generation` is a pool worker's launch id (H-574): the session's Helmo
 // identity carries it, so its writes bind to the claim this launch holds.
-export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt: string, model = l.model, choice?: RunChoice, generation?: string, groupFile?: string): Promise<SessionResult> {
+export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt: string, model = l.model, choice?: RunChoice, generation?: string, groupFile?: string, claimedTicket?: string): Promise<SessionResult> {
   // A caller that omits the choice still gets the roster's API limits: an
   // API provider must never launch without its credential and session bounds.
   if (!choice && l.choices?.[0] && usesClaudeApi(l.choices[0])) choice = l.choices[0];
@@ -121,17 +122,39 @@ export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt
     }
   }
   const startedAt = Date.now();
-  switch (runtime) {
-    case 'claude':
-      return runClaude(g, l, iterationPrompt, model, choice, generation, groupFile, startedAt);
-    case 'codex':
-      return runCodex(g, l, iterationPrompt, model, choice, generation, groupFile, startedAt);
-    case 'mock':
-      return runMock(l, iterationPrompt, model, generation, groupFile, startedAt);
-    default:
-      return { rc: 78, cls: 'apparatus', outputTail: `unsupported runtime '${runtime as string}' — add a shim branch` };
+  const execution: SessionExecution = { env: sessionEnv(l), stopped: false };
+  let workspace: TicketWorkspace | undefined;
+  if (l.workspace_runner) {
+    // This route is only for preclaimed, journaled work. The loop has already
+    // fenced orphan sessions before dispatch; no ticket is inferred from prose.
+    if (!claimedTicket || !generation || !groupFile) return { rc: 78, cls: 'apparatus', outputTail: 'workspace runner requires a journaled claimed ticket' };
+    try { workspace = beginTicketWorkspace(l, claimedTicket, execution.env); }
+    catch { return { rc: 78, cls: 'apparatus', outputTail: 'ticket workspace allocation failed; inspect retained ownership before retrying' }; }
+    execution.env = { ...execution.env, ...workspace.env };
   }
+  const dispatch = async (): Promise<SessionResult> => {
+    switch (runtime) {
+      case 'claude': return runClaude(g, l, iterationPrompt, model, choice, generation, groupFile, startedAt, execution);
+      case 'codex': return runCodex(g, l, iterationPrompt, model, choice, generation, groupFile, startedAt, execution);
+      case 'mock': return runMock(l, iterationPrompt, model, generation, groupFile, startedAt, execution);
+      default: return { rc: 78, cls: 'apparatus', outputTail: `unsupported runtime '${runtime as string}' — add a shim branch` };
+    }
+  };
+  // Exceptions and nonclean returns leave ownership running/protected. A group
+  // receipt is cooperative writer proof, not a claim about escaped processes;
+  // the collector still applies its independent host/borrower/source checks.
+  const result = await dispatch();
+  if (workspace && !execution.stopped) return { ...result, workspace_group_pending: true,
+    ...(result.cls === 'ok' ? { rc: 1, cls: 'failure' as const } : {}),
+    outputTail: result.outputTail + '\nWorkspace retained: session group absence is unproved.' };
+  if (workspace && result.cls === 'ok') {
+    try { completeTicketWorkspace(l, claimedTicket!, workspace, sessionEnv(l)); }
+    catch { return { ...result, rc: 1, cls: 'failure', outputTail: result.outputTail + '\nWorkspace completion was not confirmed; inspect ownership before retrying.' }; }
+  }
+  return result;
 }
+
+interface SessionExecution { env: NodeJS.ProcessEnv; stopped: boolean; }
 
 const SESSION_OUTPUT_CAP = 128 * 1024 * 1024;
 
@@ -429,7 +452,7 @@ export function sessionSpec(
   };
 }
 
-async function runClaude(g: GlobalConfig, l: LoopConfig, prompt: string, model: string, choice: RunChoice | undefined, generation: string | undefined, groupFile: string | undefined, startedAt: number): Promise<SessionResult> {
+async function runClaude(g: GlobalConfig, l: LoopConfig, prompt: string, model: string, choice: RunChoice | undefined, generation: string | undefined, groupFile: string | undefined, startedAt: number, execution: SessionExecution): Promise<SessionResult> {
   const scratch = mkdtempSync(join(tmpdir(), 'rev-'));
   try {
     // Opt-in Claude API billing: only a provider whose config names an
@@ -447,7 +470,7 @@ async function runClaude(g: GlobalConfig, l: LoopConfig, prompt: string, model: 
       // to a logged-in subscription. Never expose helper stdout or stderr.
       try {
         key = execFileSync('/bin/sh', ['-c', api.api_key_helper], {
-          cwd: l.cwd, env: sessionEnv(l), encoding: 'utf8',
+          cwd: l.cwd, env: execution.env, encoding: 'utf8',
           timeout: Math.min(5000, deadline - Date.now()), maxBuffer: 16384, stdio: ['ignore', 'pipe', 'pipe'],
         }).trim();
         if (!key || /\s/.test(key)) throw new Error('invalid key');
@@ -478,8 +501,9 @@ async function runClaude(g: GlobalConfig, l: LoopConfig, prompt: string, model: 
     }
     // Receipt validation may take time; never dispatch past the absolute window.
     if (deadline !== undefined && deadline <= Date.now()) return { rc: 78, cls: 'apparatus', outputTail: 'Claude API session deadline has passed; any reservation remains held' };
-    const res = await spawnSession(command, args, { cwd: l.cwd, env: sessionEnv(l), timeoutMs: deadline === undefined ? undefined : deadline - Date.now() });
-    endSessionGroup(res.pid);
+    const res = await spawnSession(command, args, { cwd: l.cwd, env: execution.env, timeoutMs: deadline === undefined ? undefined : deadline - Date.now() });
+    const groupStopped = endSessionGroup(res.pid);
+    execution.stopped = groupStopped && !res.signal && !res.timedOut && !res.overflow;
     res.stdout = redact(res.stdout);
     res.stderr = redact(res.stderr);
     if (res.timedOut) {
@@ -652,7 +676,7 @@ export function codexFailureLine(status: number | null, run: CodexRun): string {
     (run.malformedEvents ? `, malformed/truncated events: ${run.malformedEvents}` : '') + '\n';
 }
 
-async function runCodex(g: GlobalConfig, l: LoopConfig, prompt: string, model: string, choice: RunChoice | undefined, generation: string | undefined, groupFile: string | undefined, startedAt: number): Promise<SessionResult> {
+async function runCodex(g: GlobalConfig, l: LoopConfig, prompt: string, model: string, choice: RunChoice | undefined, generation: string | undefined, groupFile: string | undefined, startedAt: number, execution: SessionExecution): Promise<SessionResult> {
   // Same contract as runClaude, codex's way: prompt via stdin (a constitution
   // in argv is world-readable via ps and bumps into argv limits), MCP via the
   // whole-table -c override, results from the --json event stream. Approvals
@@ -664,11 +688,12 @@ async function runCodex(g: GlobalConfig, l: LoopConfig, prompt: string, model: s
     args,
     {
       cwd: l.cwd,
-      env: sessionEnv(l),
+      env: execution.env,
       input: `${systemPrompt(l)}${ITERATION_PROMPT_SEAM}${prompt}`,
     },
   );
-  endSessionGroup(res.pid);
+  const groupStopped = endSessionGroup(res.pid);
+  execution.stopped = groupStopped && !res.signal && !res.timedOut && !res.overflow;
   const codexUnrunnable = unrunnable(res, groupFile);
   if (codexUnrunnable !== null) return {
     rc: 78,
@@ -706,15 +731,16 @@ async function runCodex(g: GlobalConfig, l: LoopConfig, prompt: string, model: s
 // the harness itself is testable (and installs verifiable) without an agent CLI
 // or tokens. The command's exit code flows through the ladder unchanged, so
 // tests can exercise every failure class.
-async function runMock(l: LoopConfig, prompt: string, model: string, generation: string | undefined, groupFile: string | undefined, startedAt: number): Promise<SessionResult> {
+async function runMock(l: LoopConfig, prompt: string, model: string, generation: string | undefined, groupFile: string | undefined, startedAt: number, execution: SessionExecution): Promise<SessionResult> {
   if (!l.mock_cmd) return { rc: 78, cls: 'apparatus', outputTail: "mock runtime requires 'mock_cmd' in the roster" };
   // Exercise the same async lifetime as real CLIs: a synchronous mock hides
   // signals delivered while the runner is awaiting its session.
   const res = await spawnSession(...sessionArgv('bash', ['-c', l.mock_cmd], groupFile), {
     cwd: l.cwd,
-    env: { ...sessionEnv(l), REV_PROMPT: prompt, REV_MODEL: model, HELMO_ACTOR: JSON.stringify(loopActor(l, model, undefined, generation)) },
+    env: { ...execution.env, REV_PROMPT: prompt, REV_MODEL: model, HELMO_ACTOR: JSON.stringify(loopActor(l, model, undefined, generation)) },
   });
-  endSessionGroup(res.pid);
+  const groupStopped = endSessionGroup(res.pid);
+  execution.stopped = groupStopped && !res.signal && !res.timedOut && !res.overflow;
   const rc = res.status ?? 1;
   const cls = rc === 0 ? 'ok' : rc === 75 ? 'transient' : rc === 78 ? 'apparatus' : 'failure';
   // Mock sessions can report usage the way real runtimes do, so the metering

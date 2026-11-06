@@ -165,7 +165,7 @@ const LOOP_KEYS = new Set([
   'seat', 'project', 'tickets', 'lane',
   'workstream', 'cwd', 'constitution', 'version', 'pace', 'idle_floor_s',
   'runtime', 'model', 'provider', 'tier', 'probe_tier', 'probe_model', 'rotation', 'fallback', 'routing',
-  'mcp_extra', 'skills', 'memory_dir', 'mock_cmd', 'burn_usd_per_hour', 'burn_usd_per_day', 'continue_cap',
+  'mcp_extra', 'skills', 'memory_dir', 'mock_cmd', 'workspace_runner', 'burn_usd_per_hour', 'burn_usd_per_day', 'continue_cap',
 ]);
 
 export function loadRoster(): Roster {
@@ -241,6 +241,7 @@ export function loadRoster(): Roster {
       mcp_extra: l['mcp_extra'] ? resolveHome(String(l['mcp_extra'])) : undefined,
       skills: Array.isArray(l['skills']) ? (l['skills'] as unknown[]).map((s) => resolveHome(String(s))) : undefined,
       memory_dir: l['memory_dir'] ? resolveHome(String(l['memory_dir'])) : undefined,
+      workspace_runner: l['workspace_runner'] === undefined ? undefined : parseWorkspaceRunner(l['workspace_runner']),
       mock_cmd: l['mock_cmd'] ? String(l['mock_cmd']) : undefined,
       burn_usd_per_hour: l['burn_usd_per_hour'] === undefined ? undefined : Number(l['burn_usd_per_hour']),
       burn_usd_per_day: l['burn_usd_per_day'] === undefined ? undefined : Number(l['burn_usd_per_day']),
@@ -439,4 +440,12 @@ export function validateRefinementPreparationConfig(g: GlobalConfig): void {
   if (typeof g.refinement_preparation_base_ref !== 'string' || !/^[0-9a-f]{40}$/.test(g.refinement_preparation_base_ref)) refuse();
   const source = resolve(g.refinement_preparation_source!), work = resolve(g.refinement_preparation_work_root!);
   if (work === source || work.startsWith(source + sep)) refuse();
+}
+
+/** An argv, never a shell fragment. No workspace adapter is enabled by default. */
+export function parseWorkspaceRunner(raw: unknown): string[] {
+  if (!Array.isArray(raw) || !raw.length || raw.some((x) => typeof x !== 'string' || !x.length || x.includes('\0')) || !isAbsolute(raw[0])) {
+    throw new Error('workspace_runner must be a nonempty argv with an absolute executable');
+  }
+  return [...raw] as string[];
 }

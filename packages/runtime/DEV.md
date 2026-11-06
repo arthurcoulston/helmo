@@ -3268,3 +3268,37 @@ After the operation, read the ticket through Work and the fleet status through
 this installation's Runtime. Generation retirement is append-only: there is
 no one-step undo restoring an old execution identity. Software selection can
 roll back, but the ticket hold remains until separately authorized release.
+
+## Optional ticket workspace adapter (GP H-2619)
+
+A loop's `workspace_runner` is a nonempty argv with an absolute executable,
+for example `["/usr/bin/python3", "/company/team/tools/fleet/ticket_workspace_run.py", "--repo", "team"]`.
+It is disabled unless configured. It requires ordinary journaled, preclaimed
+work; unclaimed/probe and attended session-spec routes do not allocate a copy.
+Runtime appends `--ticket`, `--role`, `--session`, `--verify-writers` and `--begin`; the response
+must name an absolute workspace, immutable 40-hex base, matching session and
+exactly TMPDIR/TMP/TEMP/GP_TICKET/GP_WORKSPACE/GP_WORKSPACE_BASE in `env`.
+The identity hashes the installation home, worker and claimed ticket, rather
+than its changing execution generation. The allocator owns compatible resume
+and base retention. The existing orphan journal fences reuse after a crash.
+
+Both providers keep their configured lane cwd, instruction loading, authorship
+and MCP generation. The loop records the workspace environment instructions
+before its startup-context receipt; the shim never silently changes that prompt.
+The child gets only the adapter's six allowed environment keys. A clean result
+and positively absent process group permit `--revision <base> --end complete`.
+Nonclean/interrupted runs retain ownership; unknown group observation also keeps
+the launch dispatched so recovery fences the next run. Completion-hook failure
+is a session failure, not a claim that the model never started. The protocol is
+cooperative ownership, not containment of escaped independent writers. Estate
+collectors still own host, borrower, unpublished-source and lasting-result checks.
+No roster is enabled or release adopted by this source change. Normal host
+collector/close and interrupted-recovery acceptance remains GP H-2619 work.
+
+The adapter must implement `--verify-writers` as a fresh, positive-controlled
+workspace-wide host observation before reacquisition or completion. A stopped
+provider group cannot vouch for escaped children. The current GP Python runner
+does not yet implement that option and therefore refuses this connection before
+allocation; implementing and testing it is the next H-2619 step. Do not enable
+this protocol against an adapter that ignores the option. Stub-adapter tests
+prove transport and provider behavior, not the full host writer observation.

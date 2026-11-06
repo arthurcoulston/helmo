@@ -39,6 +39,14 @@ describe('parallel workers', () => {
     return home;
   }
 
+  it('loads the optional workspace runner as argv and refuses shell-string configuration (GP H-2619)', () => {
+    roster([['builder', 'workspace_runner = ["/usr/bin/python3", "/company/runner.py", "--repo", "team"]\n'], ['builder-2', 'seat = "builder"\n']]);
+    expect(loadRoster().loops['builder']!.workspace_runner).toEqual(['/usr/bin/python3', '/company/runner.py', '--repo', 'team']);
+    expect(loadRoster().loops['builder-2']!.workspace_runner).toBeUndefined();
+    roster([['builder', 'workspace_runner = "python3 runner.py"\n'], ['builder-2', 'seat = "builder"\n']]);
+    expect(() => loadRoster()).toThrow(/workspace_runner/);
+  });
+
   it('defaults one loop to one seat and groups explicitly shared workers by session', () => {
     roster([['builder'], ['builder-2', 'seat = "builder"\nproject = "R-29"\n'], ['reviewer']]);
     const loops = loadRoster().loops;

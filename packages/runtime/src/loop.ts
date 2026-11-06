@@ -14,6 +14,7 @@ import { raiseWedgeAlarm, wedgeDecide } from './health.js';
 import { breakerDecide, declineDecide, ladderDecide, routedDeclines, limitDecide, probeDecide, rollingMean, foreignHolds, foreignHoldsReason, velocityToPause, wakeDecide, type ForeignHold } from './ladder.js';
 import { logEvent, occupiedPid, paceAutoRelease, pidAlive, runningStamp, sClear, sGet, sHas, sOwner, sReleaseOwned, sSet, sSetOwned, sValue, streak, streakMap, streakMapSet, streakReset } from './sentinels.js';
 import { ancestryBroken, ancestryStamp } from './ancestry.js';
+import { TICKET_WORKSPACE_PROMPT } from './ticket-workspace.js';
 import { runSession } from './shim.js';
 import { GlobalConfig, LoopConfig, RunChoice } from './types.js';
 import { checkOnSettle } from './context-coverage.js';
@@ -781,6 +782,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       split +
       (claimedTicket ? '' : disposition) +
       `record progress honestly, then end the session. ` +
+      (l.workspace_runner ? TICKET_WORKSPACE_PROMPT : '') +
       deploy;
     let readyBefore: string[] | null = null;
     if (l.workstream !== '*') {
@@ -849,7 +851,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     // seats claim inside the session and may carry that claim across the next
     // iteration; changing their generation would fence the same seat out.
     iterationInFlight = true;
-    const res = await runSession(g, l, prompt, model, run, claimedTicket ? journaledLaunchId ?? undefined : undefined, journaledLaunchId ? launchGroupFile(l.name, journaledLaunchId) : undefined);
+    const res = await runSession(g, l, prompt, model, run, claimedTicket ? journaledLaunchId ?? undefined : undefined, journaledLaunchId ? launchGroupFile(l.name, journaledLaunchId) : undefined, claimedTicket ?? undefined);
     if (journaledLaunchId) {
       try {
         recordLaunchSession(l.name, journaledLaunchId, {
@@ -896,6 +898,10 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         logEvent(l.name, 'startup-context-settle-failed', `${journaledLaunchId} ${String(e).split('\n')[0]!.slice(0, 160)}`);
       }
     }
+    if (journaledLaunchId && res.workspace_group_pending) {
+      recoveryHolds.add(journaledLaunchId);
+      logEvent(l.name, 'workspace-group-held', `${journaledLaunchId} writer absence unproved; retaining dispatch and reservation`);
+    }
     let launchTrusted = true;
 
     // A session that ended short of ok on a pool claim is not quarantined
@@ -903,7 +909,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     // from its record under a fenced generation. Quarantine would refuse
     // that resume. Authority that fails revalidation is quarantined either
     // way, and Helmo then returns the held ticket to the human.
-    if (journaledLaunchId && authorityLaunchId && admission.admissionId) {
+    if (journaledLaunchId && authorityLaunchId && admission.admissionId && !res.workspace_group_pending) {
       try {
         launchRevalidate(g, admission.admissionId, authorityLaunchId);
         if (res.cls === 'ok') settleLaunch(l.name, journaledLaunchId, 'complete');
@@ -926,13 +932,13 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     // launch resumes it. Only a session that never started (apparatus) puts
     // the claim back, because nothing was done that this worker must carry.
     if (claimedTicket && journaledLaunchId) {
-      if (res.cls === 'apparatus') putDown(`its session never started`);
+      if (res.cls === 'apparatus' && !res.workspace_group_pending) putDown(`its session never started`);
       else {
         try {
           if (ticketStatus(g, claimedTicket) === 'in_progress') logEvent(l.name, 'claim-kept', `${claimedTicket} session ended ${res.cls}; the next launch resumes it`);
         } catch { /* a failed read changes nothing: the claim stays where Helmo has it */ }
       }
-      if (!admission.admissionId) {
+      if (!admission.admissionId && !res.workspace_group_pending) {
         try { settleLaunch(l.name, journaledLaunchId, res.cls === 'ok' ? 'complete' : 'quarantined'); }
         catch (e) { logEvent(l.name, 'launch-settle-failed', `${journaledLaunchId} ${String(e).split('\n')[0]!.slice(0, 160)}`); }
       }

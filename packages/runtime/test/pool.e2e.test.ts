@@ -117,6 +117,39 @@ function attemptState(e: Env): string {
 }
 
 describe('pool workers on one seat (H-574)', { timeout: 60000 }, () => {
+  it('ordinary claimed launches resume a configured ticket workspace and complete it after the final clean run (GP H-2619)', () => {
+    const e = setup(h => worker('w1', h, `
+T=$GP_TICKET
+printf '%s' "$REV_PROMPT" > "$REV_HOME/workspace-prompt"
+echo kept >> "$GP_WORKSPACE/source.txt"
+node ${HELM_CLI} update --ticket $T --note "workspace progress"
+[ -f "$REV_HOME/second" ] || exit 1
+${FINISH}
+`, `workspace_runner = ["${process.execPath}", "${join(h, 'allocator.cjs')}"]\n`) + worker('w2', h, 'true'));
+    const copy = join(e.home, 'copy'); mkdirSync(copy); mkdirSync(join(copy, '.scratch'));
+    writeFileSync(join(e.home, 'allocator.cjs'), `const fs=require('node:fs'),p=require('node:path');
+const home=${JSON.stringify(e.home)},workspace=${JSON.stringify(copy)},scratch=p.join(workspace,'.scratch');
+const args=process.argv.slice(2),arg=k=>args[args.indexOf(k)+1],session=arg('--session'),ticket=arg('--ticket'),base='a'.repeat(40);
+fs.appendFileSync(p.join(home,'allocations'),JSON.stringify(args)+'\\n');
+console.log(JSON.stringify(args.includes('--end')?{workspace,state:'complete'}:{workspace,base,session,env:{TMPDIR:scratch,TMP:scratch,TEMP:scratch,GP_TICKET:ticket,GP_WORKSPACE:workspace,GP_WORKSPACE_BASE:base}}));
+`);
+    const id = seed(e, 'Workspace owned by ordinary claimed launch');
+    const run = () => execFileSync(process.execPath, ['--import', 'tsx', REV_CLI, 'run', 'w1', '--count', '1'], { env: e.env, encoding: 'utf8', cwd: join(import.meta.dirname, '..'), timeout: 25_000 });
+    const firstOutput = run();
+    expect(ticket(e, id).status, firstOutput + events(e, 'w1')).toBe('in_progress');
+    writeFileSync(join(e.home, 'second'), '');
+    run();
+    expect(ticket(e, id).status).toBe('done');
+    const calls: string[][] = readFileSync(join(e.home, 'allocations'), 'utf8').trim().split('\n').map(x => JSON.parse(x));
+    expect(calls).toHaveLength(3); // failure retains ownership, second begin reuses it
+    expect(new Set(calls.map(c => c[c.indexOf('--session') + 1])).size).toBe(1);
+    expect(calls.every(c => c[c.indexOf('--ticket') + 1] === id)).toBe(true);
+    expect(calls[2]).toContain('--end');
+    expect(readFileSync(join(copy, 'source.txt'), 'utf8')).toBe('kept\nkept\n');
+    expect(readFileSync(join(e.home, 'workspace-prompt'), 'utf8')).toContain('GP_WORKSPACE');
+    expect(journal(e, 'w1')).toEqual(expect.arrayContaining([expect.objectContaining({ phase: 'complete', ticket_id: id })]));
+  });
+
   it('two workers launched together each claim, are told, and finish a different ticket', async () => {
     // The sessions overlap on purpose: each waits until both have started, so
     // a pass here is two live sessions on one seat, not two in a row.

@@ -90,9 +90,10 @@ describe('Ready honors the same gates as the work queue', () => {
     const data = (await (await fetch(`http://127.0.0.1:${port}/api/v1/work`)).json()).data;
     const group = (id: string) => data.record.rows.find((row: { id: string }) => row.id === id)?.display.group;
     for (const t of [plain, blocker, released]) expect(group(t.id)).toBe('ready');
-    for (const t of [indefinite, expired, dated, waiting]) expect(group(t.id)).toBe('blocked');
+    for (const t of [indefinite, expired, waiting]) expect(group(t.id)).toBe('blocked');
     expect(data.record.rows.filter((row: { display: { group: string } }) => row.display.group === 'ready')).toHaveLength(3);
-    expect(data.record.rows.filter((row: { display: { group: string } }) => row.display.group === 'blocked')).toHaveLength(4);
+    expect(data.record.rows.filter((row: { display: { group: string } }) => row.display.group === 'blocked')).toHaveLength(3);
+    expect(group(dated.id)).toBe('scheduled');
     expect(data.awaiting.sittings.some((row: { id: string }) => row.id === sitting.id)).toBe(true);
     expect(data.record.rows.find((row: { id: string }) => row.id === indefinite.id).capacity_hold.reason).toBe('The infrastructure project is parked.');
   });

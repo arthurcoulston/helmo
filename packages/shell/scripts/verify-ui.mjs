@@ -185,6 +185,8 @@ const known = (value, source_ref, at = recordedAt) => ({ state: 'known', value, 
    and the assertion beside that creation is what keeps this honest. */
 const INITIATIVE = 'R-1';
 const ready = create('Ready work with a complete title');
+const scheduledLater = create('Renew after the later opening', { not_before: '2099-07-01', priority: 0 });
+const scheduledSooner = create('Wait for the provider window', { not_before: '2099-06-01', priority: 3 });
 const blocked = create('Held work must never read ready', { project: INITIATIVE, capacity_hold: { reason: 'Waiting for the chosen spending window', provenance: 'Fixture operator', reconsider_when: 'Next fixture cycle' } });
 // createTicket takes no capacity hold; set it through the same update path.
 store.updateTicket(actor, { ticket_id: blocked.id, capacity_hold: { reason: 'Waiting for the chosen spending window', provenance: 'Fixture operator', reconsider_when: 'Next fixture cycle' }, note: 'Held by the fixture operator.' });
@@ -628,6 +630,11 @@ try {
   assert.ok(storedTheme === 'light' || storedTheme === 'dark', 'the visible theme control stores through the generated provider');
   assert.equal(await page.getByRole('table', { name: 'Ready', exact: true }).getByText(ready.title, { exact: true }).count(), 1);
   assert.equal(await page.getByRole('table', { name: 'Blocked', exact: true }).getByText(blocked.title, { exact: true }).count(), 1);
+  const scheduledTable = page.getByRole('table', { name: 'Scheduled', exact: true });
+  assert.deepEqual(await scheduledTable.locator('tbody tr[id]').evaluateAll((rows) => rows.map((row) => row.id)), [scheduledSooner.id, scheduledLater.id]);
+  await page.getByRole('heading', { name: 'Scheduled · 2', exact: true }).waitFor();
+  await page.getByText('2 scheduled', { exact: true }).waitFor();
+  await scheduledTable.getByText('Not before 2099-06-01T00:00:00.000Z', { exact: true }).waitFor();
   assert.equal(await page.locator(`#${oldest.id}`).count(), 0, 'default reading must bound terminal history');
   assert.equal(await page.getByText(`Full record for ${ready.title}`, { exact: true }).count(), 0, 'a collapsed row must not carry the record body');
   await page.locator(`tr#${blocked.id}`).getByText('On hold', { exact: true }).waitFor();

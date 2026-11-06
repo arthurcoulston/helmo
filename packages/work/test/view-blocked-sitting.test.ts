@@ -131,10 +131,12 @@ describe('a current impediment outranks a later sitting', () => {
   });
   const row = (id: string) => data.record.rows.find((r: { id: string }) => r.id === id);
   it('withholds impeded sittings and names the actual impediment', () => {
-    for (const t of [behindOne, behindTwo, gatedSitting, heldSitting]) {
+    for (const t of [behindOne, behindTwo, heldSitting]) {
       expect(row(t.id).display.group).toBe('blocked');
       expect(data.awaiting.sittings.some((r: { id: string }) => r.id === t.id)).toBe(false);
     }
+    expect(row(gatedSitting.id).display.group).toBe('scheduled');
+    expect(data.awaiting.sittings.some((r: { id: string }) => r.id === gatedSitting.id)).toBe(false);
     expect(row(behindOne.id).display.waits_on).toContain(prereq.id);
     expect(row(gatedSitting.id).not_before).toBe('2099-01-01T00:00:00.000Z');
     expect(row(heldSitting.id).display.held).toBe(true);

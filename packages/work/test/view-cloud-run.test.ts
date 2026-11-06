@@ -60,13 +60,13 @@ describe('a ticket waiting on a cloud run (H-2196)', () => {
     expect(row(all, waiting.id).display).toMatchObject({ group: 'motion', cloud_run: 'run-7-1' });
     expect(all.filter((r) => r.display.group === 'motion')).toHaveLength(1);
     // Only the exact label shape marks a run; a lookalike stays gated backlog.
-    expect(row(all, lookalike.id).display).toMatchObject({ group: 'blocked', cloud_run: null });
+    expect(row(all, lookalike.id).display).toMatchObject({ group: 'scheduled', cloud_run: null });
 
     // Collected: the label comes off and the ticket is ordinary gated work again.
     const store = new Store(db);
     store.updateTicket(builder, { ticket_id: waiting.id, note: 'collected run-7-1: pushed', labels: [] });
     store.close();
     all = await rows();
-    expect(row(all, waiting.id).display).toMatchObject({ group: 'blocked', cloud_run: null });
+    expect(row(all, waiting.id).display).toMatchObject({ group: 'scheduled', cloud_run: null });
   });
 });

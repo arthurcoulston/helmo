@@ -499,7 +499,7 @@ function columnsFor(open: Opener): RecordColumn<Row>[] {
    archive was paged at all. */
 const archiveHref = (cursor: number) => (cursor ? `?whole=1&cursor=${cursor}` : "?whole=1")
 
-const GROUPS = [["motion", "In motion"], ["ready", "Ready"], ["blocked", "Blocked"], ["standing", "Standing"], ["done", "Done"], ["cancelled", "Cancelled"]]
+const GROUPS = [["motion", "In motion"], ["ready", "Ready"], ["blocked", "Blocked"], ["scheduled", "Scheduled"], ["standing", "Standing"], ["done", "Done"], ["cancelled", "Cancelled"]]
 
 export function WorkRecord({ data, selected }: { data: WorkRecordData; selected: string }) {
   const [expanded, setExpanded] = React.useState<ExpandedState>({})
@@ -518,7 +518,7 @@ export function WorkRecord({ data, selected }: { data: WorkRecordData; selected:
   React.useEffect(() => { if (/^H-\d+$/.test(selected)) openRecord(selected) }, [selected, openRecord])
   const columns = React.useMemo(() => columnsFor(openRecord), [openRecord])
   /* One row array per group, kept across refreshes that return the same
-     records, so a poll does not rebuild six table models. */
+     records, so a poll does not rebuild the table models. */
   const groups = React.useMemo(() => GROUPS.map(([key, label]) => ({ key: key!, label: label!, rows: data.rows.filter((r) => r.display.group === key) })), [data])
   /* Only a record one of these tables actually draws. A decision, an action
      and a sitting are drawn as their own cards above, with their own controls,

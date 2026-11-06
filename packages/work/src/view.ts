@@ -42,8 +42,8 @@ const sameOrigin = new Set<string>();
 const store = new Store(dbPath, install);
 
 /** True while the ticket's own date gate is still shut (H-732). */
-function gated(t: Ticket): boolean {
-  return !!t.not_before && t.not_before > new Date().toISOString();
+function gated(t: Ticket, now: string): boolean {
+  return !!t.not_before && t.not_before > now;
 }
 
 /** The run an open ticket is waiting on, from its `cloud-run:<id>` label.
@@ -61,10 +61,10 @@ function cloudRun(t: Pick<Ticket, 'labels'>): string | null {
  *  only a bounded release that has not expired lifts it. Reading it any other
  *  way here put held work under Ready, and the operator read the gap between
  *  page and queue as a fleet ignoring its backlog. */
-function held(t: Ticket): boolean {
+function held(t: Ticket, now: string): boolean {
   const hold = t.capacity_hold;
   if (!hold) return false;
-  return !hold.release || hold.release.until <= new Date().toISOString();
+  return !hold.release || hold.release.until <= now;
 }
 
 /** True while something stands in front of this work right now — a prerequisite
@@ -75,8 +75,12 @@ function held(t: Ticket): boolean {
  *  blocked on another ticket still sat in "Awaiting you" on the strength of a
  *  sitting it could not reach, and he could not tell it from work he could
  *  actually pick up. */
-function impeded(t: Ticket): boolean {
-  return store.isBlocked(t.id) || gated(t) || held(t) || (t.release_handoff?.current === false && !t.needs_human);
+function independentlyBlocked(t: Ticket, now: string): boolean {
+  return store.isBlocked(t.id) || held(t, now) || (t.release_handoff?.current === false && !t.needs_human);
+}
+
+function impeded(t: Ticket, now: string): boolean {
+  return independentlyBlocked(t, now) || gated(t, now);
 }
 
 function actionableSitting(t: Ticket): boolean {
@@ -91,13 +95,13 @@ function actionableSitting(t: Ticket): boolean {
  *  open work the operator cannot reach rather than work awaiting him — so one
  *  function feeds both renderings. Two copies would eventually disagree about
  *  which card a ticket is, and the control on the card is what differs. */
-function awaitingFamily(all: Ticket[]): { decisions: Ticket[]; actions: Ticket[]; sittings: Ticket[] } {
+function awaitingFamily(all: Ticket[], now: string): { decisions: Ticket[]; actions: Ticket[]; sittings: Ticket[] } {
   const awaiting = all.filter((t) => t.status === 'awaiting_human');
   const live = all.filter((t) => t.status === 'open' && !t.schedule);
   return {
     actions: awaiting.filter((t) => t.action),
     decisions: awaiting.filter((t) => !t.action),
-    sittings: live.filter((t) => actionableSitting(t) && !impeded(t) && !cloudRun(t)),
+    sittings: live.filter((t) => actionableSitting(t) && !impeded(t, now) && !cloudRun(t)),
   };
 }
 
@@ -182,9 +186,9 @@ export function historySnapshot(period: HistoryPeriod, actor?: string) {
  *  costs the gate nothing: this server sends no access-control headers, so a
  *  cross-origin page can post the request but can never read the reply, and
  *  the nonce stays unreadable to exactly the callers it was keeping out. */
-function awaitingDocument(complete: Ticket[]) {
+function awaitingDocument(complete: Ticket[], now: string) {
   const all = recordTickets(complete);
-  const { decisions, actions, sittings } = awaitingFamily(all);
+  const { decisions, actions, sittings } = awaitingFamily(all, now);
   const common = (t: Ticket) => ({
     id: t.id,
     title: t.title,
@@ -400,6 +404,7 @@ export function workSnapshot(options: { whole?: boolean; ticket?: string; cursor
   // most of what a read of this route costs — 170–390ms on the GP record's
   // 2,508 tickets — and it used to happen twice here, once more for the
   // awaiting family. A caller that already holds the list passes it in.
+  const now = new Date().toISOString();
   const complete = options.tickets ?? workTickets();
   const selected = recordTickets(complete, options.whole, { cursor: options.cursor });
   const pinned = options.ticket && complete.find((t) => t.id === options.ticket);
@@ -414,14 +419,19 @@ export function workSnapshot(options: { whole?: boolean; ticket?: string; cursor
     // usually gated, so the gate opening is what wakes a worker to collect.
     // It is still work in motion, so it is drawn there, not as backlog (H-2196).
     if (cloudRun(t)) return 'motion';
-    if (impeded(t)) return 'blocked';
+    if (independentlyBlocked(t, now)) return 'blocked';
+    if (gated(t, now)) return 'scheduled';
     if (actionableSitting(t)) return 'awaiting';
     return 'ready';
   };
+  const scheduled = selected.filter((t) => group(t) === 'scheduled')
+    .sort((a, b) => a.not_before!.localeCompare(b.not_before!) || a.id.localeCompare(b.id));
+  let nextScheduled = 0;
+  const ordered = selected.map((t) => group(t) === 'scheduled' ? scheduled[nextScheduled++]! : t);
   return {
     installation: store.installationIdentity(),
     running: running(),
-    awaiting: awaitingDocument(complete),
+    awaiting: awaitingDocument(complete, now),
     // Beside `awaiting`, never inside it: nothing here waits on him (R-71).
     notices: store.operatorNotices({ limit: NOTICE_PAGE_MAX }),
     results: resultsDocument(complete),
@@ -434,10 +444,10 @@ export function workSnapshot(options: { whole?: boolean; ticket?: string; cursor
       // leaving a reader to compare two fields to find out.
       archive: options.whole ? archiveReading(complete, { cursor: options.cursor }) : null,
       hygiene: store.hygiene(),
-      rows: selected.map((t) => {
+      rows: ordered.map((t) => {
         const acceptance = store.productAcceptance(t.id);
         return { ...t, usage_disclosure: store.usageDisclosure(t.id), display: {
-          group: group(t), cloud_run: t.status === 'open' && !t.schedule ? cloudRun(t) : null, waits_on: blockedBy(t), gated: gated(t), held: held(t),
+          group: group(t), cloud_run: t.status === 'open' && !t.schedule ? cloudRun(t) : null, waits_on: blockedBy(t), gated: gated(t, now), held: held(t, now),
           acceptance: { state: acceptance.state, reason: acceptance.reason },
           result: resultDisplay(t.evidence),
           progress: progress.get(t.id) ?? null,

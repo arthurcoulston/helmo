@@ -375,7 +375,7 @@ thousand characters of filing history and a reading under it is one nobody
 scrolls to.
 
 **Work is the same compact reading.** Its groups — in motion, ready, blocked,
-standing, done, cancelled — are the same `RecordTable`, with columns chosen
+scheduled, standing, done, cancelled — are the same `RecordTable`, with columns chosen
 for scanning: the title and, beside it where the column affords both, the
 reference; the stream/project/type beneath them; the state, the priority, the
 owner, and when it last moved. Those columns do not fit a phone, and the record

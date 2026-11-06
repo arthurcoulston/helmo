@@ -884,7 +884,7 @@ function AreaView({ area, areas, onHeaderBadges }: { area: Destination; areas: s
     if (area.id !== "work" || state.status !== "ready") return onHeaderBadges([])
     const record = (state.data as { record?: WorkRecordData }).record
     onHeaderBadges(record ? [
-      ...[["motion", "in motion"], ["ready", "ready"], ["blocked", "blocked"], ["standing", "standing"], ["done", "done"], ["cancelled", "cancelled"]].map(([group, label]) => ({ label: `${record.rows.filter((row) => row.display.group === group).length} ${label}` })),
+      ...[["motion", "in motion"], ["ready", "ready"], ["blocked", "blocked"], ["scheduled", "scheduled"], ["standing", "standing"], ["done", "done"], ["cancelled", "cancelled"]].map(([group, label]) => ({ label: `${record.rows.filter((row) => row.display.group === group).length} ${label}` })),
       { label: "Archived", href: "?whole=1" },
     ] : [])
   }, [area.id, state, onHeaderBadges])

@@ -129,7 +129,12 @@ A `null` seat list is an unreadable roster, not an empty fleet, and the whole
 forecast is then `unavailable` with that missing basis named.
 
 `/api/v1/work` serves the request projection and a server-grouped `record`
-with every live ticket and the newest 20 terminal rows. `?whole=1` opens the
+with every live ticket and the newest 20 terminal rows. Open, one-time work
+waiting only for its recorded `not_before` appears in Scheduled, soonest first.
+An independent dependency, capacity hold or stale release handoff keeps it in
+Blocked with its date visible. Recurring templates stay in Standing and external
+runs stay in motion. A refresh after the date opens reclassifies it from current
+state, including any now-actionable sitting; no queue or claim rule changes. `?whole=1` opens the
 closed archive one `ARCHIVE_PAGE` (200 rows) at a time, with
 `record.archive` carrying `cursor`, `limit`, `returned`, `closed_total` and a
 `next_cursor` that is null at the end; `&cursor=N` is the next page and the

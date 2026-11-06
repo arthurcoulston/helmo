@@ -684,6 +684,16 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   host rewrites some inputs before the wire and records that form beside it in
   `wireToolInputs`; reconstructing from the model's form reports a command the
   next call's context never held.
+  GP H-2595 adds a second, hash-verified recovery path for compact summaries
+  and preserved assistant turns that the previous-request join misses. It uses
+  this record alone and enables only when every retained native blob calibrates
+  the host convention: SHA-256 of sorted-key JSON with recursive cache_control
+  omission. Consecutive transcript block prefixes (assistant blocks sharing a
+  message id) must match a referenced missing hash exactly. Rewritten content,
+  sidechain turns and an uncalibrated convention cannot become hash proof.
+  Recovered parts stay `reconstructed`; their caveat names the native hash and
+  the unverified cache metadata and transport dispatch. The older reply-group
+  reconstruction remains labeled with its measured limits when no hash matches.
   **Codex** (`session_meta`, `world_state`, `turn_context`, `response_item`,
   `token_usage_record`, `compacted`) is the mirror image: every item's content
   is inline, the host's own prompt is verbatim in `base_instructions`, the cwd

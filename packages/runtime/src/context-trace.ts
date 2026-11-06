@@ -333,6 +333,9 @@ export interface ClaudeReconstruction {
   /** The transcript entries it was assembled from, by uuid, in sent order. */
   via: string[];
   parts: unknown[];
+  /** Exact normalized role/content identity, calibrated on this record's blobs.
+   *  This omits cache_control and says nothing about transport dispatch. */
+  verified_hash?: string;
 }
 
 /** The instructions and tool schemas of one request shape, as text.
@@ -386,6 +389,15 @@ export function indexClaude(entries: Record<string, unknown>[]): ClaudeIndex {
   const blobs = new Map<string, ClaudeBlob>();
   const requests: Record<string, unknown>[] = [];
   const transcript: Record<string, unknown>[] = [];
+  const hashTranscript: Record<string, unknown>[] = [];
+  let hashCalibration = true;
+  let calibratedBlobs = 0;
+  // The native host hashes logical role/content with sorted keys and without
+  // cache_control. Never assume that convention on an uncalibrated record.
+  const normalize = (value: unknown): unknown => Array.isArray(value) ? value.map(normalize)
+    : record(value) ? Object.fromEntries(Object.keys(value).sort()
+      .filter((key) => key !== 'cache_control').map((key) => [key, normalize(value[key])])) : value;
+  const identity = (value: unknown): string => sha256(JSON.stringify(normalize(value)));
   const compactions: TraceCompaction[] = [];
   let sessionId: string | null = null;
   let cliVersion: string | null = null;
@@ -398,6 +410,11 @@ export function indexClaude(entries: Record<string, unknown>[]): ClaudeIndex {
 
   for (const e of entries) {
     const type = str(e['type']);
+    if ((type === 'user' || type === 'assistant') && record(e['message']) && e['isSidechain'] !== true) {
+      // Includes compact summaries, which the previous-request reply-group join
+      // deliberately does not treat as ordinary user replies.
+      hashTranscript.push(e);
+    }
     if (sessionId === null) sessionId = str(e['sessionId']);
     if (cliVersion === null) cliVersion = str(e['version']);
     if (cwd === null) cwd = str(e['cwd']);
@@ -437,6 +454,8 @@ export function indexClaude(entries: Record<string, unknown>[]): ClaudeIndex {
       const hash = str(e['hash']);
       const message = e['message'];
       if (!hash || !record(message)) continue;
+      calibratedBlobs++;
+      if (identity(message) !== hash) hashCalibration = false;
       const content = message['content'];
       const parts: unknown[] = Array.isArray(content) ? content : [content];
       blobs.set(hash, {
@@ -585,12 +604,46 @@ export function indexClaude(entries: Record<string, unknown>[]): ClaudeIndex {
     return user.types.length > 0 ? [message('assistant', ordered), user] : [message('assistant', ordered)];
   };
 
+  // Recover older preserved turns and compact summaries by identity rather
+  // than by the previous request. Only keep candidates named by this stream;
+  // never search other records, and never upgrade a merely plausible match.
+  const hashRecovered = new Map<string, ClaudeReconstruction>();
+  if (hashCalibration && calibratedBlobs > 0) {
+    const wanted = new Set(requests.flatMap((r) => Array.isArray(r['tail'])
+      ? r['tail'].filter((h): h is string => typeof h === 'string' && !blobs.has(h)) : []));
+    let role: string | null = null, assistantId: string | null = null;
+    let parts: unknown[] = [], via: string[] = [];
+    for (const e of hashTranscript) {
+      if (hashRecovered.size === wanted.size) break;
+      const message = e['message'] as Record<string, unknown>;
+      const nextRole = str(message['role']);
+      if ((nextRole !== 'user' && nextRole !== 'assistant') || message['content'] === undefined) {
+        role = null; parts = []; via = []; continue;
+      }
+      const id = str(message['id']);
+      if (role !== nextRole || (nextRole === 'assistant' && (id === null || id !== assistantId))) {
+        parts = []; via = [];
+      }
+      role = nextRole; assistantId = id;
+      parts = parts.concat(blocksOf(e));
+      via = via.concat(str(e['uuid']) ?? '(unuuided)');
+      const hash = identity({ role, content: parts });
+      if (!wanted.has(hash) || hashRecovered.has(hash)) continue;
+      hashRecovered.set(hash, {
+        role, parts, via, verified_hash: hash,
+        types: parts.map((b) => record(b) ? str(b['type']) ?? '(untyped)' : 'text'),
+        hashes: parts.map((b) => sha256(JSON.stringify(b))),
+      });
+    }
+  }
+
   const recovery: TraceRecovery = { resolved: 0, unresolved: 0, group_mismatches: 0, checked: 0, exact: 0, by_role: {}, modes: {} };
-  const reconstructedFor = new Map<string, ClaudeReconstruction>();
+  const reconstructedFor = new Map<string, ClaudeReconstruction>(hashRecovered);
   const mode = (why: string) => { recovery.modes[why] = (recovery.modes[why] ?? 0) + 1; };
   for (const [n, r] of requests.entries()) {
     const tail = Array.isArray(r['tail']) ? r['tail'].filter((h): h is string => typeof h === 'string') : [];
-    const missing = tail.filter((h) => !blobs.has(h));
+    recovery.resolved += tail.filter((h) => hashRecovered.has(h)).length;
+    const missing = tail.filter((h) => !blobs.has(h) && !hashRecovered.has(h));
     const previous = n === 0 ? null : str(requests[n - 1]!['id']);
     const group = previous === null ? undefined : groups.get(previous);
     if (group === undefined) {
@@ -614,6 +667,7 @@ export function indexClaude(entries: Record<string, unknown>[]): ClaudeIndex {
       const message = reconstructed[k]!;
       const blob = blobs.get(hash);
       if (blob === undefined) {
+        if (hashRecovered.has(hash)) continue;
         recovery.resolved++;
         reconstructedFor.set(hash, message);
         continue;

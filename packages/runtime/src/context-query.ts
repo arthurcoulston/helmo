@@ -516,7 +516,9 @@ function claudePart(
       payload: view.verbatim ? made.parts : null,
       acquired: claudeAcquired(made.parts, requests, view),
       retained_source: null,
-      caveat: reconstructionCaveat(ix, made.role),
+      caveat: made.verified_hash
+        ? `assembled from this record's transcript; normalized role/content SHA-256 equals native request hash ${made.verified_hash}, using a convention calibrated against this record's retained blobs; cache_control metadata is omitted and unverified; transport dispatch is unproved`
+        : reconstructionCaveat(ix, made.role),
     };
   }
   // Named, with its hash, rather than omitted or shown blank. The host

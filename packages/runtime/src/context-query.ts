@@ -989,6 +989,14 @@ function contentPart(c: unknown): string {
  *  as what the model was shown, which is the one thing it is not (ward on
  *  H-3750, finding 2). */
 function itemText(payload: Record<string, unknown>): string | null {
+  // Native Codex custom tools carry their source in `input`, rather than
+  // function-call `arguments`. Tool inventory updates are structured input,
+  // too. Render only these known fields; never fall back to dumping an
+  // unknown item (which may carry provider ciphertext).
+  if (payload['type'] === 'custom_tool_call' && typeof payload['input'] === 'string') return payload['input'];
+  if (payload['type'] === 'additional_tools' && Array.isArray(payload['tools'])) {
+    return JSON.stringify(payload['tools']);
+  }
   const content = payload['content'];
   if (Array.isArray(content)) {
     return content.map(contentPart).join('\n');

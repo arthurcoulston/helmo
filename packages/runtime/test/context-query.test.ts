@@ -405,6 +405,28 @@ describe("the host's own mark on its retained copy", () => {
 });
 
 describe('the codex rollout', () => {
+  it('renders native custom-tool input and structured inventory without exposing encrypted or unknown items', () => {
+    const entries = codexRecord({ secondCall: true, compaction: false }) as Record<string, unknown>[];
+    const call = entries.find(e => (e['payload'] as Record<string, unknown>)?.['type'] === 'custom_tool_call')!;
+    call['payload'] = { type: 'custom_tool_call', call_id: 'code', name: 'exec', input: 'text("fixture marker")' };
+    const tools = [{ type: 'function', name: 'fixture', parameters: { type: 'object', properties: { phrase: { type: 'string' } } } }];
+    const before = entries.indexOf(call);
+    entries.splice(before, 0,
+      { type: 'response_item', payload: { type: 'additional_tools', role: 'system', tools } },
+      { type: 'response_item', payload: { type: 'reasoning', summary: [], encrypted_content: 'SECRET-CIPHERTEXT' } },
+      { type: 'response_item', payload: { type: 'future_unknown', input: 'UNKNOWN-PAYLOAD' } });
+    const path = write('native-tools.jsonl', entries);
+    const answer = at(path, 1);
+    expect(answer.parts.find(p => p.types[0] === 'custom_tool_call')).toMatchObject({ origin: 'retained', text: 'text("fixture marker")' });
+    expect(answer.parts.find(p => p.types[0] === 'additional_tools')).toMatchObject({ origin: 'retained', text: JSON.stringify(tools) });
+    expect(answer.parts.find(p => p.types[0] === 'reasoning')).toMatchObject({ origin: 'unreadable', text: null });
+    expect(answer.parts.find(p => p.types[0] === 'future_unknown')).toMatchObject({ origin: 'unreadable', text: null });
+    const rendered = renderContextAt(answer, 0);
+    expect(rendered).not.toContain('SECRET-CIPHERTEXT');
+    expect(rendered).not.toContain('UNKNOWN-PAYLOAD');
+    expect(find(path, 'fixture marker').hits.some(h => h.where === 'message')).toBe(true);
+  });
+
   // Mutation: present the items before a turn as the host's own message list.
   // The rollout records turns and items; the per-call array is this reader's
   // arithmetic and has to say so.

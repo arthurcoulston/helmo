@@ -226,7 +226,7 @@ export function runtimeSnapshot() {
       { name: 'Claude', line: usageLine(readUsage(), 'Claude'), severity: worstSeverity(readUsage()) },
       { name: 'Codex', line: usageLine(readCodexUsage(), 'Codex'), severity: worstSeverity(readCodexUsage()) },
     ] },
-    work_link: { local: process.env.REV_HELMO_VIEW_URL ?? `${ESTATE_REACH['helmo-app']!.url.replace(/\/$/, '')}/work`, remote: `${ESTATE_REACH['helmo-app']!.path.replace(/\/$/, '')}/work` },
+    work_link: { local: process.env.REV_HELMO_VIEW_URL ?? `${ESTATE_REACH['helmo-app']!.url.replace(/\/$/, '')}/work`, remote: process.env.REV_HELMO_VIEW_REMOTE_URL ?? `${ESTATE_REACH['helmo-app']!.path.replace(/\/$/, '')}/work` },
   };
 }
 

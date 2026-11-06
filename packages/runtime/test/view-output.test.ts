@@ -95,6 +95,7 @@ model = "mock"
       REV_HOME: home,
       REV_VIEW_PORT: String(port),
       REV_HELMO_VIEW_URL: 'http://localhost:4420/',
+      REV_HELMO_VIEW_REMOTE_URL: 'https://work.example.com/work',
     },
     stdio: 'ignore',
   });
@@ -114,7 +115,9 @@ describe('view idle reasons (H-954)', () => {
   it('serves the standard application and preserves the explicit Work link in its data', async () => {
     expect(await (await request('/')).text()).toContain('<div id="root"></div>');
     const data = (await (await request('/api/v1/runtime')).json()).data;
-    expect(data.work_link.local).toBe('http://localhost:4420/');
+    expect(data.work_link).toEqual({ local: 'http://localhost:4420/', remote: 'https://work.example.com/work' });
+    const health = await (await request('/health.json')).json();
+    expect(health.work_link).toEqual(data.work_link);
     for (const row of data.loops) for (const field of ['state', 'runtime', 'model', 'pace', 'spend', 'recent_events']) expect(row).toHaveProperty(field);
   });
 

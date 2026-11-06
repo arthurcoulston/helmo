@@ -77,6 +77,12 @@ rev service install     survive reboots: launchd (macOS) / systemd user unit (Li
 npm run view                read-only dashboard at :4500
 ```
 
+Standalone Work links can be bound per installation with `REV_HELMO_VIEW_URL`
+(local) and `REV_HELMO_VIEW_REMOTE_URL` (remote). Without an override, each
+uses the corresponding generated reach-table address. Both `/health.json` and
+`/api/v1/runtime` expose these destinations.
+
+
 Failure ladder (inherited from a battle-tested prototype): transient API/network conditions
 park and retry — never treated as faults; runtime failures retry under a small consecutive cap;
 apparatus faults (missing constitution) fail closed immediately; anything that halts a loop

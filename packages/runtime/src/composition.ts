@@ -29,10 +29,11 @@
 //     is read by that owner, never composed into a prompt.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 export const COMPOSITION_FORMAT = 'composition/1';
+export const CROSS_REPO_COMPOSITION_FORMAT = 'composition/2';
 
 export interface Override {
   /** The layer whose section this one replaces. */
@@ -44,6 +45,8 @@ export interface Override {
 
 export interface Layer {
   id: string;
+  /** Optional repository, relative to the lock directory (composition/2). */
+  repo?: string;
   /** Repository-relative path of the source. */
   source: string;
   /** `constitution` is the profile Rev composes first; each `skill` follows it. */
@@ -55,7 +58,7 @@ export interface Layer {
   overrides?: Override[];
 }
 
-export interface Pin { commit: string; sha256: string }
+export interface Pin { commit: string; sha256: string; repo?: string }
 export interface Output { layer: string; path: string; sha256: string }
 
 export interface Release {
@@ -94,7 +97,8 @@ export class CompositionRefused extends Error {
 
 export function readLock(lockPath: string): Lock {
   const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as Lock;
-  if (lock.format !== COMPOSITION_FORMAT) throw new CompositionRefused([`${lockPath} is format ${String(lock.format)}, this reader knows ${COMPOSITION_FORMAT}`]);
+  if (![COMPOSITION_FORMAT, CROSS_REPO_COMPOSITION_FORMAT].includes(lock.format)) throw new CompositionRefused([`${lockPath} is format ${String(lock.format)}, this reader knows ${COMPOSITION_FORMAT} and ${CROSS_REPO_COMPOSITION_FORMAT}`]);
+  if (lock.format === COMPOSITION_FORMAT && lock.layers.some((l) => l.repo !== undefined)) throw new CompositionRefused(['per-layer repositories require composition/2; older readers would silently use the default repository']);
   lock.history ??= [];
   lock.release ??= null;
   return lock;
@@ -110,6 +114,10 @@ function paths(lockPath: string, lock: Lock) {
   const repo = top.trim();
   const outDir = resolve(base, lock.output_dir);
   return { base, repo, outDir };
+}
+
+function layerRepo(lockPath: string, lock: Lock, layer: Layer, pin?: Pin): string {
+  return paths(lockPath, { ...lock, repo: pin?.repo ?? layer.repo ?? lock.repo }).repo;
 }
 
 function git(repo: string, ...args: string[]): string {
@@ -236,6 +244,7 @@ export function compose(lock: Lock, texts: Record<string, string | null>, outDir
 
 export interface LayerReading {
   id: string;
+  repo: string;
   source: string;
   kind: Layer['kind'];
   role: Layer['role'];
@@ -272,21 +281,32 @@ export function inspect(lockPath: string, roster?: { constitution: string; skill
   const { repo } = paths(lockPath, lock);
   const rel = lock.release;
   const findings: string[] = [];
+  let brokenPin = false;
   const layers: LayerReading[] = lock.layers.map((l) => {
+    const sourceRepo = layerRepo(lockPath, lock, l);
     const pin = rel?.pins[l.id] ?? null;
-    const ahead = pin ? (tryGit(repo, 'log', '--format=%h %s', `${pin.commit}..HEAD`, '--', l.source) ?? '').split('\n').filter(Boolean) : [];
-    const uncommitted = (tryGit(repo, 'status', '--porcelain', '--', l.source) ?? '').trim() !== '';
+    const pinnedRepo = pin ? layerRepo(lockPath, lock, l, pin) : sourceRepo;
+    const pinnedText = pin ? atCommit(pinnedRepo, pin.commit, l.source) : null;
+    if (pin && (pinnedRepo !== sourceRepo || pinnedText === null || sha(pinnedText) !== pin.sha256)) {
+      brokenPin = true;
+      findings.push(`layer ${l.id}: repository changed or pinned source is unavailable; restore its repository or upgrade`);
+    }
+    const ahead = pin ? (tryGit(sourceRepo, 'log', '--format=%h %s', `${pin.commit}..HEAD`, '--', l.source) ?? '').split('\n').filter(Boolean) : [];
+    const uncommitted = git(sourceRepo, 'status', '--porcelain', '--', l.source).trim() !== '';
+    const currentText = atCommit(sourceRepo, 'HEAD', l.source);
+    if (pin && (currentText === null || sha(currentText) !== pin.sha256) && !ahead.length) ahead.push('source differs from its pin at HEAD');
     // The commit that last changed the source as pinned, which is the version
     // a reader wants named — not the commit the pin happened to be taken at.
-    const subject = pin ? (tryGit(repo, 'log', '-1', '--format=%h %s', pin.commit, '--', l.source) ?? '').trim() || null : null;
+    const subject = pin ? (tryGit(pinnedRepo, 'log', '-1', '--format=%h %s', pin.commit, '--', l.source) ?? '').trim() || null : null;
     const overrides = (l.overrides ?? []).map((o) => {
       if (!pin || !rel) return { ...o, state: 'unpinned' as const };
-      const now = atCommit(repo, 'HEAD', lock.layers.find((x) => x.id === o.layer)?.source ?? '');
+      const target = lock.layers.find((x) => x.id === o.layer);
+      const now = target ? atCommit(layerRepo(lockPath, lock, target), 'HEAD', target.source) : null;
       const sec = now === null ? undefined : sections(now).get(o.section);
       if (sec === undefined) return { ...o, state: 'missing' as const };
       return { ...o, state: rel.accepted[acceptKey(l.id, o)] === sha(sec) ? 'accepted' as const : 'moved' as const };
     });
-    return { id: l.id, source: l.source, kind: l.kind, role: l.role, owner: l.owner, reason: l.reason, pinned: pin && { ...pin, subject }, ahead, uncommitted, overrides };
+    return { id: l.id, repo: sourceRepo, source: l.source, kind: l.kind, role: l.role, owner: l.owner, reason: l.reason, pinned: pin && { ...pin, subject }, ahead, uncommitted, overrides };
   });
   const outputs: OutputReading[] = (rel?.outputs ?? []).map((o) => {
     const abs = resolve(dirname(resolve(lockPath)), o.path);
@@ -304,8 +324,8 @@ export function inspect(lockPath: string, roster?: { constitution: string; skill
   const delivers = actual ? expected.length === actual.length && expected.every((p, i) => p === actual[i]) : null;
   if (delivers === false) findings.push(`the roster for ${lock.consumer} composes ${actual!.join(', ')}, not this lock's outputs; the pin does not reach its sessions`);
   const state = !rel ? 'unreleased'
-    : outputs.some((o) => o.state !== 'intact') || delivers === false ? 'broken'
-    : layers.some((l) => l.ahead.length || l.overrides.some((o) => o.state !== 'accepted')) ? 'upgrade_available' : 'current';
+    : brokenPin || outputs.some((o) => o.state !== 'intact') || delivers === false ? 'broken'
+    : layers.some((l) => l.uncommitted || l.ahead.length || l.overrides.some((o) => o.state !== 'accepted')) ? 'upgrade_available' : 'current';
   return {
     lock: resolve(lockPath), consumer: lock.consumer, purpose: lock.purpose ?? null, repo,
     release: rel && { n: rel.n, at: rel.at, ticket: rel.ticket ?? null },
@@ -321,7 +341,7 @@ export function renderInspection(r: Inspection): string {
   out.push(`lock ${r.lock}`, `sources in ${r.repo}`, '', 'Layers, in the order Rev composes them:');
   for (const l of r.layers) {
     out.push(`  ${l.id} — ${l.role}, ${l.kind}, owner ${l.owner}`);
-    out.push(`    source  ${l.source}`);
+    out.push(`    source  ${l.source} (in ${l.repo})`);
     out.push(`    pinned  ${l.pinned ? `at ${l.pinned.commit.slice(0, 12)}, sha256 ${l.pinned.sha256.slice(0, 12)}; last changed by ${l.pinned.subject ?? 'an unknown commit'}` : 'not yet'}`);
     out.push(`    why     ${l.reason}`);
     for (const o of l.overrides) out.push(`    overrides ${o.layer} ${o.section} [${o.state}] — ${o.reason}`);
@@ -367,12 +387,16 @@ function guardOutputs(lockPath: string, lock: Lock): string[] {
 export function upgrade(lockPath: string, opts: { to?: string; accept?: string[]; ticket?: string; now?: Date } = {}): Change {
   const lock = readLock(lockPath);
   const { repo, outDir } = paths(lockPath, lock);
-  const to = resolveCommit(repo, opts.to ?? 'HEAD');
+  if (opts.to && lock.layers.some((l) => layerRepo(lockPath, lock, l) !== repo)) throw new CompositionRefused(['--to is ambiguous across repositories; use their checked-out HEADs for a cross-repository upgrade']);
   const problems = guardOutputs(lockPath, lock);
   const texts: Record<string, string | null> = {};
+  const pins: Record<string, Pin> = {};
   for (const l of lock.layers) {
-    texts[l.id] = atCommit(repo, to, l.source);
-    if ((tryGit(repo, 'status', '--porcelain', '--', l.source) ?? '').trim()) problems.push(`${l.source} has uncommitted changes; commit them first, or they would be left out of the release`);
+    const sourceRepo = layerRepo(lockPath, lock, l);
+    const to = resolveCommit(sourceRepo, opts.to ?? 'HEAD');
+    texts[l.id] = atCommit(sourceRepo, to, l.source);
+    pins[l.id] = { commit: to, sha256: sha(texts[l.id] ?? ''), ...(lock.format === CROSS_REPO_COMPOSITION_FORMAT ? { repo: relative(realpathSync(dirname(resolve(lockPath))), sourceRepo) || '.' } : {}) };
+    if (git(sourceRepo, 'status', '--porcelain', '--', l.source).trim()) problems.push(`${l.source} has uncommitted changes; commit them first, or they would be left out of the release`);
   }
   const c = compose(lock, texts, outDir);
   problems.push(...c.problems);
@@ -395,12 +419,13 @@ export function upgrade(lockPath: string, opts: { to?: string; accept?: string[]
     return from === toSha ? [] : [{ layer: l.id, from, to: toSha }];
   });
   const sameOutputs = !!prev && prev.outputs.length === outputs.length && prev.outputs.every((o, i) => o.sha256 === outputs[i]!.sha256 && o.path === outputs[i]!.path);
-  if (prev && sameOutputs && !changed.length) return { release: prev.n, from: prev.n, changed: [], unchanged: true, outputs: prev.outputs };
+  const sameRepos = !!prev && lock.layers.every((l) => prev.pins[l.id]?.repo === pins[l.id]?.repo);
+  if (prev && sameOutputs && !changed.length && sameRepos) return { release: prev.n, from: prev.n, changed: [], unchanged: true, outputs: prev.outputs };
   const release: Release = {
     n: (prev?.n ?? 0) + 1,
     at: (opts.now ?? new Date()).toISOString(),
     ...(opts.ticket ? { ticket: opts.ticket } : {}),
-    pins: Object.fromEntries(lock.layers.map((l) => [l.id, { commit: to, sha256: sha(texts[l.id]!) }])),
+    pins,
     accepted,
     outputs,
   };
@@ -414,14 +439,14 @@ export function upgrade(lockPath: string, opts: { to?: string; accept?: string[]
  *  anything that would not reproduce the recorded bytes. */
 export function rollback(lockPath: string): Change {
   const lock = readLock(lockPath);
-  const { repo, outDir } = paths(lockPath, lock);
+  const { outDir } = paths(lockPath, lock);
   const prev = lock.history.at(-1);
   if (!lock.release || !prev) throw new CompositionRefused(['there is no previous release to roll back to']);
   const problems = guardOutputs(lockPath, lock);
   const texts: Record<string, string | null> = {};
   for (const l of lock.layers) {
     const pin = prev.pins[l.id];
-    texts[l.id] = pin ? atCommit(repo, pin.commit, l.source) : null;
+    texts[l.id] = pin ? atCommit(layerRepo(lockPath, lock, l, pin), pin.commit, l.source) : null;
     if (!pin) problems.push(`release ${prev.n} has no pin for layer ${l.id}; the layer list changed since, so restore the lock from git history instead`);
   }
   const c = compose(lock, texts, outDir);

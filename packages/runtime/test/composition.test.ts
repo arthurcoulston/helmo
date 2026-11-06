@@ -3,9 +3,9 @@
 // other consumers also use, and one consumer's local amendment.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { CompositionRefused, inspect, renderInspection, rollback, sections, upgrade, type Lock } from '../src/composition.js';
 
 let dir: string;
@@ -49,6 +49,99 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('composition', () => {
+  function crossRepo() {
+    const product = join(dir, 'product');
+    mkdirSync(join(product, 'docs'), { recursive: true });
+    const productGit = (...args: string[]) => execFileSync('git', ['-C', product, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    productGit('init', '-q'); productGit('config', 'user.email', 't@example.invalid'); productGit('config', 'user.name', 't');
+    const source = join(product, 'docs/FOUNDATION.md');
+    const text = '# Foundation\n\n## Product policy\n\nCanonical product text.\n';
+    writeFileSync(source, text);
+    productGit('add', '.'); productGit('commit', '-qm', 'product foundation');
+    const l = lock({ format: 'composition/2' });
+    l.layers.push({ id: 'foundation', repo: relative(join(lockPath, '..'), product), source: 'docs/FOUNDATION.md', role: 'skill', kind: 'upstream', owner: 'arthur', reason: 'canonical product policy' });
+    put('agents/builder/composition/harness.lock.json', JSON.stringify(l, null, 2));
+    commit('cross-repository lock');
+    return { product, productGit, source, text };
+  }
+
+  it('pins distinct repository HEADs, detects foreign drift and restores exact prior bytes', () => {
+    const { product, productGit, source, text } = crossRepo();
+    const firstHead = productGit('rev-parse', 'HEAD');
+    upgrade(lockPath);
+    const first = inspect(lockPath);
+    expect(first.state).toBe('current');
+    expect(first.layers[2]!.repo).toBe(realpathSync(product));
+    expect(first.layers[2]!.pinned!.commit).toBe(firstHead);
+    expect(first.layers[0]!.pinned!.commit).toBe(git('rev-parse', 'HEAD'));
+    expect(first.layers[2]!.pinned!.repo).toBe('../../../../product');
+    expect(renderInspection(first)).toContain(`(in ${realpathSync(product)})`);
+    writeFileSync(source, text.replace('Canonical', 'Revised'));
+    productGit('add', '.'); productGit('commit', '-qm', 'revise foundation');
+    expect(inspect(lockPath).state).toBe('upgrade_available');
+    expect(inspect(lockPath).layers[2]!.ahead.join()).toContain('revise foundation');
+    expect(upgrade(lockPath).changed.map((c) => c.layer)).toEqual(['foundation']);
+    expect(read('agents/builder/composition/harness/foundation.md')).toContain('Revised');
+    rollback(lockPath);
+    expect(read('agents/builder/composition/harness/foundation.md')).toBe(text);
+    expect(read('agents/builder/composition/harness/PROFILE.md')).toBe(PROFILE);
+    expect(inspect(lockPath).layers[2]!.pinned!.commit).toBe(firstHead);
+  });
+
+  it('refuses dirty and missing foreign sources without changing the lock or any output', () => {
+    const { productGit, source, text } = crossRepo();
+    upgrade(lockPath);
+    const savedLock = readFileSync(lockPath, 'utf8');
+    writeFileSync(source, `${text}uncommitted\n`);
+    expect(inspect(lockPath).state).toBe('upgrade_available');
+    expect(refusal(() => upgrade(lockPath)).join()).toContain('uncommitted changes');
+    expect(readFileSync(lockPath, 'utf8')).toBe(savedLock);
+    expect(read('agents/builder/composition/harness/foundation.md')).toBe(text);
+    productGit('rm', '-f', 'docs/FOUNDATION.md'); productGit('commit', '-qm', 'remove source');
+    expect(inspect(lockPath).state).toBe('upgrade_available');
+    expect(refusal(() => upgrade(lockPath)).join()).toContain('is missing');
+    expect(readFileSync(lockPath, 'utf8')).toBe(savedLock);
+    expect(refusal(() => upgrade(lockPath, { to: git('rev-parse', 'HEAD') })).join()).toContain('--to is ambiguous');
+  });
+
+  it('checks overrides against the target repository and requires acceptance when it moves', () => {
+    const { productGit, source, text } = crossRepo();
+    const l = JSON.parse(readFileSync(lockPath, 'utf8')) as Lock;
+    l.layers[1]!.overrides = [{ layer: 'foundation', section: '## Product policy', reason: 'test a local amendment' }];
+    put('agents/builder/silos/harness.md', `${SILO}\n## Product policy\n\nLocal policy.\n`);
+    writeFileSync(lockPath, JSON.stringify(l)); commit('local amendment');
+    upgrade(lockPath);
+    expect(inspect(lockPath).layers[1]!.overrides[0]!.state).toBe('accepted');
+    writeFileSync(source, text.replace('Canonical', 'Revised'));
+    productGit('add', '.'); productGit('commit', '-qm', 'revise policy');
+    expect(inspect(lockPath).layers[1]!.overrides[0]!.state).toBe('moved');
+    expect(refusal(() => upgrade(lockPath)).join()).toContain("--accept 'foundation:## Product policy'");
+    upgrade(lockPath, { accept: ['foundation:## Product policy'] });
+    expect(inspect(lockPath).layers[1]!.overrides[0]!.state).toBe('accepted');
+    expect(read('agents/builder/composition/harness/foundation.md')).not.toContain('Canonical');
+    expect(read('agents/builder/composition/harness/harness.md')).toContain('Local policy.');
+  });
+
+  it('refuses foreign repositories in legacy locks and binds rollback to recorded repositories', () => {
+    crossRepo();
+    const l = JSON.parse(readFileSync(lockPath, 'utf8')) as Lock;
+    l.format = 'composition/1'; writeFileSync(lockPath, JSON.stringify(l));
+    expect(refusal(() => upgrade(lockPath)).join()).toContain('require composition/2');
+    l.format = 'composition/2'; writeFileSync(lockPath, JSON.stringify(l));
+    upgrade(lockPath);
+    // Changing the source repository is not a no-op, even with identical bytes.
+    put('docs/FOUNDATION.md', '# Foundation\n\n## Product policy\n\nCanonical product text.\n');
+    commit('same source in team');
+    const second = JSON.parse(readFileSync(lockPath, 'utf8')) as Lock;
+    delete second.layers[2]!.repo;
+    writeFileSync(lockPath, JSON.stringify(second));
+    expect(inspect(lockPath).state).toBe('broken');
+    expect(upgrade(lockPath).release).toBe(2);
+    rollback(lockPath);
+    expect(inspect(lockPath).state).toBe('broken'); // config still names team; pin names product
+    expect(read('agents/builder/composition/harness/foundation.md')).toContain('Canonical');
+  });
+
   it('first release writes pinned files the roster can point at, and inspection explains them', () => {
     const c = upgrade(lockPath, { ticket: 'H-1' });
     expect(c.from).toBeNull();

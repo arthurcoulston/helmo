@@ -1053,6 +1053,18 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   - a layer under a memory root.
   Nothing is written on a refusal, and a refused upgrade leaves the previous
   release current.
+  GP H-2536 adds `composition/2` for a consumer whose canonical sources live
+  in several repositories. Each layer may supply `repo`, relative to the
+  lock directory; omission uses the lock's default `repo`. Upgrade pins each
+  repository's checked-out HEAD independently and records the repository with
+  each pin. `--to` refuses when layers span repositories, since one commit
+  cannot identify their different histories. Inspect reads drift, working-tree
+  changes and override targets from the appropriate repository; rollback uses
+  the recorded repository even if the layer's configuration has since moved.
+  A moved configuration remains broken until reconciled with its pin.
+  `composition/1` remains readable and retains its single-repository shape;
+  cross-repository locks must declare `/2` so an old reader refuses them
+  instead of silently reading every layer from the default repository.
 
 - `context-acquired.ts` — where an ACQUIRED input in a context came from
   (R-56 H-3818). A run's context is three different things wearing one shape:

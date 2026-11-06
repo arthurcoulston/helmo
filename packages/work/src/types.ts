@@ -1,7 +1,7 @@
 export const STATUSES = ['open', 'in_progress', 'awaiting_human', 'done', 'cancelled'] as const;
 export type Status = (typeof STATUSES)[number];
 
-export const DEP_TYPES = ['blocks', 'parent', 'discovered_from', 'relates'] as const;
+export const DEP_TYPES = ['blocks', 'depends_on', 'parent', 'discovered_from', 'relates'] as const;
 export type DepType = (typeof DEP_TYPES)[number];
 
 export const BLAST_RADII = ['none', 'draft', 'records', 'sent', 'published'] as const;
@@ -486,6 +486,7 @@ export interface Ticket {
   sitting_with: string | null; // the agent to sit with; a prose line cannot be asked which one (R-42 I13)
   release_handoff: ReleaseHandoff | null; // explicit release invitation; stale records return to agents
   lane: string | null; // the stream of work, and workspace, a pool worker serves; null is the general pool
+  obstacle: Obstacle | null; // an actual impediment, independent of intentional pauses
   capacity_hold: CapacityHold | null; // deliberate spending hold; visible, never ready or directly claimable
   /** What the author says this work produced, or null when nobody has said
    *  (every ticket closed before the field existed, and every human answer
@@ -502,7 +503,14 @@ export interface Ticket {
   closed_at: string | null;
 }
 
+export interface Obstacle {
+  reason: string;
+  resume_when: string;
+  owner?: string; // absent means the ticket assignee; unassigned remains unknown
+}
+
 export interface CapacityHold {
+  kind?: 'capacity' | 'pause'; // absent is legacy/unclassified; never inferred from reason
   reason: string;
   provenance: string;
   reconsider_when: string;

@@ -86,6 +86,7 @@ function compact(t: Ticket, blockedBy: string[] = []) {
     ...(t.workflow_attempt_id ? { workflow_attempt_id: t.workflow_attempt_id } : {}),
     ...(t.needs_human ? { needs_human: t.sitting ?? true } : {}),
     ...(t.release_handoff ? { release_handoff: t.release_handoff } : {}),
+    ...(t.obstacle ? { obstacle: t.obstacle } : {}),
     ...(t.capacity_hold ? { capacity_hold: t.capacity_hold } : {}),
     ...(blockedBy.length ? { blocked_by: blockedBy } : {}),
   };
@@ -119,7 +120,7 @@ export function buildServer(
         `Create a ticket in Helmo, the shared work record for all agents and the human operator. Create a ticket whenever you start a distinct piece of work that isn't already tracked, and whenever you notice work that should happen but that you are NOT doing now (set status 'open' so another agent can pick it up; link it with dep type 'discovered_from' if you found it while working on something else — this preserves lineage without derailing you).\n\n` +
         `Write 'title' in plain human terms (one line, no jargon): the human reads it in a dashboard. Write 'body' so that a different agent with NO other context could pick the ticket up and continue — include goal, constraints, relevant paths/links, and current state. You will not be around to explain; the body is the handoff.\n\n` +
         `Say what accounts for this work: a 'project' tag when it belongs to a named project, an 'obj:OBJ-n' label when it serves a charter objective directly, or — when it is justified some other way — one of exactly three labels: 'acct:direction' (the human said so, on the record), 'acct:security' (keeping the estate safe), 'acct:estate' (keeping the estate running). The label is what hygiene reads; still say WHY in the body, because the label names the category and only the body names the reason. Work carrying none of these is reported by hygiene as unaccounted, and someone has to reconstruct why it exists.\n\n` +
-        `Returns the new ticket ID (e.g. "H-142"). Reference it in commits, files, and messages you produce for this work. For 'workstream', check existing names first (helmo_list_tickets) before inventing a new one. Deps edges always point FROM this new ticket; for a reverse-direction edge (e.g. an existing ticket blocked by this new one) use helmo_link_tickets after creation.\n\n` +
+        `Returns the new ticket ID (e.g. "H-142"). Reference it in commits, files, and messages you produce for this work. For 'workstream', check existing names first (helmo_list_tickets) before inventing a new one. Use depends_on: [A] to say this new ticket waits on A. In deps, type depends_on is the same relationship as legacy blocks. Deps edges always point FROM this new ticket; for a reverse-direction edge (e.g. an existing ticket blocked by this new one) use helmo_link_tickets after creation.\n\n` +
         `Stop discipline: before filing a follow-on ticket, answer "who is waiting on this, and what will they do with it?" If the honest answer is "nobody, nothing yet", record it as residuals in the current ticket's body instead. When real loose ends remain, consolidate them into ONE follow-up ticket rather than fanning out several small ones.${selfTriage ? ' Note: a ticket you file does not enter YOUR OWN ready queue until a human, an orchestrator relaying the human, or another agent touches it — discovery is always welcome, but executing your own discoveries takes a second pair of eyes. The exception is the next step of a chain: file it with a "blocks" dep on the work it waits for, and closing that blocker releases it to you with no touch on it needed — so long as the blocker is work somebody other than you has seen, because one you filed and closed yourself supplies no judgment.' : ' A ticket you file enters your own ready queue at once: this installation runs no self-triage rule, so what you file is yours to work.'}`,
       inputSchema: strict({
         title: z.string(),
@@ -137,6 +138,7 @@ export function buildServer(
         needs_human: z.union([z.string(), z.literal(false)]).optional().describe('Mark this as work that needs a sitting with the human by saying, in ONE LINE, what the sitting needs — what he does and roughly what it costs him ("Two clicks in the Cloudflare dashboard to add an Email Routing rule"). That line is what he reads on his dashboard to decide what to pick up, so write it for someone who will not open the ticket. The ticket stays open and is withheld from every agent ready queue. Pass false to clear the marker.'),
         sitting_with: z.string().optional().describe('The exact agent the human should sit with. Use this with needs_human for discussion, interpretation or guided joint work; never make the human infer the agent from ticket history.'),
         lane: z.string().optional().describe(`A lane routes a pool seat's work to the worker serving it: the worker configured with that lane claims it on its next poll, with no roster edit or restart. A lane no worker serves holds the ticket visibly and never falls back to the general worker or another lane. Lowercase slug, e.g. 'frontend'. Leave unset for the general pool. A child does not inherit its parent's lane; set it.`),
+        depends_on: z.array(z.string()).optional().describe('Prerequisite ticket IDs: this new ticket waits for each one. Same edge as legacy blocks.'),
         deps: z.array(z.object({ to: z.string(), type: z.enum(DEP_TYPES) })).optional(),
         schedule: z.string().optional().describe(
           "Makes this a RECURRING TEMPLATE: 'every <N><m|h|d>' or 5-field cron (UTC). The template itself is standing work — never ready, never claimed. Due instances spawn automatically on queue reads, linked to the template via a parent dep, and a new instance is skipped while a previous one is still open. Retire the template by cancelling it.",
@@ -149,7 +151,7 @@ export function buildServer(
       try {
         const t = store.createTicket(resolveActor(actor as Actor | undefined), {
           ...input,
-          ...(input.deps ? { deps: input.deps.map((d) => ({ ...d, to: local(d.to) })) } : {}),
+          deps: [...(input.deps ?? []).map(d => ({ ...d, to: local(d.to) })), ...(input.depends_on ?? []).map(to => ({ to: local(to), type: 'depends_on' as const }))],
         });
         return ok({ id: t.id, ticket: compact(t) });
       } catch (e) {
@@ -191,6 +193,8 @@ export function buildServer(
           ref: qualifiedRecordRef(t.id, install),
           blocked: store.isBlocked(id),
           deps: store.getDeps(id),
+          depends_on: store.dependsOn(id),
+          advance_read: 'helmo_explain_readiness returns bounded prerequisite chains and actionable ends, in caller context.',
           agent_chain: store.agentChain(id),
           last_answer: store.lastAnswer(id),
           product_acceptance: store.productAcceptance(id),
@@ -235,6 +239,28 @@ export function buildServer(
       } catch (e) {
         return fail(e);
       }
+    },
+  );
+
+  server.registerTool(
+    'helmo_explain_readiness',
+    {
+      description: 'Read what can move a ticket forward, without changing it. Returns direct prerequisites and a bounded graph with shared prerequisites once, actionable ends, recorded obstacles and resume conditions, underway owners, cycles and missing information. queue_ready uses the ordinary ready query with this server’s real actor and delivery scope. Pass the worker’s workstream/lane/project/allowlist/exclusions to match its exact route; omitted routing is not inferred. This is queue candidate readiness; explicit direct claims keep legacy date/sitting/dependency exceptions, while obstacles/holds still prevent claiming. Workflow admission and live worker capacity are separate. complete false means follow next_reads or prerequisite_pages with its prerequisite_cursor. Normal queue reads stay compact.',
+      inputSchema: strict({
+        ticket_id: z.string(),
+        limit: z.number().int().min(1).max(40).optional(),
+        prerequisite_cursor: z.number().int().min(0).optional().describe('Root prerequisite page offset, from a prerequisite_pages entry. Earlier edges remain part of readiness even when not shown on this page.'),
+        workstream: z.string().optional(),
+        lane: z.string().nullable().optional(),
+        project: z.string().optional(),
+        ids: z.array(z.string()).max(100).optional(),
+        exclude_ids: z.array(z.string()).max(100).optional(),
+      }),
+    },
+    async ({ ticket_id, limit, prerequisite_cursor, ids, exclude_ids, ...scope }) => {
+      try {
+        return ok(store.explainReadiness(local(ticket_id), envActor, { ...scope, ids: ids?.map(local), exclude_ids: exclude_ids?.map(local) }, limit, prerequisite_cursor));
+      } catch (e) { return fail(e); }
     },
   );
 
@@ -348,7 +374,13 @@ export function buildServer(
           state: z.string().describe(`Where the work stands NOW, in one paragraph up to ${BRIEF_FIELD_MAX} characters.`),
           blockers: z.array(z.string()).optional().describe("What stands in the way and whose it is to move — one to a line."),
         }).strict().nullable().optional().describe(`The authoritative current record of this work, and the one field a reader can trust whole: it is capped at ${BRIEF_BYTES} bytes so it is served complete on every read, while a long body is served as a page. Write or rewrite it whenever what is LIVE changes — an obligation discharged, a decision made, a blocker cleared — because a brief that no longer matches the work is worse than none ('state_reading.brief_reconciled' goes false the moment the ticket is written to without it). It REPLACES rather than appends: say what is true now, and leave the account of how it got here in the body, which keeps everything. Never a summary of the body: state the obligations you have actually checked are still in force. Pass null to remove it.`),
+        obstacle: z.object({
+          reason: z.string().min(1).max(2000),
+          resume_when: z.string().min(1).max(2000),
+          owner: z.string().min(1).max(200).optional().describe('Who can clear it, if different from the assignee. Omit to use the assignee; an unassigned ticket has an unknown owner.'),
+        }).strict().nullable().optional().describe('Record a real obstacle where it occurs, once. Pass null only when it is resolved, explaining what changed in note. Independent of capacity_hold, dates, human requests and dependencies; clearing one does not clear the others.'),
         capacity_hold: z.object({
+          kind: z.enum(['capacity', 'pause']).optional().describe('Explicitly classify the intentional hold. Absent means unclassified legacy hold; no category is inferred from its text.'),
           reason: z.string().describe('Why worthwhile work must not start under the current spending posture'),
           provenance: z.string().describe('Who authorized the hold and where that direction was recorded'),
           reconsider_when: z.string().describe('The concrete change that requires this hold to be reviewed'),
@@ -504,7 +536,7 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
     'helmo_link_tickets',
     {
       description:
-        `Add or remove a typed link between tickets. Types: 'blocks' (from_id cannot proceed until to_id is done — affects the ready queue; use sparingly, only for true prerequisites), 'parent' (from_id is a subtask of to_id), 'discovered_from' (from_id was found while working on to_id — lineage, no blocking), 'relates' (soft association). Direction matters for 'blocks': to make ticket A wait on new subtask B, the edge is from_id: A, to_id: B. Linking well is what makes the human's dashboard show the shape of the work instead of a flat list.`,
+        `Add or remove a typed link between tickets. Types: 'depends_on' (from_id waits on to_id), and legacy 'blocks' (from_id cannot proceed until to_id is done — affects the ready queue; use sparingly, only for true prerequisites), 'parent' (from_id is a subtask of to_id), 'discovered_from' (from_id was found while working on to_id — lineage, no blocking), 'relates' (soft association). Both spellings use ONE underlying relationship; removing either removes it for both. Direction matters for 'depends_on' and 'blocks': to make ticket A wait on new subtask B, the edge is from_id: A, to_id: B. Linking well is what makes the human's dashboard show the shape of the work instead of a flat list.`,
       inputSchema: strict({
         from_id: z.string(),
         to_id: z.string(),

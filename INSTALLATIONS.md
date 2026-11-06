@@ -29,6 +29,33 @@ three areas. Each area's own install identity and targeting:
   legacy keys and `--installation` assertion.
 - Runtime — `REV_HOME`, `HELMO_INSTALLATION`, the roster, and the service.
 
+## Upgrading to v3.0.0
+
+Version 3.0 preserves the direction and data of legacy `blocks` links while
+adding `depends_on` as their clearer agent-facing spelling. Both remove the
+same relationship. A priority update now preserves every existing hold;
+release or classify a hold explicitly. Existing untyped reasons remain
+unclassified. There is no history rewrite or inferred owner/category.
+
+The new nullable `tickets.obstacle` field is an execution condition. Earlier
+code ignores it and may start blocked work; it also clears holds when priority
+changes. This is a one-way data compatibility boundary even though the column
+is additive. Back up both stores and the runtime roster, controls and selection
+in one stopped window. Account for all writers, including attended MCP servers,
+and restart them on the adopted release before allowing new writes. A mixed
+old/new fleet is unsafe. Code-only rollback is refused by `MIGRATION.json`;
+recovery requires the coherent pre-adoption backup, with post-upgrade records
+preserved and reconciled through the installation's existing recovery procedure.
+
+Agent callers may keep their old `blocks` calls and read shapes. New callers
+can use `depends_on: [A]` on creation or `type: "depends_on"` when linking;
+reads add `depends_on` beside unchanged `deps`. `helmo_explain_readiness` and
+`helmo-cli explain --ticket H-n` expose a bounded graph without changing the
+record. Supply the worker's route to compare its exact queue. A ready candidate
+still needs live workflow admission and a worker; missing routing/capacity is
+unknown. Existing explicit direct claims retain their queue-only date, sitting
+and dependency exceptions, and explanations name that distinction.
+
 ## One installation needs nothing here
 
 The single-installation path is unchanged, and it is still the primary one. A

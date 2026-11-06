@@ -1760,7 +1760,7 @@ describe('ready queue and blocking', () => {
     expect(s.updateTicket(builder, { ticket_id: t.id, note: 'claiming released work', status: 'in_progress' }).ticket.status).toBe('in_progress');
   });
 
-  it('releases a capacity hold when urgency changes', () => {
+  it('preserves an unclassified hold when urgency changes', () => {
     const s = freshStore();
     const t = create(s, { priority: 3 });
     triage(s, t.id);
@@ -1771,8 +1771,8 @@ describe('ready queue and blocking', () => {
     });
 
     const changed = s.updateTicket(reviewer, { ticket_id: t.id, note: 'Deadline now makes this urgent.', priority: 1 }).ticket;
-    expect(changed.capacity_hold).toBeNull();
-    expect(s.listTickets({ ready: true, caller: reviewer.name }).map((x) => x.id)).toContain(t.id);
+    expect(changed.capacity_hold?.reason).toBe('Conserve posture.');
+    expect(s.listTickets({ ready: true, caller: reviewer.name }).map((x) => x.id)).not.toContain(t.id);
   });
 
   it('opens only a finite capacity batch and restores its holds on expiry', () => {

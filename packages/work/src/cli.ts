@@ -342,6 +342,19 @@ try {
       });
       break;
     }
+    case 'explain': {
+      out(store.explainReadiness(ticketRef('ticket'), actorSafe() ?? null, {
+        workstream: flag('workstream'), lane: has('no-lane') ? null : flag('lane'), project: flag('project'),
+        ids: flag('tickets')?.split(',').map(ticketRefOpt) as string[] | undefined,
+        exclude_ids: flag('exclude-tickets')?.split(',').map(ticketRefOpt) as string[] | undefined,
+      }, Number(flag('limit') ?? 20), Number(flag('prerequisite-cursor') ?? 0)));
+      break;
+    }
+    case 'link': {
+      store.linkTickets(actor(), ticketRef('from'), ticketRef('to'), req('type') as DepType, has('remove') ? 'remove' : 'add');
+      out({ linked: !has('remove') });
+      break;
+    }
     case 'get': {
       const id = ticketRefOpt(flag('ticket') ?? args[0]);
       if (!id) throw new HelmoError('get requires a ticket id');
@@ -395,7 +408,7 @@ try {
         // `--body` prints it whole; with `--history` both halves share one
         // response budget (R-58).
         const extras = {
-          deps, last_answer: store.lastAnswer(id),
+          deps, depends_on: store.dependsOn(id), last_answer: store.lastAnswer(id),
           agent_chain: store.agentChain(id), product_acceptance: store.productAcceptance(id),
         };
         const request = {
@@ -636,6 +649,8 @@ try {
         // and three repeatable list flags: it replaces as a unit, so a
         // half-stated brief is a wrong current record, and shell quoting is
         // not the place to discover that. `--brief null` removes it.
+        obstacle: flag('obstacle') === undefined ? undefined : JSON.parse(flag('obstacle')!),
+        capacity_hold: flag('capacity-hold') === undefined ? undefined : JSON.parse(flag('capacity-hold')!),
         brief: flag('brief') === undefined ? undefined : (flag('brief') === 'null' ? null : JSON.parse(flag('brief')!)),
       });
       out({ id: ticket.id, status: ticket.status, warnings });
@@ -699,6 +714,8 @@ try {
   actor-spend    --name A --since-seq N [--session S]          (self-reported spend in the window, total + by_ticket)
   record-spend   --ticket H-n [--tokens N] [--cost-usd X --cost-basis provider_reported_metered|api_equivalent_estimate|legacy_mixed_unknown] --note N
   list           [--ready] [--all-assignees] [--status S] [--workstream W] [--assignee A] [--lane L] [--limit N]
+  explain        --ticket H-n [--limit N] [--prerequisite-cursor N] [--workstream W] [--lane L | --no-lane] [--project P] [--tickets H-n,H-m] [--exclude-tickets H-x]
+  link           --from H-n --to H-m --type depends_on|blocks|parent|discovered_from|relates [--remove]
   get            <ticket-id> | --ticket H-n  [--body-cursor N] [--body-limit N] [--history [--cursor N] [--limit N]] | --trace
                  (the same bounded state the MCP tool and the API serve; --history adds a page of the event log, newest first, both under one response budget. --trace is the thin event-shape read instead)
                  --body | --state-field PATH | --event SEQ --field PATH   (one value whole on stdout, where no response budget applies; PATH and SEQ are on the elided marker that withheld it)
@@ -728,6 +745,7 @@ try {
   create         --title T --body B --workstream W --type TY [--priority P] [--status S] [--assignee A] [--workflow-attempt ID] [--dep H-n --dep-type TY] [--schedule 'every 30m' | '0 0 * * *'] [--not-before 2026-09-10] [--lane L] [--project P] [--needs-human 'what the sitting needs, in one line' [--sitting-with A]]
   update         --ticket H-n --note N [--status S] [--completion-category C --completion-summary S] [--evidence-kind K --evidence-ref R [--evidence-role result|supporting|review]] [--body-append T | --body-old OLD --body-new NEW] [--confidence C] [--blast-radius B] [--tokens N] [--cost-usd X] [--handoff-to A] [--not-before 2026-09-10 | ''] [--lane L | ''] [--takeover] [--uncertainty-note U]
                  [--brief '{"objective":..,"obligations":[..],"acceptance":[..],"state":..,"blockers":[..]}' | --brief null] [--needs-human 'one line' [--sitting-with A] | --no-needs-human]
+                 [--obstacle '{"reason":..,"resume_when":..,"owner":..}' | --obstacle null] [--capacity-hold '{"kind":"pause","reason":..,"provenance":..,"reconsider_when":..}' | --capacity-hold null]
                  --brief is the authoritative current record, written whole or not at all: every field is capped on write and refused rather than truncated, so it is always served whole
                  --status done needs --completion-category and --completion-summary: what the work produced, in your own words
   return         --ticket H-n --situation S --question Q --recommendation R [--options '[{"label":..,"consequence":..}]' (2-3, only for a real choice)] [--if-unanswered U]

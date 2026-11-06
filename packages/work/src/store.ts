@@ -11,7 +11,7 @@ import type { HistoryInput } from './history.js';
 import { acknowledgmentAuthority, NOTICE_PAGE, NOTICE_PAGE_MAX, NOTICE_PER_LAUNCH, NOTICE_TEXT_MAX, noticeActor, noticeNumber, type NoticeActor, type NoticeRaiseInput, type NoticeRelay, type OperatorNotice } from './notices.js';
 import { boundObservation, derivedFrictionKey, frictionGroupKey, FRICTION_EVIDENCE_MAX, FRICTION_EVIDENCE_REF_MAX, FRICTION_KINDS, FRICTION_PAGE, FRICTION_PAGE_MAX, FRICTION_PER_LAUNCH, FRICTION_SUBJECT_MAX, FRICTION_SUMMARY_MAX, type FrictionDisposition, type FrictionDispositionAction, type FrictionGroup, type FrictionKind, type FrictionReport, type FrictionReportInput, type Known } from './friction.js';
 import {
-  ActionReport, ActionRequest, Actor, ActorKind, ACTOR_KINDS, Answer, AnswerEvent, BlastRadius, BLAST_RADII, Brief, BriefInput, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, BRIEF_ITEMS_MAX, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
+  ActionReport, ActionRequest, Actor, ActorKind, ACTOR_KINDS, Answer, AnswerEvent, BlastRadius, BLAST_RADII, Brief, BriefInput, Obstacle, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, BRIEF_ITEMS_MAX, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
   AcceptanceCoverage, ActivityEvents, CauseOnset, CoveringCompletion, EventType, HelmoError, HelmoEvent, HumanRequest, LastAnswer, Notice, OwnerAssurance, ProductAcceptance, ProductArtifact, Question, QuestionInput, ReleaseHandoff, Status, Ticket, TicketProgress, UnresolvedCompletion, VerdictEvent, Workstream, WorkstreamInfo,
 } from './types.js';
 
@@ -42,7 +42,7 @@ const ACCOUNTING_LABELS = new Set(['acct:direction', 'acct:security', 'acct:esta
 // is the H-2321 lesson: when two queries answer "can this start?" in their own
 // words, the one nobody obeys drifts, and here the drift reached Arthur as a
 // demand to route work he had deliberately parked (H-2556).
-const EXECUTABLE_HOLD = "(capacity_hold IS NULL OR json_extract(capacity_hold, '$.release.until') > ?)";
+const EXECUTABLE_HOLD = "(obstacle IS NULL AND (capacity_hold IS NULL OR json_extract(capacity_hold, '$.release.until') > ?))";
 const EXECUTABLE_DATE = '(not_before IS NULL OR not_before <= ?)';
 const HUMAN_WITHHOLD = '(needs_human = 1)';
 const RELEASE_AUTHORITY_EXCEPTION = /^(first_publication|visibility_change|history_rewrite|material_risk_exception):\s+\S/;
@@ -110,6 +110,7 @@ export interface UpdateInput {
   needs_human?: string | false; // the one line the sitting needs, or false to clear
   sitting_with?: string; // the agent to sit with; '' clears it
   lane?: string | null; // '' clears the lane
+  obstacle?: Obstacle | null;
   capacity_hold?: CapacityHold | null; // null releases the deliberate hold
   completion_account?: CompletionAccountInput; // what the work produced; required to close ordinary work
   brief?: BriefInput | null; // the authoritative current record; null removes it
@@ -240,6 +241,7 @@ CREATE TABLE IF NOT EXISTS tickets (
   sitting        TEXT,
   sitting_with   TEXT,
   lane           TEXT,
+  obstacle       TEXT,
   capacity_hold  TEXT,
   completion_account TEXT,
   brief          TEXT,
@@ -917,6 +919,7 @@ export class Store {
     } catch {
       /* column already exists */
     }
+    try { this.db.exec('ALTER TABLE tickets ADD COLUMN obstacle TEXT'); } catch { /* already exists */ }
     try {
       this.db.exec('ALTER TABLE tickets ADD COLUMN capacity_hold TEXT');
     } catch {
@@ -1725,12 +1728,13 @@ export class Store {
     // ordinary claim takes it once. Workflow-bound work keeps its claim: its
     // launch admission is spent, so a released attempt could not be claimed
     // again.
-    if (t.not_before && t.not_before > now() && !t.workflow_attempt_id) {
+    const resumeConditions = this.startConditions(t).filter(c => ['not_before', 'obstacle'].includes(c.kind));
+    if (resumeConditions.length && !t.workflow_attempt_id) {
       const ts = now();
       this.endExecution(t.id, `gated_release:${launchId}`, ts);
       const payload = {
         diffs: { status: { from: t.status, to: 'open' } },
-        note: `Supervised launch ${launchId} released this claim instead of resuming it: the ticket is gated until ${t.not_before}. Generation ${held.generation} retired; it stays reserved to ${assignee} and returns to the ready queue when the gate opens.`,
+        note: `Supervised launch ${launchId} released this claim instead of resuming it: ${resumeConditions.length === 1 && resumeConditions[0].kind === 'not_before' ? `the ticket is gated until ${t.not_before}` : `the ticket has unresolved conditions ${JSON.stringify(resumeConditions)}`}. Generation ${held.generation} retired; it stays reserved to ${assignee} and returns to the ready queue when the gate opens.`,
       };
       this.append(ts, t.id, 'updated', worker, payload);
       this.applyUpdated(ts, t.id, payload);
@@ -1785,7 +1789,7 @@ export class Store {
     const conflict = () => { throw new HelmoError('missing_claim_repair conflict: exact checkpoint strand required; nothing was written.'); };
     if (!/^rev:[a-zA-Z0-9_-]+$/.test(session) || !generation.startsWith(`${session}:`)) conflict();
     const t = this.getTicket(ticketId);
-    if (t.status !== 'in_progress' || this.executionClaim(t.id) || t.workflow_attempt_id || t.capacity_hold || t.needs_human
+    if (t.status !== 'in_progress' || this.executionClaim(t.id) || t.workflow_attempt_id || t.capacity_hold || t.obstacle || t.needs_human
         || (t.not_before && t.not_before > now()) || this.getDeps(t.id).outgoing.some(d => d.type === 'blocks' && !['done', 'cancelled'].includes(this.getTicket(d.to_id).status))) conflict();
     const receiptRow = this.db.prepare('SELECT launch_id, claim FROM launch_claims WHERE ticket_id = ? ORDER BY rowid DESC LIMIT 1').get(t.id) as { launch_id: string; claim: string } | undefined;
     if (!receiptRow || receiptRow.launch_id !== generation) conflict();
@@ -2452,6 +2456,7 @@ export class Store {
     const whole: Record<string, unknown> = {
       ...this.getTicket(ticketId),
       deps: this.getDeps(ticketId),
+      depends_on: this.dependsOn(ticketId),
       agent_chain: this.agentChain(ticketId),
       last_answer: this.lastAnswer(ticketId),
       product_acceptance: this.productAcceptance(ticketId),
@@ -2789,11 +2794,103 @@ export class Store {
     return kinds;
   }
 
+  /** Causes compose. Queue selection, direct claims and explanations share this
+   * judgment; reservations and delivery scope remain the caller's context. */
+  private startConditions(t: Ticket, blockers = this.blockersFor([t.id]).get(t.id) ?? [], at = now(), mode: 'queue' | 'direct' = 'queue'): { kind: string; [key: string]: unknown }[] {
+    const conditions: { kind: string; [key: string]: unknown }[] = [];
+    if (t.schedule) conditions.push({ kind: 'recurring_template', reason: 'Work its due instance; cancel to retire the template.' });
+    if (mode === 'queue' && t.needs_human) conditions.push({ kind: 'human_sitting', reason: t.sitting, owner: 'human', sitting_with: t.sitting_with });
+    if (t.question || t.action) conditions.push({ kind: t.action ? 'human_action' : 'human_decision', owner: 'human', reason: t.action?.action ?? t.question?.question });
+    if (mode === 'queue' && t.not_before && t.not_before > at) conditions.push({ kind: 'not_before', resume_when: t.not_before });
+    if (t.capacity_hold && !(t.capacity_hold.release && t.capacity_hold.release.until > at)) conditions.push({ ...t.capacity_hold, kind: t.capacity_hold.kind ?? 'unclassified_hold', owner: t.assignee });
+    if (t.obstacle) conditions.push({ kind: 'obstacle', ...t.obstacle, owner: t.obstacle.owner ?? t.assignee });
+    if (mode === 'queue' && blockers.length) conditions.push({ kind: 'dependencies', ticket_ids: blockers });
+    return conditions;
+  }
+
+  /** Existing blocks reads keep their exact spelling and direction. */
+  dependsOn(ticketId: string): string[] {
+    return (this.db.prepare("SELECT to_id FROM deps WHERE from_id = ? AND type = 'blocks' ORDER BY to_id").all(ticketId) as { to_id: string }[]).map(d => d.to_id);
+  }
+
+  /** Bounded, read-only graph. An omitted branch is a next read, never proof
+   * that no obstacle exists. Shared prerequisites are emitted once. */
+  explainReadiness(ticketId: string, actor: Actor | null, scope: Pick<ListFilter, 'workstream' | 'lane' | 'project' | 'ids' | 'exclude_ids'> = {}, limit = 20, prerequisiteCursor = 0) {
+    if (!Number.isSafeInteger(prerequisiteCursor) || prerequisiteCursor < 0) throw new HelmoError('prerequisite_cursor must be a non-negative exact integer.');
+    if (!Number.isInteger(limit) || limit < 1 || limit > 40) throw new HelmoError('Readiness limit must be 1–40 tickets.');
+    return this.db.transaction(() => {
+      this.getTicket(ticketId);
+      const at = now();
+      const projects = this.deliveryProjectsFor(actor);
+      const context = { caller: actor?.name ?? null, ...scope, projects: projects ?? null, meaning: 'queue candidate; explicit direct claims retain legacy date, sitting and dependency exceptions; workflow-bound work still requires atomic admission; unspecified routing filters and worker capacity are unknown' };
+      if (Buffer.byteLength(JSON.stringify(context)) > 4000) throw new HelmoError('Routing context exceeds the 4000-byte explanation bound; ask with a smaller route.');
+      type Node = { id: string; status?: string; owner?: string | null; prerequisites?: string[]; prerequisites_complete?: boolean; prerequisite_cursor?: number; next_prerequisite_cursor?: number | null; conditions?: { kind: string; [key: string]: unknown }[]; queue_ready?: boolean; information?: string };
+      const nodes: Node[] = [];
+      const pending = [ticketId];
+      const seen = new Set<string>();
+      let edgeBudget = 100;
+      let complete = true;
+      const frontier: string[] = [];
+      while (pending.length && nodes.length < limit) {
+        const id = pending.shift()!;
+        if (seen.has(id)) continue;
+        let t: Ticket;
+        try { t = this.getTicket(id); } catch (e) {
+          if (!(e instanceof HelmoError)) throw e;
+          nodes.push({ id, information: 'missing ticket; cannot establish readiness' });
+          seen.add(id); frontier.push(id); continue;
+        }
+        const deps = this.db.prepare("SELECT d.to_id, t.status FROM deps d LEFT JOIN tickets t ON t.id = d.to_id WHERE d.from_id = ? AND d.type = 'blocks' ORDER BY d.to_id LIMIT ? OFFSET ?").all(id, edgeBudget + 1, id === ticketId ? prerequisiteCursor : 0) as { to_id: string; status: string | null }[];
+        const depsComplete = deps.length <= edgeBudget;
+        const shown = deps.slice(0, edgeBudget);
+        const unmet = shown.filter(d => !d.status || !['done', 'cancelled'].includes(d.status)).map(d => d.to_id);
+        const conditions = this.startConditions(t, unmet, at);
+        if (!depsComplete || (id === ticketId && prerequisiteCursor > 0)) conditions.push({ kind: 'unknown_dependencies', reason: 'Only a prerequisite page is shown. Follow next_prerequisite_cursor for later edges; earlier pages remain part of the readiness judgment.' });
+        const ready = this.selectTickets({ ...scope, projects, ready: true, caller: actor?.name, ids: scope.ids ? scope.ids.filter(x => x === id) : [id], limit: 1 }, at).length > 0;
+        if (t.status === 'open') {
+          if (t.assignee && t.assignee !== actor?.name) conditions.push({ kind: 'reservation', owner: t.assignee });
+          if (actor && this.selfFiledUntouched(id, actor.name)) conditions.push({ kind: 'self_triage', reason: 'Needs another actor’s judgment.' });
+          if (projects && (!t.project || !projects.includes(t.project))) conditions.push({ kind: 'delivery_scope', project: t.project, resume_when: 'Project enters the caller’s delivery scope.' });
+          if (!ready && !conditions.length) conditions.push({ kind: 'routing_scope', reason: 'Excluded by the explicit query context.', context });
+        }
+        const node: Node = { id, status: t.status, owner: t.assignee, prerequisites: shown.map(d => d.to_id), prerequisites_complete: depsComplete && !(id === ticketId && prerequisiteCursor > 0), prerequisite_cursor: id === ticketId ? prerequisiteCursor : 0, next_prerequisite_cursor: depsComplete ? null : (id === ticketId ? prerequisiteCursor : 0) + shown.length, conditions, queue_ready: ready };
+        // Bound serialized bytes as well as nodes/edges. Long legacy hold text
+        // is left on its original ticket; never silently summarized as fact.
+        if (Buffer.byteLength(JSON.stringify([...nodes, node])) > 12000) {
+          if (!nodes.length) nodes.push({ id, information: 'Conditions exceed the explanation byte bound; read the ticket state for the recorded values.' });
+          else pending.unshift(id);
+          complete = false; break;
+        }
+        seen.add(id); nodes.push(node); edgeBudget -= shown.length;
+        if (!depsComplete) complete = false;
+        if (!['done', 'cancelled'].includes(t.status)) {
+          if (t.status !== 'open' || !unmet.length || conditions.some(c => !['dependencies', 'reservation', 'self_triage', 'delivery_scope', 'routing_scope'].includes(c.kind))) frontier.push(id);
+          for (const dep of unmet) if (!seen.has(dep) && !pending.includes(dep)) pending.push(dep);
+        }
+      }
+      if (pending.length) complete = false;
+      const cycles: string[][] = [];
+      let cyclesTruncated = false;
+      const byId = new Map(nodes.map(n => [n.id, n]));
+      const visited = new Set<string>();
+      const visit = (id: string, path: string[]) => {
+        const repeated = path.indexOf(id);
+        if (repeated >= 0) { if (cycles.length < 10) cycles.push([...path.slice(repeated), id]); else cyclesTruncated = true; return; }
+        if (visited.has(id)) return;
+        visited.add(id);
+        const node = byId.get(id);
+        if (node && !['done', 'cancelled'].includes(node.status ?? '')) for (const dep of node.prerequisites ?? []) visit(dep, [...path, id]);
+      };
+      visit(ticketId, []);
+      return { ticket_id: ticketId, as_of: at, context, direct_claim: { semantics: 'Explicit claims may override legacy queue-only dates, sittings and dependencies. They still enforce obstacles, intentional holds, lifecycle, triage, reservation, execution ownership and delivery authority; queue_ready is not a direct-claim grant.' }, nodes, actionable_ends: frontier, cycles, cycles_truncated: cyclesTruncated, complete: complete && prerequisiteCursor === 0, earlier_prerequisites_omitted: prerequisiteCursor > 0, prerequisite_pages: nodes.filter(n => n.next_prerequisite_cursor != null).map(n => ({ ticket_id: n.id, prerequisite_cursor: n.next_prerequisite_cursor })), next_reads: pending.slice(0, 100), next: complete && prerequisiteCursor === 0 ? null : 'Earlier root prerequisites are omitted when prerequisite_cursor > 0. Call helmo_explain_readiness on a next_reads ticket or a prerequisite_pages entry (including its prerequisite_cursor). Missing or oversized information stays unknown.' };
+    })();
+  }
+
   isBlocked(id: string): boolean {
     const row = this.db
       .prepare(
-        `SELECT COUNT(*) AS n FROM deps d JOIN tickets t ON t.id = d.to_id
-         WHERE d.from_id = ? AND d.type = 'blocks' AND t.status NOT IN ('done','cancelled')`,
+        `SELECT COUNT(*) AS n FROM deps d LEFT JOIN tickets t ON t.id = d.to_id
+         WHERE d.from_id = ? AND d.type = 'blocks' AND (t.status IS NULL OR t.status NOT IN ('done','cancelled'))`,
       )
       .get(id) as { n: number };
     return row.n > 0;
@@ -2808,9 +2905,9 @@ export class Store {
     if (!ids.length) return new Map();
     const rows = this.db
       .prepare(
-        `SELECT d.from_id AS id, d.to_id AS blocker FROM deps d JOIN tickets t ON t.id = d.to_id
+        `SELECT d.from_id AS id, d.to_id AS blocker FROM deps d LEFT JOIN tickets t ON t.id = d.to_id
          WHERE d.from_id IN (${ids.map(() => '?').join(',')}) AND d.type = 'blocks'
-           AND t.status NOT IN ('done','cancelled')
+           AND (t.status IS NULL OR t.status NOT IN ('done','cancelled'))
          ORDER BY d.to_id ASC`,
       )
       .all(...ids) as { id: string; blocker: string }[];
@@ -3137,6 +3234,11 @@ export class Store {
     // Lazy materialization (H-22): every ticket-list read catches up recurring
     // templates first, so due instances exist by the time the queue is answered.
     this.materializeDue();
+    return this.selectTickets(filter);
+  }
+
+  /** Side-effect-free counterpart for explanations over the same ready query. */
+  private selectTickets(filter: ListFilter, at = now()): Ticket[] {
     const clauses: string[] = [];
     const params: unknown[] = [];
     if (filter.status) { clauses.push('status = ?'); params.push(filter.status); }
@@ -3179,9 +3281,9 @@ export class Store {
       // tool available, and it cost every reader a full ticket read to learn
       // it must not act — H-718 was read and released seven times in one day.
       clauses.push(EXECUTABLE_DATE);
-      params.push(now());
+      params.push(at);
       clauses.push(EXECUTABLE_HOLD);
-      params.push(now());
+      params.push(at);
       if (filter.all_assignees) clauses.push('assignee IS NOT NULL');
       else if (routedReady) {
         clauses.push('((workstream = ? AND assignee IS NULL) OR assignee = ?)');
@@ -3206,9 +3308,9 @@ export class Store {
       .all(...params, limit + (filter.ready ? 50 : 0), offset) as Record<string, unknown>[];
     let tickets = rows.map(rowToTicket);
     if (filter.ready) {
-      const blockers = this.blockersFor(tickets.map((t) => t.id));
+      const blockers = this.blockersFor(tickets.map(t => t.id));
       tickets = tickets
-        .filter((t) => !blockers.has(t.id))
+        .filter((t) => !this.startConditions(t, blockers.get(t.id) ?? [], at).length)
         // Triage rule (H-55): work an agent filed for itself needs a second
         // pair of eyes before that same agent may draw it — otherwise the
         // queue is fed by its own consumer and never empties.
@@ -4064,7 +4166,7 @@ export class Store {
   private executableHeld(assignee: string): Ticket[] {
     const current = now();
     const held = this.listTickets({ status: 'in_progress', assignee, limit: 1000 })
-      .filter((t) => !t.needs_human)
+      .filter((t) => !t.obstacle && !t.needs_human)
       .filter((t) => !t.not_before || t.not_before <= current)
       .filter((t) => !t.capacity_hold || capacityReleased(t.capacity_hold));
     const blockers = this.blockersFor(held.map((t) => t.id));
@@ -4093,6 +4195,7 @@ export class Store {
                OR json_type(payload, '$.diffs.project') IS NOT NULL
                OR json_type(payload, '$.diffs.not_before') IS NOT NULL
                OR json_type(payload, '$.diffs.capacity_hold') IS NOT NULL
+               OR json_type(payload, '$.diffs.obstacle') IS NOT NULL
                OR json_extract(payload, '$.diffs.needs_human.to') = 0
              ))
            )`,
@@ -4682,6 +4785,7 @@ export class Store {
       const seat = this.workstreamSeat(input.workstream);
       if (seat) input = { ...input, assignee: seat };
     }
+    input = { ...input, deps: input.deps?.map(d => ({ ...d, type: canonicalDep(d.type) })) };
     for (const d of input.deps ?? []) this.getTicket(d.to); // existence check before mint
     // Project inheritance (H-2070): a subtask filed without a project takes
     // its parent's, so work created to support an in-flight ticket runs under
@@ -4815,7 +4919,17 @@ export class Store {
     if (input.handoff_to && input.status) {
       throw new HelmoError('Pass either handoff_to or status, not both — a handoff sets status itself (open, reserved for the receiver).');
     }
+    if (input.obstacle !== undefined && input.obstacle !== null) {
+      if (typeof input.obstacle !== 'object' || Array.isArray(input.obstacle)) throw new HelmoError('obstacle must be an object or null.');
+      if (Object.keys(input.obstacle).some(k => !['reason', 'resume_when', 'owner'].includes(k))) throw new HelmoError('obstacle accepts only reason, resume_when and optional owner.');
+      for (const field of ['reason', 'resume_when'] as const) {
+        if (typeof input.obstacle[field] !== 'string' || !input.obstacle[field].trim() || input.obstacle[field].length > 2000) throw new HelmoError(`obstacle.${field} must be non-empty and at most 2000 characters.`);
+      }
+      if (input.obstacle.owner !== undefined && (!input.obstacle.owner.trim() || input.obstacle.owner.length > 200)) throw new HelmoError('obstacle.owner must name who can act; omit to use the assignee.');
+      rejectSwallowedMarkup({ ...input.obstacle });
+    }
     if (input.capacity_hold) {
+      if (input.capacity_hold.kind !== undefined && !['capacity', 'pause'].includes(input.capacity_hold.kind)) throw new HelmoError('capacity_hold.kind must be capacity or pause; omit only for an unclassified hold.');
       rejectSwallowedMarkup({
         reason: input.capacity_hold.reason,
         provenance: input.capacity_hold.provenance,
@@ -4886,6 +5000,10 @@ export class Store {
       if (input.status === 'in_progress' && (t.status !== 'in_progress' || t.assignee !== actor.name)) this.refuseOutsideDelivery(actor, t.id, t.project);
       if (input.status === 'in_progress' && t.capacity_hold && !capacityReleased(t.capacity_hold)) {
         throw new HelmoError(`${t.id} is held for capacity: ${t.capacity_hold.reason} Record a fresh bounded release or remove the hold in a separate update before claiming it.`);
+      }
+      if (input.status === 'in_progress') {
+        const conditions = this.startConditions({ ...t, obstacle: input.obstacle || t.obstacle }, [], now(), 'direct');
+        if (conditions.length) throw new HelmoError(`${t.id} cannot start: ${JSON.stringify(conditions)}. Clear each condition explicitly before claiming.`);
       }
       if (input.status === 'in_progress' && t.status === 'open' && t.assignee && t.assignee !== actor.name && !input.takeover) {
         const age = hoursSince(t.updated_at);
@@ -4998,11 +5116,9 @@ export class Store {
     if (input.capacity_hold !== undefined && JSON.stringify(input.capacity_hold) !== JSON.stringify(t.capacity_hold)) {
       diffs['capacity_hold'] = { from: t.capacity_hold, to: input.capacity_hold };
     }
-    // A priority change is the store-level signal that urgency changed. It
-    // cannot silently leave an old spending judgment masking newly urgent
-    // work; a fresh hold can be recorded in the same update if still right.
-    if (t.capacity_hold && input.priority !== undefined && input.priority !== t.priority && input.capacity_hold === undefined) {
-      diffs['capacity_hold'] = { from: t.capacity_hold, to: null };
+    // Priority changes urgency, never the facts that prevent the next action.
+    if (input.obstacle !== undefined && JSON.stringify(input.obstacle) !== JSON.stringify(t.obstacle)) {
+      diffs['obstacle'] = { from: t.obstacle, to: input.obstacle };
     }
     if (input.evidence?.length) {
       diffs['evidence'] = { from: t.evidence, to: [...t.evidence, ...input.evidence] };
@@ -5015,6 +5131,7 @@ export class Store {
     const brief = input.brief ? normalizeBrief(input.brief) : null;
 
     return this.db.transaction(() => {
+      if (input.status === 'in_progress' && this.getTicket(t.id).obstacle) throw new HelmoError(`${t.id} has an unresolved obstacle; resolve it explicitly before claiming.`);
       const ts = now();
       // Stamped here so the materialized account carries the writing actor and
       // this event's own instant; replay reads the finished object out of the
@@ -5810,6 +5927,7 @@ export class Store {
 
   linkTickets(actor: Actor, fromId: string, toId: string, type: DepType, action: 'add' | 'remove'): void {
     validateActor(actor);
+    type = canonicalDep(type);
     this.getTicket(fromId);
     this.getTicket(toId);
     if (fromId === toId) throw new HelmoError('A ticket cannot link to itself.');
@@ -6108,12 +6226,12 @@ export class Store {
     const params: unknown[] = [ts];
     const jsonFields = new Set(['labels', 'evidence']);
     for (const [field, d] of Object.entries(diffs)) {
-      if (!['title', 'body', 'workstream', 'project', 'type', 'labels', 'status', 'priority', 'assignee', 'evidence', 'confidence', 'uncertainty_note', 'blast_radius', 'not_before', 'needs_human', 'sitting', 'sitting_with', 'lane', 'capacity_hold', 'completion_account', 'brief'].includes(field)) continue;
+      if (!['title', 'body', 'workstream', 'project', 'type', 'labels', 'status', 'priority', 'assignee', 'evidence', 'confidence', 'uncertainty_note', 'blast_radius', 'not_before', 'needs_human', 'sitting', 'sitting_with', 'lane', 'capacity_hold', 'obstacle', 'completion_account', 'brief'].includes(field)) continue;
       sets.push(`${field} = ?`);
       params.push(
         field === 'needs_human'
           ? (d.to ? 1 : 0)
-          : jsonFields.has(field) || field === 'capacity_hold' || field === 'completion_account' || field === 'brief'
+          : jsonFields.has(field) || field === 'capacity_hold' || field === 'obstacle' || field === 'completion_account' || field === 'brief'
             ? (d.to === null ? null : JSON.stringify(d.to))
             : (d.to as never),
       );
@@ -6228,6 +6346,7 @@ function rowToTicket(row: Record<string, unknown>): Ticket {
     labels: JSON.parse(row['labels'] as string),
     evidence: JSON.parse(row['evidence'] as string),
     ...splitRequest(row['question'] as string | null),
+    obstacle: row['obstacle'] ? JSON.parse(row['obstacle'] as string) : null,
     capacity_hold: row['capacity_hold'] ? JSON.parse(row['capacity_hold'] as string) : null,
     release_handoff: row['release_handoff'] ? JSON.parse(row['release_handoff'] as string) : null,
     needs_human: Boolean(row['needs_human']),
@@ -6251,6 +6370,12 @@ function splitRequest(stored: string | null): { question: Question | null; actio
   if (!stored) return { question: null, action: null };
   const r = JSON.parse(stored) as HumanRequest;
   return r.kind === 'action' ? { question: null, action: r } : { question: r as Question, action: null };
+}
+
+function canonicalDep(type: DepType): DepType {
+  if (type === 'depends_on') return 'blocks';
+  if (!['blocks', 'parent', 'discovered_from', 'relates'].includes(type)) throw new HelmoError(`Unknown dependency type: ${type}`);
+  return type;
 }
 
 function capacityReleased(hold: CapacityHold): boolean {

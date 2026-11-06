@@ -1,5 +1,29 @@
 # DEV — coding context for helmo
 
+## Dependency and readiness agent contract (GP H-2610)
+
+`depends_on` is normalized to the legacy FROM-waits-on-TO `blocks` edge before
+writing an event. Reads retain `deps` verbatim and add direct `depends_on` IDs.
+Removal through either spelling removes the same row, including old data.
+
+`obstacle` is nullable JSON materialized through ordinary `updated` events and
+rebuild. Its reason and resume_when are required; owner is optional and resolves
+from the assignee on read. It never changes another condition. Intentional
+holds stay in capacity_hold, optionally kind capacity or pause; absent kind is
+unclassified, never inferred. Priority changes preserve holds. Old binaries do
+not enforce this contract; the 3.0 migration is one-way.
+
+`startConditions` is the common condition judgment for queue selection, direct
+claim conditions and explanations. Legacy explicit direct claims can override
+queue-only dates, sittings and dependencies, as before; obstacles and holds
+remain claim gates. `selectTickets` is the side-effect-free ready query used by
+`explainReadiness`; listTickets still materializes recurring instances first.
+Explanations take the real actor and explicit worker route/delivery scope, use
+one read snapshot, cap nodes/edges/serialized node bytes, deduplicate shared
+prerequisites and disclose cycles, missing nodes and unfinished branches.
+The caller follows next_reads with a new root; a bound is never a no-obstacle
+verdict. Workflow admission and actual worker capacity remain separate.
+
 ## Current UI (H-2937)
 
 The Work UI is React composition of the official shadcn components in

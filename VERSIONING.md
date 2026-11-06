@@ -91,3 +91,11 @@ Accepting an alias is not minting one: `qualifiedRecordRef` hands out the
 resolved label only, so the set never grows from use. The legacy set is
 supported for the two-release window above; after it, a legacy spelling refuses
 with the canonical spelling named in the message.
+
+## Version 3.0 boundary
+
+Priority writes no longer clear holds, and an explicit obstacle independently
+withholds execution. This changes write meaning and requires a major version.
+Legacy dependency direction and lifecycle statuses are preserved. Old writers
+cannot honor obstacles or the changed hold semantics, so the migration declares
+one-way compatibility and requires a coherent installation restore for recovery.

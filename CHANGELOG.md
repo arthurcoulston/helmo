@@ -11,6 +11,26 @@ consolidation imported still carried that release's notes under "Unreleased";
 this is the published wording, which is two entries and one commit reference
 longer.
 
+## Unreleased — 3.0.0
+
+- Work agents can create and link `depends_on` prerequisites; the legacy
+  `blocks` edge, reads and removal keep their direction and behavior.
+- An explicit `obstacle {reason, resume_when, owner?}` records an actual
+  impediment independently of dates, human requests, dependencies and intentional
+  holds. Omit owner to use the assignee. Resolve with `obstacle: null` and a note.
+- `capacity_hold.kind` optionally classifies an intentional `capacity` hold or
+  `pause`. Older holds remain unclassified, with their recorded reason intact.
+  **Breaking:** priority changes preserve holds. Release them explicitly.
+- `helmo_explain_readiness` and `helmo-cli explain` return bounded prerequisite
+  graphs, actionable ends, underway owners, multiple causes, historical cycles
+  and unknown information. The ordinary ready query remains the authority;
+  explicit legacy direct-claim exceptions are disclosed separately. Queue reads
+  remain compact. CLI also gains `link`, `update --obstacle` and `--capacity-hold`.
+- Stop old writers before adoption. Older Work code ignores obstacles and
+  clears holds on reprioritization; code-only rollback is unsafe. Recover the
+  coherent pre-adoption installation backup instead. Neither UI tab nor the
+  ticket lifecycle vocabulary changes.
+
 ## v2.0.0 — 2026-11-04
 
 This cut includes the runtime, work and roadmap changes since v1.0.0 — the 94

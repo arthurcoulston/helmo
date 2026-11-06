@@ -79,7 +79,11 @@ try {
     const clipped = await tr(unassigned).locator('[data-column="work"]').evaluate((cell) => [...cell.querySelectorAll('span')].filter((node) => node.textContent.includes('Routing:')).some((node) => node.getBoundingClientRect().right > innerWidth));
     assert.equal(clipped, false, `${theme}/${width}: routing outside viewport`);
     await page.addScriptTag({ path: axeSource });
-    const audit = await page.evaluate(async () => (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'] })).violations);
+    const audit = await page.evaluate(async () => {
+      // Read the settled theme, as verify-ui does; cross-fades mix two themes.
+      for (const animation of document.getAnimations()) if (animation.constructor.name === 'CSSTransition') animation.finish();
+      return (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'] })).violations;
+    });
     assert.deepEqual(audit.map(({ id, nodes }) => ({ id, nodes: nodes.length })), [], `${theme}/${width}: accessibility`);
     await page.screenshot({ path: join(dir, `${theme}-${width}.png`), fullPage: true });
   }

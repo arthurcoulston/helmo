@@ -308,31 +308,45 @@ export function sessionGroupsOf(pid: number | undefined): number[] {
 // code never runs, and H-467's close-out protection stays intact. And from the
 // supervisor's drain escalation, where the loop is being SIGKILLed anyway and
 // the session must not outlive it.
-export function endSessionGroup(pid: number | undefined): void {
-  if (!pid || process.platform === 'win32') return;
-  const alive = (): boolean => {
-    try {
-      process.kill(-pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
+export function endSessionGroup(pid: number | undefined, io: {
+  platform: NodeJS.Platform;
+  kill: (group: number, signal: NodeJS.Signals | 0) => unknown;
+  pause: (ms: number) => unknown;
+} = {
+  platform: process.platform,
+  kill: (group: number, signal: NodeJS.Signals | 0) => process.kill(group, signal),
+  pause: (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
+}): boolean {
+  // This receipt may authorize a workspace reservation's completion. Only
+  // ESRCH establishes absence; a denied probe is unknown and cannot authorize
+  // either release or signals. Sending KILL is not proof that it has landed.
+  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0 || io.platform === 'win32') return false;
+  const group = -pid;
+  const probe = (): 'present' | 'absent' | 'unknown' => {
+    try { io.kill(group, 0); return 'present'; }
+    catch (e) { return (e as NodeJS.ErrnoException).code === 'ESRCH' ? 'absent' : 'unknown'; }
   };
-  if (!alive()) return;
-  try {
-    process.kill(-pid, 'SIGTERM');
-  } catch {
-    return;
-  }
-  const pause = new Int32Array(new SharedArrayBuffer(4));
-  for (let waited = 0; waited < 1000 && alive(); waited += 25) Atomics.wait(pause, 0, 0, 25);
-  if (alive()) {
-    try {
-      process.kill(-pid, 'SIGKILL');
-    } catch {
-      /* group exited between the liveness check and the signal */
+  const signal = (value: NodeJS.Signals): boolean => {
+    try { io.kill(group, value); return true; }
+    catch { return false; }
+  };
+  const wait = (): boolean => {
+    for (let waited = 0; waited <= 1000; waited += 25) {
+      const state = probe();
+      if (state !== 'present') return state === 'absent';
+      if (waited < 1000) io.pause(25);
     }
-  }
+    return false;
+  };
+  const state = probe();
+  if (state !== 'present') return state === 'absent';
+  if (!signal('SIGTERM')) return probe() === 'absent';
+  if (wait()) return true;
+  // Recheck before escalation: an EPERM during the grace is still unknown.
+  const afterGrace = probe();
+  if (afterGrace !== 'present') return afterGrace === 'absent';
+  if (!signal('SIGKILL')) return probe() === 'absent';
+  return wait();
 }
 
 // A journaled launch's session writes its own group id before it becomes the

@@ -45,6 +45,6 @@ it('uses keyboard-accessible links, escapes arbitrary lane names and names archi
   assert.match(markup, /href="\?"[^>]*>All work/);
   assert.match(markup, /whole=1&amp;cursor=2&amp;lane=lane%3Aharness/);
   assert.match(text(markup), /Completed across all lanes 1–2 of 8/);
-  assert.match(text(markup), /Requests and grooming above include all lanes/);
+  assert.match(text(markup), /Requests and grooming include all lanes/);
   assert.match(html('', { rows: [row('H-8', null, '<other>')] }), /Lane: &lt;other&gt;/);
 });

@@ -558,7 +558,7 @@ export function WorkRecord({ data, selected, lane = "" }: { data: WorkRecordData
       <Button variant={lane ? "outline" : "default"} size="sm" asChild><a href={laneHref("")} aria-current={!lane ? "true" : undefined}>All work</a></Button>
       {laneKeys.map((key) => <Button key={key} variant={lane === key ? "default" : "outline"} size="sm" className="h-auto whitespace-normal text-left" asChild><a href={laneHref(key)} aria-current={lane === key ? "true" : undefined}>{workLaneLabel(key)}</a></Button>)}
     </nav>
-    <p className="text-muted-foreground text-xs" role="status">{visibleCount} of {backlogCount} backlog rows on this page · {lane ? workLaneLabel(lane) : "all lanes"}. Routing does not indicate a claim. Requests and grooming above include all lanes.</p>
+    <p className="text-muted-foreground text-xs" role="status">{visibleCount} of {backlogCount} backlog rows on this page · {lane ? workLaneLabel(lane) : "all lanes"}. Routing does not indicate a claim. Requests and grooming include all lanes.</p>
     {data.whole ? <nav aria-label="Record scope" className="flex flex-wrap items-center gap-2 text-sm">
       <Button variant="outline" size="sm" asChild><a href="?">Return to current record</a></Button>
       {/* The archive is one page of closed work at a time. Both ends are

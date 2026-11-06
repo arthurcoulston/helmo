@@ -67,6 +67,7 @@ try {
       const heading = await section.getByRole('heading').innerText();
       const count = await section.locator('tbody tr').count();
       assert.equal(Number(heading.split('·').at(-1).trim()), count, heading);
+      await page.getByText(`${count} ${heading.split('·')[0].trim().toLowerCase()}`, { exact: true }).waitFor();
     }
     await page.getByRole('navigation', { name: 'Backlog lane' }).getByRole('link', { name: 'All work', exact: true }).click();
     await tr(harness).waitFor();

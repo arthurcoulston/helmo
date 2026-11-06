@@ -111,7 +111,8 @@ lane = "product"
     const text = probe(home, 'EPERM', ['status']);
     expect(text.status, text.stderr).toBe(0);
     expect(text.stdout).toContain('supervisor: unobservable');
-    expect(text.stdout).toContain('STALL EPISODES: unknown');
+    expect(text.stdout).toContain('STALL EPISODES: unknown — complete observation unavailable; prior state preserved');
+    expect(text.stdout).not.toContain('STALL EPISODES: unreadable');
     expect(text.stdout).not.toContain('is UNKNOWN; coordinator');
     expect(readFileSync(episodes, 'utf8')).toBe(prior);
 

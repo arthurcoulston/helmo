@@ -3255,6 +3255,38 @@ and resume clears only those records while preserving every HOLD and BLOCKED
 marker. Test it only against disposable `REV_HOME` state until the GP release
 hold is independently cleared.
 
+`gp-rev team interrupt <exact worker> --launch <exact launch> --installation
+<name>` explicitly interrupts one active launch (GP H-2630). Obtain the launch
+ID from that worker's startup receipt or launch journal. This command never
+expands a role to its workers, accepts a PID, or signals from the requesting
+CLI. An exact dispatching journal entry and the owning shim's active nonce
+are required. The runner consumes the request, retains an existing STOP or
+writes a Prime-owned STOP, then terminates its own detached session group with
+TERM and a 250 ms grace before KILL while the child is still alive. The
+existing graceful stop and supervisor drain retain their finish-this-iteration
+behavior. Actor and filesystem provenance retain the existing local trust
+boundary; they are not authentication against hostile local edits.
+
+The receipt names the worker and launch and reports `interrupted` only after
+positive session-group absence. A denied observation, missing acknowledgment,
+or timeout is failure, never proof of interruption. A request expires after
+eight seconds; the CLI waits ten seconds. Retained per-launch active, request,
+and result files sit beside the group receipt. Stale/unknown launches cannot
+target a replacement child. A receipt confirms the session has ended; it
+cannot reverse a completed tool action, remote request, or independently
+escaped process. A tool already running may have acted before termination;
+inspect its own result before retrying. Descendants retaining output pipes may
+prevent confirmation even after the provider exits.
+
+STOP prevents another iteration and survives a supervisor restart; claims and
+unfinished workspace ownership remain recorded. Recovery is deliberate:
+inspect the receipt, launch settlement, ticket, and any tool effects, then use
+`gp-rev team resume <exact worker> --worker`. Prime resume refuses an interrupt
+STOP until a positive receipt and settled journal exist, and still preserves
+HOLD/BLOCKED and foreign STOP. Failed interruption needs diagnosis through the
+existing operator controls. There is no undo of interruption or prior effects,
+and no ticket is automatically released or completed by it.
+
 ## Reconcile a cleanly ended, stopped worker's claim
 
 `reconcile-ended-claim --worker <exact worker> --record <JSON file>

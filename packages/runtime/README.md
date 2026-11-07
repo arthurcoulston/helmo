@@ -73,6 +73,8 @@ rev stop|resume|pace <loop>  per-loop control verbs (sentinel writes)
 rev reload <loop>       respawn one loop on the current roster after its in-flight iteration;
                             never clears STOP/HOLD/BLOCKED, so a halt present then keeps it down
 gp-rev team stop|resume <loop|all>  Prime-owned GP controls; never clears foreign holds
+gp-rev team interrupt <exact worker> --launch <exact launch> --installation <name>
+                            interrupt one active launch, retain STOP, report confirmation or failure
 rev service install     survive reboots: launchd (macOS) / systemd user unit (Linux)
 npm run view                read-only dashboard at :4500
 ```

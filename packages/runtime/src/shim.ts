@@ -1,3 +1,4 @@
+import { interruptReceipt, ownInterrupt, type InterruptTarget } from './worker-interrupt.js';
 // Runtime shim — the single point where Rev binds to concrete agent CLIs.
 // Contract: run one non-interactive session in the loop's cwd; return the exit
 // code classified per the ladder (0 clean / 75 transient / 78 apparatus),
@@ -87,7 +88,7 @@ export function sessionEnv(l: LoopConfig): NodeJS.ProcessEnv {
 
 // `generation` is a pool worker's launch id (H-574): the session's Helmo
 // identity carries it, so its writes bind to the claim this launch holds.
-export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt: string, model = l.model, choice?: RunChoice, generation?: string, groupFile?: string, claimedTicket?: string): Promise<SessionResult> {
+export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt: string, model = l.model, choice?: RunChoice, generation?: string, groupFile?: string, claimedTicket?: string, launchId = generation): Promise<SessionResult> {
   // A caller that omits the choice still gets the roster's API limits: an
   // API provider must never launch without its credential and session bounds.
   if (!choice && l.choices?.[0] && usesClaudeApi(l.choices[0])) choice = l.choices[0];
@@ -122,7 +123,8 @@ export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt
     }
   }
   const startedAt = Date.now();
-  const execution: SessionExecution = { env: sessionEnv(l), stopped: false };
+  const execution: SessionExecution = { env: sessionEnv(l), stopped: false,
+    ...(groupFile && launchId ? { interrupt: { worker: l.name, launch: launchId } } : {}) };
   let workspace: TicketWorkspace | undefined;
   if (l.workspace_runner) {
     // This route is only for preclaimed, journaled work. The loop has already
@@ -143,7 +145,10 @@ export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt
   // Exceptions and nonclean returns leave ownership running/protected. A group
   // receipt is cooperative writer proof, not a claim about escaped processes;
   // the collector still applies its independent host/borrower/source checks.
-  const result = await dispatch();
+  const dispatched = await dispatch();
+  const interruption = execution.interrupt && interruptReceipt(execution.interrupt);
+  const result: SessionResult = interruption ? { ...dispatched, rc: 1, cls: 'failure',
+    outputTail: `${dispatched.outputTail}\nExplicit interruption: ${interruption.state}; ${interruption.note}` } : dispatched;
   if (workspace && !execution.stopped) return { ...result, workspace_group_pending: true,
     ...(result.cls === 'ok' ? { rc: 1, cls: 'failure' as const } : {}),
     outputTail: result.outputTail + '\nWorkspace retained: session group absence is unproved.' };
@@ -154,7 +159,7 @@ export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt
   return result;
 }
 
-interface SessionExecution { env: NodeJS.ProcessEnv; stopped: boolean; }
+interface SessionExecution { env: NodeJS.ProcessEnv; stopped: boolean; interrupt?: InterruptTarget; }
 
 const SESSION_OUTPUT_CAP = 128 * 1024 * 1024;
 
@@ -167,6 +172,7 @@ interface ChildOutput {
   overflow?: 'stdout' | 'stderr';
   pid?: number;
   timedOut?: boolean;
+  groupStopped?: boolean;
 }
 
 /** Stream a session so Node never applies spawnSync's fixed pipe buffer. The
@@ -176,10 +182,26 @@ interface ChildOutput {
 export function spawnSession(
   command: string,
   args: string[],
-  opts: { cwd: string; env: NodeJS.ProcessEnv; input?: string; timeoutMs?: number },
+  opts: { cwd: string; env: NodeJS.ProcessEnv; input?: string; timeoutMs?: number; interrupt?: InterruptTarget },
 ): Promise<ChildOutput> {
   return new Promise((resolve) => {
+    const owner = opts.interrupt ? ownInterrupt(opts.interrupt) : undefined;
     const child = spawn(command, args, { cwd: opts.cwd, env: opts.env, stdio: ['pipe', 'pipe', 'pipe'], ...SESSION_GROUP });
+    let interruptTimer: ReturnType<typeof setTimeout> | undefined;
+    let interruptError: string | undefined;
+    let exited = false;
+    child.once('exit', () => { exited = true; });
+    const interruptPoll = owner ? setInterval(() => {
+      if (exited || !child.pid || interruptError) return;
+      try {
+        if (!owner.poll()) return;
+        process.kill(-child.pid, 'SIGTERM');
+        interruptTimer = setTimeout(() => {
+          // Never signal a recycled leader after this child has exited.
+          if (!exited) { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* close/receipt establishes outcome */ } }
+        }, 250);
+      } catch (e) { interruptError = String(e); }
+    }, 50) : undefined;
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     // An optional wall-clock deadline (Claude API sessions): TERM the whole
@@ -213,8 +235,15 @@ export function spawnSession(
     child.on('close', (status, signal) => {
       clearTimeout(timer);
       clearTimeout(killTimer);
+      clearTimeout(interruptTimer);
+      clearInterval(interruptPoll);
+      const groupStopped = owner ? endSessionGroup(child.pid) : undefined;
+      if (owner) {
+        try { owner.finish(groupStopped === true && !interruptError); }
+        catch { /* no receipt is an honest timeout, never confirmation */ }
+      }
       resolve({
-        status, signal, overflow, timedOut, error: launchError, pid: child.pid,
+        status, signal, overflow, timedOut, error: launchError, pid: child.pid, groupStopped,
         stdout: Buffer.concat(out).toString('utf8'),
         stderr: Buffer.concat(err).toString('utf8'),
       });
@@ -501,8 +530,8 @@ async function runClaude(g: GlobalConfig, l: LoopConfig, prompt: string, model: 
     }
     // Receipt validation may take time; never dispatch past the absolute window.
     if (deadline !== undefined && deadline <= Date.now()) return { rc: 78, cls: 'apparatus', outputTail: 'Claude API session deadline has passed; any reservation remains held' };
-    const res = await spawnSession(command, args, { cwd: l.cwd, env: execution.env, timeoutMs: deadline === undefined ? undefined : deadline - Date.now() });
-    const groupStopped = endSessionGroup(res.pid);
+    const res = await spawnSession(command, args, { cwd: l.cwd, env: execution.env, interrupt: execution.interrupt, timeoutMs: deadline === undefined ? undefined : deadline - Date.now() });
+    const groupStopped = res.groupStopped ?? endSessionGroup(res.pid);
     execution.stopped = groupStopped && !res.signal && !res.timedOut && !res.overflow;
     res.stdout = redact(res.stdout);
     res.stderr = redact(res.stderr);
@@ -689,10 +718,11 @@ async function runCodex(g: GlobalConfig, l: LoopConfig, prompt: string, model: s
     {
       cwd: l.cwd,
       env: execution.env,
+      interrupt: execution.interrupt,
       input: `${systemPrompt(l)}${ITERATION_PROMPT_SEAM}${prompt}`,
     },
   );
-  const groupStopped = endSessionGroup(res.pid);
+  const groupStopped = res.groupStopped ?? endSessionGroup(res.pid);
   execution.stopped = groupStopped && !res.signal && !res.timedOut && !res.overflow;
   const codexUnrunnable = unrunnable(res, groupFile);
   if (codexUnrunnable !== null) return {
@@ -737,9 +767,10 @@ async function runMock(l: LoopConfig, prompt: string, model: string, generation:
   // signals delivered while the runner is awaiting its session.
   const res = await spawnSession(...sessionArgv('bash', ['-c', l.mock_cmd], groupFile), {
     cwd: l.cwd,
+    interrupt: execution.interrupt,
     env: { ...execution.env, REV_PROMPT: prompt, REV_MODEL: model, HELMO_ACTOR: JSON.stringify(loopActor(l, model, undefined, generation)) },
   });
-  const groupStopped = endSessionGroup(res.pid);
+  const groupStopped = res.groupStopped ?? endSessionGroup(res.pid);
   execution.stopped = groupStopped && !res.signal && !res.timedOut && !res.overflow;
   const rc = res.status ?? 1;
   const cls = rc === 0 ? 'ok' : rc === 75 ? 'transient' : rc === 78 ? 'apparatus' : 'failure';

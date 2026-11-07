@@ -2403,3 +2403,84 @@ process.stdout.write(execFileSync('node', [${JSON.stringify(HELM_CLI)}, ...proce
     expect(events).toMatch(/run-end/);
   });
 });
+
+describe('explicit exact-launch interrupt (GP H-2630)', () => {
+  it('uses the Prime CLI, blocks another iteration, isolates a sibling and keeps graceful stop graceful', { timeout: 60_000 }, async () => {
+    const e = setup(`[loops.interrupt-worker]
+workstream = "rev-test"
+cwd = "/tmp"
+runtime = "mock"
+mock_cmd = '''
+echo ready > "$REV_HOME/interrupt-ready"
+while [ ! -f "$REV_HOME/release-marker" ]; do sleep 0.05; done
+echo forbidden > "$REV_HOME/interrupted-marker"
+'''
+[loops.sibling-worker]
+workstream = "other-test"
+cwd = "/tmp"
+runtime = "mock"
+mock_cmd = '''
+echo ready > "$REV_HOME/sibling-ready"
+while [ ! -f "$REV_HOME/release-sibling" ]; do sleep 0.05; done
+echo finished > "$REV_HOME/sibling-marker"
+'''
+`);
+    seedTicket(e, 'Synthetic interrupted work');
+    helm(e, ['create', '--title', 'Synthetic sibling work', '--body', 'Synthetic work for interruption isolation', '--workstream', 'other-test', '--type', 'ops']);
+    let driverLog = '';
+    const driver = (name: string) => {
+      const child = spawn(process.execPath, ['--import', 'tsx', REV_CLI, 'run', name], { cwd: join(import.meta.dirname, '..'), env: e.env });
+      child.stdout.on('data', (b) => { driverLog += `${name}: ${b}`; });
+      child.stderr.on('data', (b) => { driverLog += `${name}: ${b}`; });
+      return child;
+    };
+    const cli = async (args: string[], prime = true) => {
+      const c = spawn(process.execPath, ['--import', 'tsx', REV_CLI, ...args, '--installation', e.home], {
+        cwd: join(import.meta.dirname, '..'), env: { ...e.env, REV_COMMAND_NAME: 'gp-rev', REV_LOOP: prime ? 'prime' : 'builder' },
+      });
+      let out = '', err = '';
+      c.stdout.on('data', (b) => { out += b; }); c.stderr.on('data', (b) => { err += b; });
+      const code = await new Promise((r) => c.on('close', r));
+      return { code, out, err };
+    };
+    const worker = driver('interrupt-worker'), sibling = driver('sibling-worker');
+    try {
+      try { await waitForFile(join(e.home, 'interrupt-ready')); }
+      catch (e) { throw new Error(`${e}\n${driverLog}`); }
+      await waitForFile(join(e.home, 'sibling-ready'));
+      const { journalEntries } = await import('../src/launch-journal.js');
+      const savedHome = process.env['REV_HOME'];
+      process.env['REV_HOME'] = e.home;
+      let launch: string;
+      try { launch = journalEntries('interrupt-worker').find((x) => x.phase === 'dispatching')!.launch_id; }
+      finally { if (savedHome === undefined) delete process.env['REV_HOME']; else process.env['REV_HOME'] = savedHome; }
+      expect((await cli(['team', 'interrupt', 'interrupt-worker', '--launch', launch], false)).code).toBe(1);
+      expect((await cli(['team', 'interrupt', 'interrupt-worker', '--launch', 'unknown'])).code).toBe(1);
+      expect((await cli(['team', 'interrupt', 'sibling-worker', '--launch', launch])).code).toBe(1);
+      const result = await cli(['team', 'interrupt', 'interrupt-worker', '--launch', launch]);
+      expect(result.err).toBe('');
+      expect(result.code).toBe(0);
+      expect(result.out).toContain('"state":"interrupted"');
+      await waitUntil(() => worker.exitCode !== null, 'interrupted driver exit');
+      expect(sibling.exitCode).toBeNull();
+      expect(existsSync(join(e.home, 'state', 'interrupt-worker', 'STOP'))).toBe(true);
+      writeFileSync(join(e.home, 'release-marker'), 'release');
+      const restarted = driver('interrupt-worker');
+      await new Promise((r) => restarted.on('close', r));
+      expect(existsSync(join(e.home, 'interrupted-marker'))).toBe(false);
+      const events = readFileSync(join(e.home, 'state', 'interrupt-worker', 'events.log'), 'utf8');
+      expect(events.match(/\brun-start\b/g)?.length).toBe(1);
+      expect((await cli(['team', 'interrupt', 'interrupt-worker', '--launch', launch])).code).toBe(1);
+      // The ordinary supported stop does not interrupt its already-running session.
+      expect((await cli(['team', 'stop', 'sibling-worker', '--worker'])).code).toBe(0);
+      expect(sibling.exitCode).toBeNull();
+      writeFileSync(join(e.home, 'release-sibling'), 'release');
+      await waitUntil(() => sibling.exitCode !== null, 'graceful sibling exit');
+      expect(existsSync(join(e.home, 'sibling-marker'))).toBe(true);
+    } finally {
+      writeFileSync(join(e.home, 'release-marker'), 'cleanup');
+      writeFileSync(join(e.home, 'release-sibling'), 'cleanup');
+      await stop(worker); await stop(sibling);
+    }
+  });
+});

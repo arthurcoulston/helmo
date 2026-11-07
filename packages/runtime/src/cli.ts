@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { requestInterrupt, waitInterrupt } from './worker-interrupt.js';
 import { contextActions } from './context-query.js';
 // rev — run and control loops. Control verbs are sentinel writes; anything
 // that reads state is safe from any context (the watch officer uses these).
@@ -209,7 +210,7 @@ const COMMAND_HELP: Record<string, string> = {
   summons: `usage: ${commandName} summons [--since <YYYY-MM-DD>] [--limit <n>] [--root <path>] [--json]`,
   'startup-context': `usage: ${commandName} startup-context [seat] [--launch <id>] [--ticket <id>] [--limit <n>]\n   or: ${commandName} startup-context --diff <launch> --b <launch> [--a-seat <seat>] [--b-seat <seat>]\n   or: ${commandName} startup-context --prune [--apply]`,
   'session-spec': `usage: ${commandName} session-spec <seat> --session <actor stamp> [--provider claude] [--tier high] [--model M] [--cwd P] [--constitution P] [--version V]`,
-  team: `usage: ${commandName} team <stop|resume> <loop|role|all> [--worker]`,
+  team: `usage: ${commandName} team <stop|resume> <loop|role|all> [--worker]; team interrupt <exact worker> --launch <exact launch> --installation <name>`,
   intake: `usage: ${commandName} intake result goodplumb@<40-hex-commit>`,
 };
 
@@ -750,6 +751,26 @@ switch (cmd) {
     }
     const verb = controlArgs[0];
     const target = controlArgs[1];
+    if (verb === 'interrupt') {
+      const launch = flag('launch');
+      if (!target || !loops[target] || !launch || !requestedInstall || rest.length !== 4 || rest[2] !== '--launch') {
+        console.error(COMMAND_HELP.team);
+        process.exit(1);
+      }
+      console.log(targetLine(requireTarget(`${commandName} team interrupt`)));
+      try {
+        const exact = { worker: target, launch };
+        requestInterrupt(exact);
+        const receipt = await waitInterrupt(exact);
+        console.log(JSON.stringify(receipt));
+        logEvent(target, 'prime-interrupt', JSON.stringify(receipt));
+        if (receipt.state !== 'interrupted') process.exitCode = 1;
+      } catch (e) {
+        console.error(e instanceof Error ? e.message : String(e));
+        process.exitCode = 1;
+      }
+      break;
+    }
     if (!['stop', 'resume'].includes(verb ?? '') || !target) {
       console.error(COMMAND_HELP.team);
       process.exit(1);
@@ -768,7 +789,7 @@ switch (cmd) {
       const result = teamResume(names);
       for (const name of result.resumed) logEvent(name, 'prime-resume', 'own STOP cleared');
       if (result.refused.length) {
-        console.error(`Refused (not Prime-owned STOP, or HOLD/BLOCKED remains): ${result.refused.join(', ')}`);
+        console.error(`Refused (not Prime-owned STOP, HOLD/BLOCKED remains, or interruption is unconfirmed/unsettled): ${result.refused.join(', ')}`);
         process.exitCode = 1;
       }
       if (result.resumed.length) console.log(`Prime STOP cleared for: ${result.resumed.join(', ')}`);

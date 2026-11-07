@@ -851,7 +851,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     // seats claim inside the session and may carry that claim across the next
     // iteration; changing their generation would fence the same seat out.
     iterationInFlight = true;
-    const res = await runSession(g, l, prompt, model, run, claimedTicket ? journaledLaunchId ?? undefined : undefined, journaledLaunchId ? launchGroupFile(l.name, journaledLaunchId) : undefined, claimedTicket ?? undefined);
+    const res = await runSession(g, l, prompt, model, run, claimedTicket ? journaledLaunchId ?? undefined : undefined, journaledLaunchId ? launchGroupFile(l.name, journaledLaunchId) : undefined, claimedTicket ?? undefined, journaledLaunchId ?? undefined);
     if (journaledLaunchId) {
       try {
         recordLaunchSession(l.name, journaledLaunchId, {

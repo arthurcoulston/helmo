@@ -35,7 +35,9 @@ it('separates date-only waits, orders openings, and reclassifies at the exact in
     reason: 'Access is unavailable.', provenance: 'test', reconsider_when: 'Access restored.',
   } });
   const prerequisite = make('Prerequisite');
-  const dependent = make('Dependency and date', { not_before: opens, deps: [{ to: prerequisite.id, type: 'blocks' }] });
+  const finished = make('Finished prerequisite');
+  seed.updateTicket(actor, { ticket_id: finished.id, status: 'cancelled', note: 'No longer needed.' });
+  const dependent = make('Dependency and date', { not_before: opens, deps: [{ to: prerequisite.id, type: 'depends_on' }, { to: finished.id, type: 'blocks' }] });
   const standing = make('Recurring template', { not_before: opens, schedule: '0 9 * * *' });
   const remote = make('Remote run', { not_before: opens, labels: ['cloud-run:run-1'] });
   const vague = make('Later when the provider responds');
@@ -49,6 +51,9 @@ it('separates date-only waits, orders openings, and reclassifies at the exact in
   for (const t of [held, dependent]) expect(row(initial, t.id).display).toMatchObject({ group: 'blocked', gated: true });
   expect(row(initial, held.id).capacity_hold?.reason).toBe('Access is unavailable.');
   expect(row(initial, dependent.id).display.waits_on).toEqual([prerequisite.id]);
+  expect(row(initial, dependent.id).display.prerequisites).toEqual(expect.arrayContaining([
+    { id: prerequisite.id, status: 'open' }, { id: finished.id, status: 'cancelled' },
+  ]));
   expect(row(initial, dated.id).body).toContain('recorded provider window');
   expect(row(initial, standing.id).display.group).toBe('standing');
   expect(row(initial, remote.id).display.group).toBe('motion');

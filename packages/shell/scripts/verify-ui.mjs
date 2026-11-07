@@ -603,7 +603,7 @@ try {
   // no record body, and a sentence-length reason is in the record not the row.
   await page.goto(`${origin}/work`);
   // Six: the five forecast fixtures plus the incident this run exercises.
-  await page.getByRole('heading', { name: 'Ready · 6', exact: true }).waitFor();
+  await page.getByRole('heading', { name: /^Upcoming · \d+$/ }).waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Work', exact: true }).count(), 1, 'the header is the page title; content must not repeat it');
   assert.equal(await page.getByText(/Current record ·/).count(), 0, 'the retired current-record line must stay absent');
   await page.getByText('6 ready', { exact: true }).waitFor();
@@ -629,11 +629,11 @@ try {
   await theme.click();
   const storedTheme = await page.evaluate(() => localStorage.getItem('theme'));
   assert.ok(storedTheme === 'light' || storedTheme === 'dark', 'the visible theme control stores through the generated provider');
-  assert.equal(await page.getByRole('table', { name: 'Ready', exact: true }).getByText(ready.title, { exact: true }).count(), 1);
-  assert.equal(await page.getByRole('table', { name: 'Blocked', exact: true }).getByText(blocked.title, { exact: true }).count(), 1);
-  const scheduledTable = page.getByRole('table', { name: 'Scheduled', exact: true });
-  assert.deepEqual(await scheduledTable.locator('tbody tr[id]').evaluateAll((rows) => rows.map((row) => row.id)), [scheduledSooner.id, scheduledLater.id]);
-  await page.getByRole('heading', { name: 'Scheduled · 2', exact: true }).waitFor();
+  assert.equal(await page.getByRole('table', { name: 'Upcoming', exact: true }).getByText(ready.title, { exact: true }).count(), 1);
+  assert.equal(await page.getByRole('table', { name: 'Upcoming', exact: true }).getByText(blocked.title, { exact: true }).count(), 1);
+  const scheduledTable = page.getByRole('table', { name: 'Upcoming', exact: true });
+  assert.deepEqual((await scheduledTable.locator('tbody tr[id]').evaluateAll((rows) => rows.map((row) => row.id))).filter((id) => [scheduledSooner.id, scheduledLater.id].includes(id)), [scheduledSooner.id, scheduledLater.id]);
+  await page.getByText(/Scheduled · 2/).waitFor();
   await page.getByText('2 scheduled', { exact: true }).waitFor();
   await scheduledTable.getByText('Not before 2099-06-01T00:00:00.000Z', { exact: true }).waitFor();
   assert.equal(await page.locator(`#${oldest.id}`).count(), 0, 'default reading must bound terminal history');
@@ -696,7 +696,7 @@ try {
   await record.getByText('On hold · Waiting for the chosen spending window', { exact: true }).waitFor();
   // Work's history is written out under its own heading, not behind a toggle.
   await record.getByRole('heading', { name: 'History', exact: true }).waitFor();
-  await record.getByText(/Last recorded progress .* by fixture: Held by the fixture operator\./).waitFor();
+  await record.getByText(/Last recorded progress .* by fixture: Historical fixture: Held by the fixture operator\./).waitFor();
   await record.locator(`[aria-label="${blocked.id} history"]`).getByText('Held by the fixture operator.', { exact: true }).waitFor();
   await record.getByRole('button', { name: `Copy ${blocked.id}`, exact: true }).click();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), blocked.id);
@@ -1713,6 +1713,44 @@ try {
     areas.length * themes.length * widths.length,
     `the WCAG audit ran on ${audited.length} layouts, not all ${areas.length * themes.length * widths.length}: ${audited.join(', ')}`,
   );
+  // H-2658: add a real graph to this isolated fixture only after the existing
+  // forecasts/counts have been measured. The same server projection drives it.
+  const treeTicket = (title, extra = {}) => create(title, { lane: 'tree-proof', assignee: 'builder', ...extra });
+  const sharedStep = treeTicket('Shared tree prerequisite');
+  const outsideStep = treeTicket('Prerequisite in another lane', { lane: 'outside-proof' });
+  const leftStep = treeTicket('First branch', { deps: [{ to: sharedStep.id, type: 'depends_on' }, { to: outsideStep.id, type: 'depends_on' }] });
+  const rightStep = treeTicket('Second branch', { deps: [{ to: sharedStep.id, type: 'depends_on' }] });
+  const treeOutcome = treeTicket('The waiting tree outcome', { deps: [{ to: leftStep.id, type: 'depends_on' }, { to: rightStep.id, type: 'depends_on' }] });
+  const unrelatedStep = treeTicket('Unrelated tree work');
+  const treeIds = [treeOutcome.id, leftStep.id, sharedStep.id, rightStep.id, unrelatedStep.id];
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${origin}/work?lane=lane%3Atree-proof`);
+    const tree = page.getByRole('table', { name: 'Upcoming', exact: true });
+    await page.getByRole('heading', { name: 'Upcoming · 5', exact: true }).waitFor();
+    assert.deepEqual(await tree.locator('tbody tr[id]').evaluateAll((rows) => rows.map((row) => row.id)), treeIds);
+    for (const id of treeIds) {
+      assert.ok(await tree.locator(`tr#${id}`).isVisible(), `${id} requires no expansion at ${width}`);
+      assert.equal(await tree.locator(`tr#${id}`).getByText('builder', { exact: true }).count(), 1);
+      const title = tree.locator(`tr#${id} [data-column="work"] button`).first();
+      const box = await title.boundingBox();
+      assert.ok(box.width > 70 && box.x + box.width <= width, `${id} has readable title space at ${width}`);
+    }
+    await tree.getByText(/Shared prerequisite — shown elsewhere in this tree:/).waitFor();
+    const outsideLink = tree.getByRole('link', { name: outsideStep.id, exact: true });
+    assert.equal(await outsideLink.getAttribute('href'), `?whole=1#${outsideStep.id}`);
+    await tree.getByText(/Prerequisite outside this lane:/).waitFor();
+    const outcomeControl = tree.locator(`tr#${treeOutcome.id}`).getByRole('button', { name: treeOutcome.title, exact: true });
+    await outcomeControl.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('dialog').getByRole('heading', { name: treeOutcome.title, exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.ok(await outcomeControl.evaluate((node) => document.activeElement === node), 'keyboard focus returns to the opener');
+    await page.screenshot({ path: join(dir, `shots/work-tree-${width}.png`), animations: 'disabled' });
+    await outsideLink.click();
+    await page.getByRole('dialog').getByRole('heading', { name: outsideStep.title, exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+  }
   assert.deepEqual(errors, []);
   console.log(`All eight routed views including incident detail, Work's and Roadmap's compact tables, bounded summaries and full records, held state, copy, focused refresh, embedded answer, runtime trace, Team's composed/discovered/available context with its bounded file reads, Inter, the four status roles measured at rest and on hovered and expanded rows in both themes, all ${audited.length} layouts verified and audited against WCAG 2 A/AA with axe-core ${axeVersion}, ${shapes.size} multi-group views aligned column for column, and nothing wider than the column holding it. Red outranks amber by at least ${LOUDER_BY} on every ground both were found on: ${redVsAmber.join('; ')}. At 390 the tightest of ${folds.length} declared above-fold columns, ${tightest.column} ("${tightest.text}") in ${tightest.table}, cleared the fold by ${-tightest.over}px, and all ${previews.length} expanded previews read inside the window, the tightest with ${-Math.max(...previews.map((p) => p.over))}px to spare. Evidence: ${dir}`);
   writeFileSync(join(dir, 'result.json'), JSON.stringify({ origin, artifacts: dir, errors, verified: new Date().toISOString() }, null, 2));

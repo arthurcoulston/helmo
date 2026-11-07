@@ -34,7 +34,7 @@ it('filters every status section from the same rows and resets to the complete p
   const rendered = text(html('lane:harness'));
   assert.match(rendered, /In motion · 1/);
   assert.match(rendered, /Scheduled · 1/);
-  assert.doesNotMatch(rendered, /Ready ·|Blocked ·|Work H-2|Work H-3|Work H-4/);
+  assert.doesNotMatch(rendered, /Work H-2|Work H-3|Work H-4/);
   assert.match(rendered, /2 of 6 backlog rows on this page/);
   assert.match(text(html('lane:missing')), /No backlog rows match this lane on this page/);
 });

@@ -447,6 +447,10 @@ export function workSnapshot(options: { whole?: boolean; ticket?: string; cursor
       rows: ordered.map((t) => {
         const acceptance = store.productAcceptance(t.id);
         return { ...t, usage_disclosure: store.usageDisclosure(t.id), display: {
+          prerequisites: store.getDeps(t.id).outgoing.filter((dep) => dep.type === 'blocks' || dep.type === 'depends_on').map((dep) => {
+            try { return { id: dep.to_id, status: store.getTicket(dep.to_id).status }; }
+            catch { return { id: dep.to_id, status: null }; }
+          }),
           group: group(t), cloud_run: t.status === 'open' && !t.schedule ? cloudRun(t) : null, waits_on: blockedBy(t), gated: gated(t, now), held: held(t, now),
           acceptance: { state: acceptance.state, reason: acceptance.reason },
           result: resultDisplay(t.evidence),

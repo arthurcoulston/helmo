@@ -375,8 +375,9 @@ thousand characters of filing history and a reading under it is one nobody
 scrolls to.
 
 **Work is the same compact reading.** Upcoming work is one always-visible
-`RecordTable`, ordered as a file-browser dependency tree: outcome first, its
-prerequisites beneath it with ├── and └── text connectors. Every ticket appears
+`RecordTable`, with each connected group in likely pickup order: prerequisites
+before dependent work, normal queue order for ties, and at most one indentation
+level with ├── and └── text connectors even for long chains. Every ticket appears
 once with its own title, state and owner; shared prerequisites link to that row,
 cycles are explicit, and filtering names missing context without dropping matching
 tickets. Status counts remain visible; Done and Cancelled keep their own tables.

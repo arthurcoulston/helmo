@@ -125,7 +125,8 @@ Collapsible components; a missing profile is an explicit Alert. All standalone
 entries serve the same application with navigation limited to their API areas.
 
 Work's upcoming tickets form one always-visible dependency tree in the shared
-RecordTable: outcomes first, prerequisites indented beneath with text connectors.
+RecordTable: prerequisites first in likely pickup order, with at most one indentation level
+and text connectors for each connected group.
 Every ticket has one full row; shared edges link to that row and cycles are named.
 Lane filters retain every matching ticket, including orphaned prerequisites, and
 name dependencies outside the lane, in another section, or unavailable on this

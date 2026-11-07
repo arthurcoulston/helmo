@@ -56,7 +56,7 @@ type Row = {
     progress: { at: string; note: string; actor: { name: string } } | null
   }
 }
-type TreeRow = Row & { tree?: { prefix: string; parent?: string; context: { id: string; reason: string }[] } }
+type TreeRow = Row & { tree?: { prefix: string; context: { id: string; reason: string }[] } }
 const UPCOMING = new Set(["motion", "ready", "blocked", "scheduled", "standing"])
 
 /** One full row per ticket. Shared edges remain explicit links rather than
@@ -71,51 +71,42 @@ export function upcomingTree(rows: Row[], allRows: Row[]): TreeRow[] {
   for (const row of allRows) if (!byId.has(row.id) && UPCOMING.has(row.display.group)) {
     for (const id of requires(row)) outsideOutcomes.set(id, [...(outsideOutcomes.get(id) ?? []), row.id])
   }
-  const children = new Set(rows.flatMap(requires).filter((id) => byId.has(id)))
+  const neighbors = new Map(rows.map((row) => [row.id, new Set<string>()]))
+  const dependents = new Map<string, string[]>()
+  for (const row of rows) for (const id of requires(row)) if (byId.has(id)) {
+    neighbors.get(row.id)!.add(id)
+    neighbors.get(id)!.add(row.id)
+    dependents.set(id, [...(dependents.get(id) ?? []), row.id])
+  }
   const seen = new Set<string>()
   const result: TreeRow[] = []
-  const visit = (root: Row) => {
-    const stack = [{ row: root, parent: undefined as string | undefined, ancestors: new Set<string>() }]
-    while (stack.length) {
-      const item = stack.pop()!
-      if (seen.has(item.row.id)) continue
-      seen.add(item.row.id)
-      const ancestors = new Set([...item.ancestors, item.row.id])
-      const context: { id: string; reason: string }[] = (outsideOutcomes.get(item.row.id) ?? [])
+  for (const root of rows) {
+    if (seen.has(root.id)) continue
+    const component = new Set<string>([root.id])
+    const pending = [root.id]
+    while (pending.length) for (const id of neighbors.get(pending.pop()!)!) {
+      if (!component.has(id)) { component.add(id); pending.push(id) }
+    }
+    // Stable topological order: dependencies decide first, normal queue order
+    // breaks ties. A connected group stays together at one indentation level.
+    const remaining = rows.filter((row) => component.has(row.id))
+    const ordered: { row: Row; cycle: boolean }[] = []
+    while (remaining.length) {
+      const ready = remaining.findIndex((row) => requires(row).every((id) => !component.has(id) || seen.has(id)))
+      const cycle = ready < 0
+      const [row] = remaining.splice(cycle ? 0 : ready, 1)
+      seen.add(row.id)
+      ordered.push({ row, cycle })
+    }
+    for (const [index, { row, cycle }] of ordered.entries()) {
+      const context: { id: string; reason: string }[] = (outsideOutcomes.get(row.id) ?? [])
         .map((id) => ({ id, reason: "Required by outcome outside this lane" }))
-      // Traverse direct prerequisites in their recorded order.
-      const fresh: Row[] = []
-      for (const id of requires(item.row)) {
-        if (ancestors.has(id)) context.push({ id, reason: "Cycle — already above" })
-        else if (seen.has(id)) context.push({ id, reason: "Shared prerequisite — shown elsewhere in this tree" })
-        else if (byId.has(id)) fresh.push(byId.get(id)!)
+      for (const id of requires(row)) {
+        if (byId.has(id)) context.push({ id, reason: cycle ? "Cycle — prerequisite in this group" : (dependents.get(id)?.length ?? 0) > 1 ? "Shared prerequisite — shown in this tree" : "Prerequisite — shown in this tree" })
         else context.push({ id, reason: all.has(id) ? UPCOMING.has(all.get(id)!.display.group) ? "Prerequisite outside this lane" : "Prerequisite shown in another section" : "Prerequisite unavailable on this page" })
       }
-      result.push({ ...item.row, tree: { prefix: "", parent: item.parent, context } })
-      for (let index = fresh.length - 1; index >= 0; index--) {
-        stack.push({ row: fresh[index], parent: item.row.id, ancestors })
-      }
+      result.push({ ...row, tree: { prefix: index === 0 ? "" : index === ordered.length - 1 ? "└── " : "├── ", context } })
     }
-  }
-  for (const row of rows) if (!children.has(row.id) && !seen.has(row.id)) visit(row)
-  // Cycles have no root, but their records must still remain visible.
-  for (const row of rows) if (!seen.has(row.id)) visit(row)
-  // A sibling can reach a node before its queued appearance is visited.
-  // Recover all such shared edges after the final spanning tree is known.
-  const placed = new Map(result.map((row) => [row.id, row.tree?.parent]))
-  for (const row of result) for (const id of requires(row)) {
-    if (byId.has(id) && placed.get(id) !== row.id && !row.tree!.context.some((entry) => entry.id === id))
-      row.tree!.context.push({ id, reason: "Shared prerequisite — shown elsewhere in this tree" })
-  }
-  const branches = new Map<string, string[]>()
-  for (const row of result) if (row.tree?.parent) branches.set(row.tree.parent, [...(branches.get(row.tree.parent) ?? []), row.id])
-  const continuations = new Map<string, string>()
-  for (const row of result) {
-    const parent = row.tree!.parent
-    const continuation = parent ? continuations.get(parent)! : ""
-    const last = parent ? branches.get(parent)!.at(-1) === row.id : true
-    row.tree!.prefix = parent ? continuation + (last ? "└── " : "├── ") : ""
-    continuations.set(row.id, parent ? continuation + (last ? "    " : "│   ") : "")
   }
   return result
 }
@@ -552,7 +543,7 @@ function columnsFor(open: Opener): RecordColumn<TreeRow>[] {
               columns, so a control in the last one would be the one never on
               screen; the title always is. */}
           <div className="flex w-full min-w-0 items-start">
-            {record.tree?.prefix ? <span aria-hidden="true" title={record.tree.prefix} className="max-w-16 shrink-0 overflow-hidden whitespace-pre pt-1 font-mono text-xs text-muted-foreground">{record.tree.prefix.length > 8 ? `…${record.tree.prefix.slice(-7)}` : record.tree.prefix}</span> : null}
+            {record.tree?.prefix ? <span aria-hidden="true" title={record.tree.prefix} className="max-w-16 shrink-0 overflow-hidden whitespace-pre pt-1 font-mono text-xs text-muted-foreground">{record.tree.prefix}</span> : null}
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
               <Button variant="ghost" className="h-auto min-w-0 flex-1 basis-48 justify-start whitespace-normal px-2 py-1 text-left font-medium" onClick={(event) => open(record.id, event.currentTarget)}>
               <span className="min-w-0 break-words [overflow-wrap:anywhere]">{record.title}</span>
@@ -560,7 +551,6 @@ function columnsFor(open: Opener): RecordColumn<TreeRow>[] {
               <RecordRef id={record.id} />
             </div>
           </div>
-          {record.tree?.parent ? <span className="sr-only">Prerequisite of {record.tree.parent}.</span> : null}
           {record.tree?.context.map(({ id, reason }) => <span key={id} className="px-2 text-xs text-muted-foreground">{reason}: <a className="underline underline-offset-4" href={reason.includes("this tree") || reason.startsWith("Cycle") ? `#${id}` : `?whole=1#${id}`}>{id}</a></span>)}
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-2">
             <span className="text-muted-foreground text-xs">{[record.workstream, record.project, record.type].filter(Boolean).join(" · ")}</span>

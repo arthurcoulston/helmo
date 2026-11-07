@@ -1722,13 +1722,14 @@ try {
   const rightStep = treeTicket('Second branch', { deps: [{ to: sharedStep.id, type: 'depends_on' }] });
   const treeOutcome = treeTicket('The waiting tree outcome', { deps: [{ to: leftStep.id, type: 'depends_on' }, { to: rightStep.id, type: 'depends_on' }] });
   const unrelatedStep = treeTicket('Unrelated tree work');
-  const treeIds = [treeOutcome.id, leftStep.id, sharedStep.id, rightStep.id, unrelatedStep.id];
+  const treeIds = [sharedStep.id, leftStep.id, rightStep.id, treeOutcome.id, unrelatedStep.id];
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${origin}/work?lane=lane%3Atree-proof`);
     const tree = page.getByRole('table', { name: 'Upcoming', exact: true });
     await page.getByRole('heading', { name: 'Upcoming · 5', exact: true }).waitFor();
     assert.deepEqual(await tree.locator('tbody tr[id]').evaluateAll((rows) => rows.map((row) => row.id)), treeIds);
+    assert.ok((await tree.locator('[title*="──"]').evaluateAll(nodes => nodes.map(node => node.textContent))).every(prefix => prefix.length <= 4), 'long chains use at most one indentation level');
     for (const id of treeIds) {
       assert.ok(await tree.locator(`tr#${id}`).isVisible(), `${id} requires no expansion at ${width}`);
       assert.equal(await tree.locator(`tr#${id}`).getByText('builder', { exact: true }).count(), 1);
@@ -1736,7 +1737,7 @@ try {
       const box = await title.boundingBox();
       assert.ok(box.width > 70 && box.x + box.width <= width, `${id} has readable title space at ${width}`);
     }
-    await tree.getByText(/Shared prerequisite — shown elsewhere in this tree:/).waitFor();
+    await tree.getByText(/Shared prerequisite — shown in this tree:/).waitFor();
     const outsideLink = tree.getByRole('link', { name: outsideStep.id, exact: true });
     assert.equal(await outsideLink.getAttribute('href'), `?whole=1#${outsideStep.id}`);
     await tree.getByText(/Prerequisite outside this lane:/).waitFor();

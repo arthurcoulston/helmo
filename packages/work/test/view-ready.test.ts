@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ChildProcess, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -45,19 +46,19 @@ describe('Ready honors the same gates as the work queue', () => {
 
     const plain = make('Plain ready work');
     const indefinite = make('Parked indefinitely');
-    seed.updateTicket(orch, {
+    legacyHoldUpdate(seed, orch, {
       ticket_id: indefinite.id,
       note: 'parking this until the other stream ships',
       capacity_hold: hold('The infrastructure project is parked.'),
     });
     const released = make('Held but released for this batch');
-    seed.updateTicket(orch, {
+    legacyHoldUpdate(seed, orch, {
       ticket_id: released.id,
       note: 'releasing this one for the batch',
       capacity_hold: hold('Held with a live release.', { batch_id: 'batch-live', until: '2099-01-01T00:00:00Z' }),
     });
     const expired = make('Held, release has run out');
-    seed.updateTicket(orch, {
+    legacyHoldUpdate(seed, orch, {
       ticket_id: expired.id,
       note: 'the batch release has expired',
       capacity_hold: hold('Held with an expired release.', { batch_id: 'batch-gone', until: '2020-01-01T00:00:00Z' }),

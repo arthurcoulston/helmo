@@ -1,3 +1,4 @@
+import type { CapacityHold } from './types.js';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { IncidentPatch } from './incidents.js';
@@ -378,25 +379,14 @@ export function buildServer(
           reason: z.string().min(1).max(2000),
           resume_when: z.string().min(1).max(2000),
           owner: z.string().min(1).max(200).optional().describe('Who can clear it, if different from the assignee. Omit to use the assignee; an unassigned ticket has an unknown owner.'),
-        }).strict().nullable().optional().describe('Record a real obstacle where it occurs, once. Pass null only when it is resolved, explaining what changed in note. Independent of capacity_hold, dates, human requests and dependencies; clearing one does not clear the others.'),
-        capacity_hold: z.object({
-          kind: z.enum(['capacity', 'pause']).optional().describe('Explicitly classify the intentional hold. Absent means unclassified legacy hold; no category is inferred from its text.'),
-          reason: z.string().describe('Why worthwhile work must not start under the current spending posture'),
-          provenance: z.string().describe('Who authorized the hold and where that direction was recorded'),
-          reconsider_when: z.string().describe('The concrete change that requires this hold to be reviewed'),
-          release: z.object({
-            batch_id: z.string().describe('Stable name shared only by the finite set selected for this batch'),
-            until: z.string().describe("Expiry instant; an unqualified 'today' must be converted to local midnight before this call"),
-            stop_conditions: z.string().describe('What stops new discretionary starts before expiry'),
-            shared_reserve: z.string().describe("Capacity kept back for the operator's sessions and urgent work"),
-          }).optional(),
-        }).nullable().optional().describe('Set a deliberate capacity hold on open work, or atomically reopen and hold an ordinary in-progress claim with status open in the same update (releasing a claim retires the launch identity). Workflow-bound claims cannot use this atomic parking path. Include a temporary bounded-batch release if authorized, or pass null to remove the hold. A release makes only the tickets carrying its batch_id executable until its expiry; the original hold then applies again automatically. Dependencies, dates, reservations, and human/review gates still apply.'),
+        }).strict().nullable().optional().describe('Record a real obstacle where it occurs, once. Pass null only when it is resolved, explaining what changed in note. Independent of historical holds, dates, human requests and dependencies; clearing one does not clear the others.'),
+        capacity_hold: z.unknown().optional().describe('Ticket Hold is retired: non-null values are refused, including legacy clients. Pass null only to clear an existing hold under its recorded disposition; historical reasons are preserved. Use depends_on for prerequisites, obstacle for a concrete impediment, or not_before for a date.'),
         actor: actorSchema,
       }),
     },
     async ({ actor, ...input }) => {
       try {
-        const { ticket, warnings } = store.updateTicket(resolveActor(actor as Actor | undefined), { ...input, ticket_id: local(input.ticket_id) });
+        const { ticket, warnings } = store.updateTicket(resolveActor(actor as Actor | undefined), { ...input, capacity_hold: input.capacity_hold as CapacityHold | null | undefined, ticket_id: local(input.ticket_id) });
         return ok(compact(ticket), warnings);
       } catch (e) {
         return fail(e);

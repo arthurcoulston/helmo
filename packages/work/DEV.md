@@ -19,9 +19,10 @@ Removal through either spelling removes the same row, including old data.
 
 `obstacle` is nullable JSON materialized through ordinary `updated` events and
 rebuild. Its reason and resume_when are required; owner is optional and resolves
-from the assignee on read. It never changes another condition. Intentional
-holds stay in capacity_hold, optionally kind capacity or pause; absent kind is
-unclassified, never inferred. Priority changes preserve holds. Old binaries do
+from the assignee on read. It never changes another condition. Ticket Hold is retired: non-null capacity_hold writes are refused for every
+actor and entry point, including bounded releases. Null clearing remains for
+recorded dispositions. Historical holds and their reasons replay unchanged;
+absent kind is unclassified, never inferred. Priority changes preserve them. Old binaries do
 not enforce this contract; the 3.0 migration is one-way.
 
 `startConditions` is the common condition judgment for queue selection, direct
@@ -290,9 +291,10 @@ Pinned releases accept both the historical three-component layout and C1's one
   only that exact attempt may change status, edit, hand off, return or record
   completion. A same-name sibling, a legacy session with no generation, or an
   agent `takeover` gets note-only; humans and orchestrators keep routing.
-  An ordinary in-progress claim can be reopened with `capacity_hold` in one
-  update, atomically releasing and holding it; foreign-claim checks still apply,
-  and workflow-bound claims cannot use that path.
+  An ordinary in-progress claim can be reopened with a concrete `obstacle`
+  in one update, or linked to a real prerequisite. New ticket Hold writes are
+  refused. Foreign-claim checks still apply; workflow-bound claims retain their
+  admission and cannot use the ordinary reopening path.
   Leaving in_progress retires the generation in `retired_generations`, and
   `append` refuses any write by a retired one. The owner repeating `status:
   in_progress` is a checkpoint, not a release, and keeps its claim (H-1646);
@@ -1968,13 +1970,13 @@ path into it; the seam above is the whole coupling.
 ## Ended execution claim repair
 
 `ended-claim-reconcile --ticket <id> --record <JSON>` is the Runtime-only
-hold/release boundary. Runtime observes the stopped worker and completed
+STOP-obstacle release boundary. Runtime observes the stopped worker and completed
 launch; Work does no process inspection. Work requires Runtime provenance,
 a fresh consistent proof, the exact unchanged session/generation plus ticket
-event sequence and timestamp, a unique body correction and a deliberate hold
-without a release. Its IMMEDIATE transaction appends the correction, sets OPEN
-without changing the reservation, installs the hold and retires the generation.
-Workflow-bound claims and existing holds refuse. Normal foreign-attempt write
+event sequence and timestamp, a unique body correction and a concrete STOP
+obstacle (reason, resume_when, optional owner). Its IMMEDIATE transaction appends the correction, sets OPEN
+without changing the reservation, installs the obstacle and retires the generation.
+Workflow-bound claims, existing obstacles and historical holds refuse. Normal foreign-attempt write
 checks remain in force. Provenance is asserted, as for existing CLI writes;
 this is not protection from a malicious local process forging Runtime's actor
 or proof. The Runtime command is the supported operator entry point.

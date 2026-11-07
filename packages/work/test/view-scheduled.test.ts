@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import { afterAll, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,7 +31,7 @@ it('separates date-only waits, orders openings, and reclassifies at the exact in
   const dated = make('Provider window', { not_before: opens, priority: 3 });
   const sitting = make('Sitting after window', { not_before: opens, needs_human: 'Confirm at the keyboard.' });
   const held = make('Held and dated', { not_before: opens });
-  seed.updateTicket(actor, { ticket_id: held.id, note: 'Independent access hold.', capacity_hold: {
+  legacyHoldUpdate(seed, actor, { ticket_id: held.id, note: 'Independent access hold.', capacity_hold: {
     reason: 'Access is unavailable.', provenance: 'test', reconsider_when: 'Access restored.',
   } });
   const prerequisite = make('Prerequisite');

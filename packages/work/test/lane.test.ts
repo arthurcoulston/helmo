@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -88,7 +89,7 @@ describe('claiming by lane', () => {
     file(s, { lane: 'qa', not_before: '2999-01-01' });
     file(s, { lane: 'qa', needs_human: 'Ten minutes to choose the importer source' });
     const held = file(s, { lane: 'qa' });
-    s.updateTicket(orch, { ticket_id: held.id, note: 'held', capacity_hold: { reason: 'r', provenance: 'p', reconsider_when: 'w' } });
+    legacyHoldUpdate(s, orch, { ticket_id: held.id, note: 'held', capacity_hold: { reason: 'r', provenance: 'p', reconsider_when: 'w' } });
     s.createTicket(builder, { title: 'own filing', body: 'b', workstream: 'acme', type: 'build', lane: 'qa' });
     // Only the unblocked blocker is claimable, though it is the lowest priority.
     expect(claim(s, product, 'q-1', 'qa')).toMatchObject({ ticket_id: blocker.id });

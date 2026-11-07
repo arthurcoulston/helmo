@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { Store } from '../src/store.js';
 import type { Actor, CapacityHold } from '../src/types.js';
@@ -22,7 +23,7 @@ describe('causeOnsets', () => {
     const s = fresh();
     const t = file(s);
     at('2026-03-05T12:00:00.000Z');
-    s.updateTicket(actor, { ticket_id: t.id, capacity_hold: hold('parked'), note: 'held' });
+    legacyHoldUpdate(s, actor, { ticket_id: t.id, capacity_hold: hold('parked'), note: 'held' });
     at('2026-03-20T00:00:00.000Z');
     expect(onset(s, t.id, 'hold')).toEqual({ id: t.id, cause: 'hold', at: '2026-03-05T12:00:00.000Z', source: 'updated' });
   });
@@ -33,9 +34,9 @@ describe('causeOnsets', () => {
     const s = fresh();
     const t = file(s);
     at('2026-03-02T00:00:00.000Z');
-    s.updateTicket(actor, { ticket_id: t.id, capacity_hold: hold('first reason'), note: 'held' });
+    legacyHoldUpdate(s, actor, { ticket_id: t.id, capacity_hold: hold('first reason'), note: 'held' });
     at('2026-03-09T00:00:00.000Z');
-    s.updateTicket(actor, { ticket_id: t.id, capacity_hold: hold('the reason, restated'), note: 'reworded' });
+    legacyHoldUpdate(s, actor, { ticket_id: t.id, capacity_hold: hold('the reason, restated'), note: 'reworded' });
     expect(onset(s, t.id, 'hold')?.at).toBe('2026-03-02T00:00:00.000Z');
   });
 
@@ -45,11 +46,11 @@ describe('causeOnsets', () => {
     const s = fresh();
     const t = file(s);
     at('2026-03-02T00:00:00.000Z');
-    s.updateTicket(actor, { ticket_id: t.id, capacity_hold: hold('first'), note: 'held' });
+    legacyHoldUpdate(s, actor, { ticket_id: t.id, capacity_hold: hold('first'), note: 'held' });
     at('2026-03-03T00:00:00.000Z');
     s.updateTicket(actor, { ticket_id: t.id, capacity_hold: null, note: 'released' });
     at('2026-03-10T00:00:00.000Z');
-    s.updateTicket(actor, { ticket_id: t.id, capacity_hold: hold('again'), note: 'held again' });
+    legacyHoldUpdate(s, actor, { ticket_id: t.id, capacity_hold: hold('again'), note: 'held again' });
     expect(onset(s, t.id, 'hold')?.at).toBe('2026-03-10T00:00:00.000Z');
   });
 
@@ -149,7 +150,7 @@ describe('causeOnsets', () => {
     const s = fresh();
     const t = file(s, { not_before: '2026-06-01' });
     at('2026-03-11T00:00:00.000Z');
-    s.updateTicket(actor, { ticket_id: t.id, capacity_hold: hold('also held'), note: 'held' });
+    legacyHoldUpdate(s, actor, { ticket_id: t.id, capacity_hold: hold('also held'), note: 'held' });
     expect(s.causeOnsets([t.id]).map((o) => [o.cause, o.at])).toEqual([
       ['hold', '2026-03-11T00:00:00.000Z'],
       ['date_gate', '2026-03-01T00:00:00.000Z'],
@@ -170,9 +171,9 @@ describe('causeOnsets', () => {
     const a = file(s);
     const b = file(s);
     at('2026-03-04T00:00:00.000Z');
-    s.updateTicket(actor, { ticket_id: a.id, capacity_hold: hold('a'), note: 'held' });
+    legacyHoldUpdate(s, actor, { ticket_id: a.id, capacity_hold: hold('a'), note: 'held' });
     at('2026-03-17T00:00:00.000Z');
-    s.updateTicket(actor, { ticket_id: b.id, capacity_hold: hold('b'), note: 'held' });
+    legacyHoldUpdate(s, actor, { ticket_id: b.id, capacity_hold: hold('b'), note: 'held' });
     expect(s.causeOnsets([a.id, b.id])).toEqual([
       { id: a.id, cause: 'hold', at: '2026-03-04T00:00:00.000Z', source: 'updated' },
       { id: b.id, cause: 'hold', at: '2026-03-17T00:00:00.000Z', source: 'updated' },

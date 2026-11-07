@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ChildProcess, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -88,7 +89,7 @@ describe('a current impediment outranks a later sitting', () => {
     heldSitting = make(seed, 'Sitting under a deliberate hold', {
       needs_human: 'A decision once the stream restarts.',
     });
-    seed.updateTicket(orch, {
+    legacyHoldUpdate(seed, orch, {
       ticket_id: heldSitting.id,
       note: 'parking this until the directive lands',
       capacity_hold: hold('Permit Power is parked pending the directive.'),

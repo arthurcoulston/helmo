@@ -11,16 +11,23 @@ consolidation imported still carried that release's notes under "Unreleased";
 this is the published wording, which is two entries and one commit reference
 longer.
 
-## Unreleased — 3.0.0
+## Unreleased — 4.0.0
+
+- Ticket Hold is retired. New non-null `capacity_hold` writes are refused by
+  Work, MCP and CLI, including old clients and bounded releases. Historical
+  holds retain their reason and readiness effect until explicitly cleared with
+  null under the recorded disposition; priority changes do not clear them.
+  Ordinary and resumed Rev prompts use prerequisites or concrete obstacles.
+  STOPped ended-claim repair now requires an explicit obstacle, preserving its
+  exact process/journal and exclusive-claim safeguards.
+
+## v3.0.0 — company installation, 2026-11-07
 
 - Work agents can create and link `depends_on` prerequisites; the legacy
   `blocks` edge, reads and removal keep their direction and behavior.
 - An explicit `obstacle {reason, resume_when, owner?}` records an actual
   impediment independently of dates, human requests, dependencies and intentional
   holds. Omit owner to use the assignee. Resolve with `obstacle: null` and a note.
-- `capacity_hold.kind` optionally classifies an intentional `capacity` hold or
-  `pause`. Older holds remain unclassified, with their recorded reason intact.
-  **Breaking:** priority changes preserve holds. Release them explicitly.
 - `helmo_explain_readiness` and `helmo-cli explain` return bounded prerequisite
   graphs, actionable ends, underway owners, multiple causes, historical cycles
   and unknown information. The ordinary ready query remains the authority;

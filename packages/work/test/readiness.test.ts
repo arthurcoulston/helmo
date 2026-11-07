@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -85,7 +86,7 @@ it('sequences through actual MCP entry points, records an upstream obstacle once
 it('composes pause, date, human sitting, dependency and obstacle without clearing another cause', () => {
   const { store } = fresh(); const a = file(store); const b = file(store);
   store.linkTickets(planner, b.id, a.id, 'depends_on', 'add');
-  store.updateTicket(planner, { ticket_id: b.id, note: 'Independent conditions.', capacity_hold: hold, obstacle, not_before: '2099-01-01', needs_human: 'Choose the delivery window.' });
+  legacyHoldUpdate(store, planner, { ticket_id: b.id, note: 'Independent conditions.', capacity_hold: hold, obstacle, not_before: '2099-01-01', needs_human: 'Choose the delivery window.' });
   store.updateTicket(planner, { ticket_id: b.id, note: 'Urgent; causes are unchanged.', priority: 0 });
   let node = store.explainReadiness(b.id, worker).nodes[0];
   expect(node.conditions?.map(c => c.kind)).toEqual(expect.arrayContaining(['pause', 'obstacle', 'human_sitting', 'not_before', 'dependencies']));
@@ -99,7 +100,7 @@ it('composes pause, date, human sitting, dependency and obstacle without clearin
 it('keeps legacy holds unclassified and unchanged, with unknown owners explicit', () => {
   const { store } = fresh(); const a = file(store);
   const legacy = { reason: 'Cannot proceed; reason from the original record.', provenance: 'Old record', reconsider_when: 'Recorded condition changes.' };
-  store.updateTicket(planner, { ticket_id: a.id, note: 'Old hold.', capacity_hold: legacy, handoff_to: '' });
+  legacyHoldUpdate(store, planner, { ticket_id: a.id, note: 'Old hold.', capacity_hold: legacy, handoff_to: '' });
   const seq = store.maxSeq(); const before = store.dumpState();
   expect(store.explainReadiness(a.id, worker).nodes[0].conditions).toContainEqual({ kind: 'unclassified_hold', ...legacy, owner: null });
   expect(store.maxSeq()).toBe(seq); expect(store.dumpState()).toEqual(before);
@@ -140,7 +141,7 @@ it('uses the same ready query with caller routing, lane, allowlists and self-tri
 
 it('keeps large legacy reasons on the original record and admits no partial explanation as complete', () => {
   const { store } = fresh(); const a = file(store);
-  store.updateTicket(planner, { ticket_id: a.id, note: 'Legacy long record.', capacity_hold: { reason: 'r'.repeat(20000), provenance: 'Old record', reconsider_when: 'Owner classifies it.' } });
+  legacyHoldUpdate(store, planner, { ticket_id: a.id, note: 'Legacy long record.', capacity_hold: { reason: 'r'.repeat(20000), provenance: 'Old record', reconsider_when: 'Owner classifies it.' } });
   const reading = store.explainReadiness(a.id, worker);
   expect(reading.complete).toBe(false); expect(reading.nodes[0].information).toMatch(/byte bound/);
   expect(Buffer.byteLength(JSON.stringify(reading))).toBeLessThan(15000);

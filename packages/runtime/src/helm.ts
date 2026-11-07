@@ -544,7 +544,7 @@ export function ticketStatus(g: GlobalConfig, ticketId: string): string {
  *  ends where it started, so it reads the same too. Links count: adding a
  *  blocker or a subtask changes what the seat can do. */
 type Dep = { from_id: string; to_id: string; type: string };
-const materialFields = ['title', 'body', 'workstream', 'project', 'type', 'labels', 'status', 'priority', 'assignee', 'evidence', 'confidence', 'uncertainty_note', 'blast_radius', 'question', 'schedule', 'not_before', 'needs_human', 'sitting', 'sitting_with', 'capacity_hold', 'workflow_attempt_id', 'action', 'last_answer', 'product_acceptance'] as const;
+const materialFields = ['title', 'body', 'workstream', 'project', 'type', 'labels', 'status', 'priority', 'assignee', 'evidence', 'confidence', 'uncertainty_note', 'blast_radius', 'question', 'schedule', 'not_before', 'needs_human', 'sitting', 'sitting_with', 'capacity_hold', 'obstacle', 'workflow_attempt_id', 'action', 'last_answer', 'product_acceptance'] as const;
 
 export function ticketState(g: GlobalConfig, ticketId: string): string {
   const t = run(g, ['get', ticketId]) as Record<string, unknown>;
@@ -997,7 +997,7 @@ export function reconcileMissingClaim(g: GlobalConfig, ticket: string, record: o
   return run(g, ['missing-claim-reconcile', '--ticket', ticket, '--record', JSON.stringify(record), '--installation', installation], revActor(), true);
 }
 
-/** Hold-only ended-generation repair, through Work's public CLI boundary. */
+/** STOP-obstacle ended-generation repair, through Work's public CLI boundary. */
 export function reconcileEndedClaim(g: GlobalConfig, ticket: string, record: object, installation: string): unknown {
   return run(g, ['ended-claim-reconcile', '--ticket', ticket, '--record', JSON.stringify(record), '--installation', installation], revActor(), true);
 }

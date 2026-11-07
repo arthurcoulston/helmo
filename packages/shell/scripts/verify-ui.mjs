@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
@@ -187,9 +188,9 @@ const INITIATIVE = 'R-1';
 const ready = create('Ready work with a complete title');
 const scheduledLater = create('Renew after the later opening', { not_before: '2099-07-01', priority: 0 });
 const scheduledSooner = create('Wait for the provider window', { not_before: '2099-06-01', priority: 3 });
-const blocked = create('Held work must never read ready', { project: INITIATIVE, capacity_hold: { reason: 'Waiting for the chosen spending window', provenance: 'Fixture operator', reconsider_when: 'Next fixture cycle' } });
-// createTicket takes no capacity hold; set it through the same update path.
-store.updateTicket(actor, { ticket_id: blocked.id, capacity_hold: { reason: 'Waiting for the chosen spending window', provenance: 'Fixture operator', reconsider_when: 'Next fixture cycle' }, note: 'Held by the fixture operator.' });
+const blocked = create('Held work must never read ready', { project: INITIATIVE });
+// Retained historical state, replayed by a test-only fixture helper.
+legacyHoldUpdate(store, actor, { ticket_id: blocked.id, capacity_hold: { reason: 'Waiting for the chosen spending window', provenance: 'Fixture operator', reconsider_when: 'Next fixture cycle' }, note: 'Held by the fixture operator.' });
 const incident = create('A sourced incident', { type: 'incident' });
 store.recordIncidentEvent(actor, incident.id, {
   stage: known('investigating', incident.id), owner: known('fixture', incident.id),
@@ -275,7 +276,7 @@ const alsoNext = forecast('And the one after it', { assignee: 'pair' });
 const needsArthur = forecast('A step the team cannot take without Arthur');
 store.updateTicket(actor, { ticket_id: needsArthur.id, blast_radius: 'published', note: 'This one ends in a publication, which is Arthur\u2019s to perform.' });
 const notRunway = forecast('Deliberately held work is not runway');
-store.updateTicket(actor, { ticket_id: notRunway.id, note: 'Held while the commissioned tranche finishes.', capacity_hold: {
+legacyHoldUpdate(store, actor, { ticket_id: notRunway.id, note: 'Held while the commissioned tranche finishes.', capacity_hold: {
   reason: 'A later phase that must not start ahead of the current tranche.',
   provenance: 'The fixture operator\u2019s recorded direction.',
   reconsider_when: 'The current tranche is reconciled and this phase is selected.',

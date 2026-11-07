@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import { describe, it, expect, vi } from 'vitest';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { Store } from '../src/store.js';
@@ -33,7 +34,7 @@ describe('ordinary attended work', () => {
     const reserved = s.createTicket(planner, { ...task, assignee: 'someone-else' });
     expect(() => claim(reserved.id)).toThrow(/reserved/);
     const held = s.createTicket(planner, task);
-    s.updateTicket(planner, { ticket_id: held.id, note: 'Keep the reserve.', capacity_hold: { reason: 'Preserve capacity.', provenance: 'Operator decision.', reconsider_when: 'Next review.' } });
+    legacyHoldUpdate(s, planner, { ticket_id: held.id, note: 'Keep the reserve.', capacity_hold: { reason: 'Preserve capacity.', provenance: 'Operator decision.', reconsider_when: 'Next review.' } });
     expect(() => claim(held.id)).toThrow(/capacity/);
     const pending = s.createTicket(planner, task);
     s.requestAction(planner, pending.id, { situation: 'A physical action is required.', action: 'Connect the test device.', why_human: 'Only the operator can connect it.' });

@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import { describe, it, expect, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -225,7 +226,7 @@ describe('a supervised worker cannot shed or borrow its binding (H-574)', () => 
     // A link permits record maintenance, never a second execution claim.
     store.linkTickets(orch, own, open, 'relates', 'add');
     store.linkTickets(orch, sibling, own, 'relates', 'add');
-    store.updateTicket(orch, { ticket_id: open, capacity_hold: { reason: 'Missing capability', provenance: 'fixture', reconsider_when: 'Capability proved' }, note: 'Hold pending proof.' });
+    legacyHoldUpdate(store, orch, { ticket_id: open, capacity_hold: { reason: 'Missing capability', provenance: 'fixture', reconsider_when: 'Capability proved' }, note: 'Hold pending proof.' });
     const related = await call('helmo_update_ticket', { ticket_id: open, note: 'Capability proved in this assignment.', capacity_hold: null, body_append: '\nProof recorded.', evidence: [{ kind: 'other', ref: 'fixture-proof', role: 'supporting' }] });
     expect(related.isError).toBeFalsy();
     expect(store.getTicket(open)).toMatchObject({ status: 'open', capacity_hold: null });

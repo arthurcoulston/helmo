@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 // End-to-end: a mock-runtime loop against a real (temp) Helm store, via the
 // real helm-cli. Proves the full circle: wake on cursor → session claims and
 // completes a ticket through Helm → produced-check → idle → escalation on
@@ -2239,7 +2240,7 @@ mock_cmd = 'node ${HELM_CLI} hygiene > ${report}'
     const blocked = filing('Dependency blocked', { deps: [{ to: blocker.id, type: 'blocks' }] });
     const gated = filing('Date gated', { not_before: '2099-01-01T00:00:00Z' });
     const held = filing('Capacity held');
-    store.updateTicket(judge, {
+    legacyHoldUpdate(store, judge, {
       ticket_id: held.id,
       note: 'capacity remains reserved',
       capacity_hold: { reason: 'bounded fixture hold', provenance: 'H-223', reconsider_when: 'fixture ends' },

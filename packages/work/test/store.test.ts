@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -368,7 +369,7 @@ describe('atomic workflow admission (H-431)', () => {
     const blocked = create(s, { deps: [{ to: blocker.id, type: 'blocks' }] }); triage(s, blocked.id);
     const dated = create(s, { not_before: '2999-01-01' }); triage(s, dated.id);
     const held = create(s); triage(s, held.id);
-    s.updateTicket(orch, { ticket_id: held.id, note: 'held', capacity_hold: { reason: 'r', provenance: 'p', reconsider_when: 'w' } });
+    legacyHoldUpdate(s, orch, { ticket_id: held.id, note: 'held', capacity_hold: { reason: 'r', provenance: 'p', reconsider_when: 'w' } });
     const untriaged = create(s);
     const gated = [blocked.id, dated.id, held.id, untriaged.id];
     expect(s.launchClaim(builder, 'helmo-dev', builder.name, 'launch-gated', undefined, gated)).toEqual({ admitted: false, launch_id: 'launch-gated' });
@@ -1256,7 +1257,7 @@ describe('return to human / answer', () => {
       not_before: '2099-01-01',
       assignee: builder.name,
     });
-    s.updateTicket(orch, { ticket_id: t.id, note: 'capacity also constrains the work', capacity_hold: hold });
+    legacyHoldUpdate(s, orch, { ticket_id: t.id, note: 'capacity also constrains the work', capacity_hold: hold });
     s.returnToHuman(builder, t.id, q);
     s.answerTicket(orch, t.id, { answer: 'Proceed after the other holds clear.', resolution: 'resume' });
     expect(s.getEvents(t.id).find((e) => e.event_type === 'answered')?.payload).toMatchObject({ clear_sitting: true });
@@ -1411,7 +1412,7 @@ describe('return to human / answer', () => {
   it('preserves independent holds while removing only the mistaken question (H-391)', () => {
     const s = freshStore();
     const t = create(s);
-    s.updateTicket(builder, { ticket_id: t.id, note: 'hold', capacity_hold: { reason: 'budget', provenance: 'H-1', reconsider_when: 'budget changes' } });
+    legacyHoldUpdate(s, builder, { ticket_id: t.id, note: 'hold', capacity_hold: { reason: 'budget', provenance: 'H-1', reconsider_when: 'budget changes' } });
     const asked = s.returnToHuman(builder, t.id, q);
     const recovered = s.withdrawHumanReturn(orch, t.id, questionFingerprint(asked.question!), orch.name, 'Preparation remains team-owned.');
     expect(recovered.capacity_hold).toMatchObject({ reason: 'budget', provenance: 'H-1' });
@@ -1747,7 +1748,7 @@ describe('ready queue and blocking', () => {
     const t = create(s);
     triage(s, t.id);
     const hold = { reason: 'Preserve Arthur\'s session reserve.', provenance: 'Arthur, capacity check-in 2026-09-05', reconsider_when: 'Arthur declares normal posture or urgency changes.' };
-    s.updateTicket(orch, { ticket_id: t.id, note: 'holding worthwhile work for the capacity check-in', capacity_hold: hold });
+    legacyHoldUpdate(s, orch, { ticket_id: t.id, note: 'holding worthwhile work for the capacity check-in', capacity_hold: hold });
 
     expect(s.getTicket(t.id).capacity_hold).toEqual(hold);
     expect(s.listTickets({ ready: true, caller: builder.name }).map((x) => x.id)).not.toContain(t.id);
@@ -1764,7 +1765,7 @@ describe('ready queue and blocking', () => {
     const s = freshStore();
     const t = create(s, { priority: 3 });
     triage(s, t.id);
-    s.updateTicket(orch, {
+    legacyHoldUpdate(s, orch, {
       ticket_id: t.id,
       note: 'holding low-priority work',
       capacity_hold: { reason: 'Conserve posture.', provenance: 'Arthur check-in', reconsider_when: 'Urgency changes.' },
@@ -1781,7 +1782,7 @@ describe('ready queue and blocking', () => {
     const unselected = create(s, { priority: 3 });
     for (const t of [selected, unselected]) {
       triage(s, t.id);
-      s.updateTicket(orch, {
+      legacyHoldUpdate(s, orch, {
         ticket_id: t.id,
         note: 'holding worthwhile discretionary work',
         capacity_hold: { reason: 'Conserve posture.', provenance: 'Arthur capacity check-in', reconsider_when: 'Urgency or posture changes.' },
@@ -1794,7 +1795,7 @@ describe('ready queue and blocking', () => {
       stop_conditions: 'Stop new starts if shared reserve falls below the stated floor.',
       shared_reserve: 'Keep one operator session and all urgent work clear.',
     };
-    s.updateTicket(orch, {
+    legacyHoldUpdate(s, orch, {
       ticket_id: selected.id,
       note: 'selected for Arthur\'s finite surplus batch',
       capacity_hold: { reason: 'Conserve posture.', provenance: 'Arthur capacity check-in', reconsider_when: 'Urgency or posture changes.', release },
@@ -1804,7 +1805,7 @@ describe('ready queue and blocking', () => {
     expect(s.listTickets({ ready: true, caller: builder.name }).map((x) => x.id)).not.toContain(unselected.id);
     expect(s.capacityHeldPending(builder.name).map((x) => x.id)).toEqual([unselected.id]);
 
-    s.updateTicket(orch, {
+    legacyHoldUpdate(s, orch, {
       ticket_id: selected.id,
       note: 'recording the same batch after its expiry for the clock-path proof',
       capacity_hold: { reason: 'Conserve posture.', provenance: 'Arthur capacity check-in', reconsider_when: 'Urgency or posture changes.', release: { ...release, until: '2000-01-01T00:00:00Z' } },
@@ -1819,7 +1820,7 @@ describe('ready queue and blocking', () => {
     const prerequisite = create(s);
     const selected = create(s, { deps: [{ to: prerequisite.id, type: 'blocks' }] });
     triage(s, selected.id);
-    s.updateTicket(orch, {
+    legacyHoldUpdate(s, orch, {
       ticket_id: selected.id,
       note: 'selected for a bounded batch',
       capacity_hold: {
@@ -1834,7 +1835,7 @@ describe('ready queue and blocking', () => {
     const s = freshStore();
     const selected = create(s);
     triage(s, selected.id);
-    s.updateTicket(orch, {
+    legacyHoldUpdate(s, orch, {
       ticket_id: selected.id,
       note: 'selected for a bounded batch',
       capacity_hold: {
@@ -2273,13 +2274,13 @@ describe('harness queries (wake cursor)', () => {
     const s = freshStore();
     const held = create(s, { workstream: 'alpha' });
     triage(s, held.id);
-    s.updateTicket(orch, {
+    legacyHoldUpdate(s, orch, {
       ticket_id: held.id,
       note: 'capacity hold',
       capacity_hold: { reason: 'Conserve.', provenance: 'Arthur fixture', reconsider_when: 'Capacity changes.' },
     });
     const seq = s.maxSeq();
-    s.updateTicket(orch, {
+    legacyHoldUpdate(s, orch, {
       ticket_id: held.id,
       note: 'bounded release',
       capacity_hold: {
@@ -2797,7 +2798,7 @@ describe('hygiene checks (deterministic, read-only)', () => {
     const blocked = create(s, { assignee: 'builder-loop', deps: [{ to: blocker.id, type: 'blocks' as const }] });
     const gated = create(s, { assignee: 'builder-loop', not_before: new Date(Date.now() + 86_400_000).toISOString() });
     const held = create(s, { assignee: 'builder-loop' });
-    s.updateTicket(orch, {
+    legacyHoldUpdate(s, orch, {
       ticket_id: held.id,
       note: 'holding discretionary starts',
       capacity_hold: { reason: 'budget pause', provenance: 'Arthur in H-1', reconsider_when: 'budget changes' },
@@ -3570,12 +3571,12 @@ describe('human sitting gate (H-1028)', () => {
     const t = create(s, { needs_human: 'Half an hour with Arthur to agree the shape.', assignee: 'builder-loop' });
     triage(s, t.id);
     const hold = { reason: 'Good Plumb is the focus.', provenance: 'Arthur in H-1644', reconsider_when: 'Arthur resumes this stream.' };
-    s.updateTicket(orch, { ticket_id: t.id, note: 'parking the sitting with the rest of the stream', capacity_hold: hold });
+    legacyHoldUpdate(s, orch, { ticket_id: t.id, note: 'parking the sitting with the rest of the stream', capacity_hold: hold });
 
     expect(s.getTicket(t.id).needs_human).toBe(true);
     expect(s.withHumanPending('builder-loop')).not.toContain(t.id);
 
-    s.updateTicket(orch, { ticket_id: t.id, note: 'opening a bounded working window', capacity_hold: { ...hold, release: { batch_id: 'resume-one', until: '2099-01-01T00:00:00Z', stop_conditions: 'Stop after this ticket.', shared_reserve: 'Keep the rest of the stream parked.' } } });
+    legacyHoldUpdate(s, orch, { ticket_id: t.id, note: 'opening a bounded working window', capacity_hold: { ...hold, release: { batch_id: 'resume-one', until: '2099-01-01T00:00:00Z', stop_conditions: 'Stop after this ticket.', shared_reserve: 'Keep the rest of the stream parked.' } } });
     expect(s.withHumanPending('builder-loop')).toEqual([t.id]);
   });
 });
@@ -3895,7 +3896,7 @@ describe('workstream seats (H-1026)', () => {
   it('counts only work a seat could run: a held or date-gated pool is not stranded', () => {
     const s = freshStore();
     const held = create(s, { workstream: 'voice' });
-    s.updateTicket(orch, { ticket_id: held.id, note: 'parking the white paper with the rest of R-25', capacity_hold: park });
+    legacyHoldUpdate(s, orch, { ticket_id: held.id, note: 'parking the white paper with the rest of R-25', capacity_hold: park });
     create(s, { workstream: 'canon', not_before: new Date(Date.now() + 86_400_000).toISOString() });
     expect(pools(s)).toEqual([]);
 
@@ -3908,14 +3909,14 @@ describe('workstream seats (H-1026)', () => {
   it('a live bounded release makes the held pool stranded again; expiry withdraws it', () => {
     const s = freshStore();
     const t = create(s, { workstream: 'voice' });
-    s.updateTicket(orch, { ticket_id: t.id, note: 'parking the white paper', capacity_hold: park });
+    legacyHoldUpdate(s, orch, { ticket_id: t.id, note: 'parking the white paper', capacity_hold: park });
     expect(pools(s)).toEqual([]);
 
     const release = { batch_id: 'voice-2026-09-30', until: '2099-01-01T00:00:00Z', stop_conditions: 'Stop new starts on a changed posture.', shared_reserve: 'One operator session clear.' };
-    s.updateTicket(orch, { ticket_id: t.id, note: 'opening a bounded window on the batch', capacity_hold: { ...park, release } });
+    legacyHoldUpdate(s, orch, { ticket_id: t.id, note: 'opening a bounded window on the batch', capacity_hold: { ...park, release } });
     expect(pools(s)).toEqual([expect.objectContaining({ workstream: 'voice' })]);
 
-    s.updateTicket(orch, { ticket_id: t.id, note: 'recording the same batch past its expiry', capacity_hold: { ...park, release: { ...release, until: '2000-01-01T00:00:00Z' } } });
+    legacyHoldUpdate(s, orch, { ticket_id: t.id, note: 'recording the same batch past its expiry', capacity_hold: { ...park, release: { ...release, until: '2000-01-01T00:00:00Z' } } });
     expect(pools(s)).toEqual([]);
   });
 
@@ -3987,7 +3988,7 @@ describe('unaccounted work (H-1126): nothing on the ticket says what it is for',
   it('work already withheld from the executable set is not reported', () => {
     const s = freshStore();
     const held = create(s);
-    s.updateTicket(orch, {
+    legacyHoldUpdate(s, orch, {
       ticket_id: held.id,
       note: 'holding discretionary starts',
       capacity_hold: { reason: 'budget pause', provenance: 'Arthur in H-1', reconsider_when: 'budget changes' },

@@ -1845,20 +1845,20 @@ export class Store {
 
   /** Runtime's supported ended-owner repair. Runtime establishes OS/journal
    * facts; Work compares the exact claim and ticket under its write lock.
-   * This is a hold-only release, never takeover or workflow recovery. */
+   * This records an explicit STOP obstacle, never takeover or workflow recovery. */
   reconcileEndedClaim(actor: Actor, input: {
     ticket_id: string; session: string; generation: string; expected_updated_at: string; expected_event_seq: number;
-    hold: CapacityHold; body_patch: { old: string; new: string };
+    obstacle: Obstacle; body_patch: { old: string; new: string };
     proof: { worker: string; observed_at: string; completed_at: string; run_end_at: string; stop: string };
   }): Ticket {
     validateActor(actor);
     if (actor.name !== 'rev' || actor.kind !== 'agent' || actor.generation || actor.session) {
       throw new HelmoError('ended_claim_repair requires the runtime actor, not an execution attempt.');
     }
-    const { proof, hold, body_patch: patch } = input;
-    if (!hold || Object.keys(hold).some((key) => !['reason', 'provenance', 'reconsider_when', 'release'].includes(key))
+    const { proof, obstacle, body_patch: patch } = input;
+    if (!obstacle || 'hold' in input || Object.keys(obstacle).some((key) => !['reason', 'owner', 'resume_when'].includes(key))
         || !proof || Object.keys(proof).some((key) => !['worker', 'observed_at', 'completed_at', 'run_end_at', 'stop'].includes(key))) {
-      throw new HelmoError('ended_claim_repair hold and proof use closed schemas; unknown fields are refused.');
+      throw new HelmoError('ended_claim_repair obstacle and proof use closed schemas; unknown fields are refused.');
     }
     if (!proof || !/^[a-zA-Z0-9_-]+$/.test(proof.worker) || input.session !== `rev:${proof.worker}`
         || !input.generation.startsWith(`${input.session}:`) || !proof.stop?.trim()) {
@@ -1867,31 +1867,32 @@ export class Store {
     const observed = Date.parse(proof.observed_at), completed = Date.parse(proof.completed_at), ended = Date.parse(proof.run_end_at);
     if (![observed, completed, ended].every(Number.isFinite) || observed > Date.now() || Date.now() - observed > 30_000
         || completed > ended || ended > observed) throw new HelmoError('ended_claim_repair evidence is stale or inconsistent.');
-    if (!hold || hold.release || !['reason', 'provenance', 'reconsider_when'].every(k => typeof hold[k as keyof CapacityHold] === 'string' && String(hold[k as keyof CapacityHold]).trim())) {
-      throw new HelmoError('ended_claim_repair requires a deliberate hold without a release.');
+    if (!['reason', 'resume_when'].every(k => typeof obstacle[k as keyof Obstacle] === 'string' && String(obstacle[k as keyof Obstacle]).trim() && String(obstacle[k as keyof Obstacle]).length <= 2000)
+        || (obstacle.owner !== undefined && (typeof obstacle.owner !== 'string' || !obstacle.owner.trim() || obstacle.owner.length > 200))) {
+      throw new HelmoError('ended_claim_repair requires a concrete obstacle with a clearing event and optional owner.');
     }
     if (!patch || !patch.old?.trim() || !patch.new?.trim()) throw new HelmoError('ended_claim_repair requires a concrete continuation correction.');
-    rejectSwallowedMarkup({ reason: hold.reason, provenance: hold.provenance, reconsider_when: hold.reconsider_when, body: patch.new });
+    rejectSwallowedMarkup({ ...obstacle, body: patch.new });
     return this.db.transaction(() => {
       this.refuseRetiredGeneration(actor);
       const t = this.getTicket(input.ticket_id), claim = this.executionClaim(t.id);
       if (!claim || claim.session !== input.session || claim.generation !== input.generation || t.status !== 'in_progress'
           || t.updated_at !== input.expected_updated_at || !Number.isSafeInteger(input.expected_event_seq)
-          || (this.db.prepare('SELECT MAX(seq) AS seq FROM events WHERE ticket_id = ?').get(t.id) as { seq: number }).seq !== input.expected_event_seq || t.workflow_attempt_id || t.capacity_hold) {
+          || (this.db.prepare('SELECT MAX(seq) AS seq FROM events WHERE ticket_id = ?').get(t.id) as { seq: number }).seq !== input.expected_event_seq || t.workflow_attempt_id || t.capacity_hold || t.obstacle) {
         throw new HelmoError('ended_claim_repair conflict: claim/ticket changed, already held, or workflow-bound; nothing was written.');
       }
       if (t.body.split(patch.old).length !== 2) throw new HelmoError('ended_claim_repair continuation anchor must occur exactly once.');
       const ts = now();
       const anchor = t.body.indexOf(patch.old);
       const payload = {
-        diffs: { status: { from: t.status, to: 'open' }, capacity_hold: { from: null, to: hold },
+        diffs: { status: { from: t.status, to: 'open' }, obstacle: { from: null, to: obstacle },
           body: { from: t.body, to: t.body.slice(0, anchor) + patch.new + t.body.slice(anchor + patch.old.length) } },
-        note: `Runtime reconciled ended generation ${input.generation}; preserved reservation and applied pause from ${hold.provenance}.`,
+        note: `Runtime reconciled ended generation ${input.generation}; preserved reservation and recorded the STOP obstacle: ${obstacle.reason}.`,
         ended_claim: { session: input.session, generation: input.generation, proof },
       };
       const seq = this.append(ts, t.id, 'updated', actor, payload);
       this.applyUpdated(ts, t.id, payload, seq);
-      this.endExecution(t.id, `ended_repair:${hold.provenance}`, ts);
+      this.endExecution(t.id, `ended_repair:${proof.worker}`, ts);
       return this.getTicket(t.id);
     }).immediate();
   }
@@ -4753,6 +4754,7 @@ export class Store {
 
   createTicket(actor: Actor, input: CreateInput): Ticket {
     validateActor(actor);
+    if ('capacity_hold' in input) throw new HelmoError('Ticket Hold is retired; creation does not accept capacity_hold. Use depends_on, obstacle or not_before as appropriate.');
     if (!input.title?.trim()) throw new HelmoError('title is required: one line, plain human terms.');
     if (!input.body?.trim()) {
       throw new HelmoError(
@@ -4936,38 +4938,8 @@ export class Store {
       if (input.obstacle.owner !== undefined && (!input.obstacle.owner.trim() || input.obstacle.owner.length > 200)) throw new HelmoError('obstacle.owner must name who can act; omit to use the assignee.');
       rejectSwallowedMarkup({ ...input.obstacle });
     }
-    if (input.capacity_hold) {
-      if (input.capacity_hold.kind !== undefined && !['capacity', 'pause'].includes(input.capacity_hold.kind)) throw new HelmoError('capacity_hold.kind must be capacity or pause; omit only for an unclassified hold.');
-      rejectSwallowedMarkup({
-        reason: input.capacity_hold.reason,
-        provenance: input.capacity_hold.provenance,
-        reconsider_when: input.capacity_hold.reconsider_when,
-      });
-      for (const field of ['reason', 'provenance', 'reconsider_when'] as const) {
-        if (!input.capacity_hold[field].trim()) throw new HelmoError(`capacity_hold.${field} is required.`);
-      }
-      if (input.capacity_hold.release) {
-        rejectSwallowedMarkup({
-          batch_id: input.capacity_hold.release.batch_id,
-          until: input.capacity_hold.release.until,
-          stop_conditions: input.capacity_hold.release.stop_conditions,
-          shared_reserve: input.capacity_hold.release.shared_reserve,
-        });
-        for (const field of ['batch_id', 'until', 'stop_conditions', 'shared_reserve'] as const) {
-          if (!input.capacity_hold.release[field].trim()) throw new HelmoError(`capacity_hold.release.${field} is required.`);
-        }
-        input = {
-          ...input,
-          capacity_hold: {
-            ...input.capacity_hold,
-            release: { ...input.capacity_hold.release, until: parseNotBefore(input.capacity_hold.release.until) },
-          },
-        };
-      }
-      // Releasing a supervised claim retires its generation. Install an ordinary
-      // claim's hold in that same update, before retirement fences further writes.
-      const parkingOrdinary = t.status === 'in_progress' && input.status === 'open' && !t.workflow_attempt_id;
-      if (t.status !== 'open' && !parkingOrdinary) throw new HelmoError(`Only open work can be held for capacity; ${t.id} is ${t.status}. An ordinary in-progress claim may be reopened and held in one update.`);
+    if (input.capacity_hold !== undefined && input.capacity_hold !== null) {
+      throw new HelmoError('Ticket Hold is retired. Use depends_on for a real prerequisite, obstacle for a concrete impediment with an owner and clearing event, or not_before for a date. Existing hold reasons remain historical; pass capacity_hold: null only when its recorded disposition authorizes clearing it.');
     }
 
     if (t.schedule && (input.status === 'in_progress' || input.status === 'done')) {
@@ -5007,7 +4979,7 @@ export class Store {
       // Taking over a stale claim starts work as surely as claiming open work.
       if (input.status === 'in_progress' && (t.status !== 'in_progress' || t.assignee !== actor.name)) this.refuseOutsideDelivery(actor, t.id, t.project);
       if (input.status === 'in_progress' && t.capacity_hold && !capacityReleased(t.capacity_hold)) {
-        throw new HelmoError(`${t.id} is held for capacity: ${t.capacity_hold.reason} Record a fresh bounded release or remove the hold in a separate update before claiming it.`);
+        throw new HelmoError(`${t.id} is held for capacity: ${t.capacity_hold.reason} Resolve its recorded disposition and clear the legacy hold in a separate update before claiming it.`);
       }
       if (input.status === 'in_progress') {
         const conditions = this.startConditions({ ...t, obstacle: input.obstacle || t.obstacle }, [], now(), 'direct');

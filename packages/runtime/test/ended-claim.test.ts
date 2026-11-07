@@ -14,7 +14,7 @@ describe('ended owner evidence', () => {
     try {
       await once(child, 'spawn');
       const worker = 'fixture', pid = child.pid!, generation = `rev:fixture:${pid}:17:123`;
-      const request = { ticket_id: 'H-fixture', session: 'rev:fixture', generation, expected_updated_at: 'unused', expected_event_seq: 1, hold: { reason: 'pause', provenance: 'fixture', reconsider_when: 'operator' }, body_patch: { old: 'continue', new: 'pause' } };
+      const request = { ticket_id: 'H-fixture', session: 'rev:fixture', generation, expected_updated_at: 'unused', expected_event_seq: 1, obstacle: { reason: 'pause', resume_when: 'operator' }, body_patch: { old: 'continue', new: 'pause' } };
       writeFileSync(join(stateDir(worker), 'STOP'), 'STOP\n');
       recordLaunchIntent(worker, generation, { claim: true }); recordLaunchClaim(worker, generation, request.ticket_id); recordLaunchDispatch(worker, generation);
       writeFileSync(launchGroupFile(worker, generation), String(pid)); settleLaunch(worker, generation, 'complete');
@@ -62,13 +62,13 @@ describe('ended owner evidence', () => {
       writeFileSync(join(stateDir('fixture'), 'events.log'), `${new Date().toISOString()} run-start iter=17\n${new Date().toISOString()} run-end iter=17 rc=0 class=ok\n${new Date().toISOString()} loop-stop reason=STOP runs=17\n`);
       const file = join(home, 'operation.json');
       writeFileSync(file, JSON.stringify({ ticket_id: ticket.id, session: 'rev:fixture', generation, expected_updated_at: ticket.updated_at, expected_event_seq: 1,
-        hold: { reason: 'Pause fixture', provenance: 'operator fixture', reconsider_when: 'Explicit resume' }, body_patch: { old: 'NEXT: continue.', new: 'PAUSED: explicit resume only.' } }));
+        obstacle: { reason: 'Pause fixture', resume_when: 'Explicit resume' }, body_patch: { old: 'NEXT: continue.', new: 'PAUSED: explicit resume only.' } }));
       const args = ['reconcile-ended-claim', '--worker', 'fixture', '--record', file, '--installation', 'ended-fixture'];
       const wrong = spawnSync(process.execPath, [runtime, ...args.slice(0, -1), 'foreign'], { env, encoding: 'utf8' }); expect(wrong.status).not.toBe(0);
       const repaired = spawnSync(process.execPath, [runtime, ...args], { env, encoding: 'utf8' });
       expect(repaired.status, repaired.stderr).toBe(0);
       const read = spawnSync(process.execPath, [work, 'get', '--ticket', ticket.id], { env, encoding: 'utf8' }); expect(read.status, read.stderr).toBe(0);
-      const after = JSON.parse(read.stdout); expect(after.status).toBe('open'); expect(after.capacity_hold.reason).toBe('Pause fixture'); expect(after.assignee).toBe('builder'); expect(after.body).toContain('Saved evidence. PAUSED');
+      const after = JSON.parse(read.stdout); expect(after.status).toBe('open'); expect(after.obstacle.reason).toBe('Pause fixture'); expect(after.assignee).toBe('builder'); expect(after.body).toContain('Saved evidence. PAUSED');
       expect(readFileSync(join(stateDir('fixture'), 'STOP'), 'utf8')).toBe('STOP\n');
       const replay = spawnSync(process.execPath, [runtime, ...args], { env, encoding: 'utf8' }); expect(replay.status).not.toBe(0);
       const stale = spawnSync(process.execPath, [work, 'update', '--ticket', ticket.id, '--note', 'stale child'], { env: { ...env, HELMO_ACTOR: JSON.stringify(actor) }, encoding: 'utf8' }); expect(stale.status).not.toBe(0); expect(stale.stderr).toContain('stale_generation');

@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ChildProcess, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -46,7 +47,7 @@ describe('Awaiting-you section route', () => {
       type: 'review',
       needs_human: 'Twenty minutes with Arthur to walk the parked work.',
     });
-    seed.updateTicket(orch, {
+    legacyHoldUpdate(seed, orch, {
       ticket_id: held.id,
       note: 'parking this sitting until the stream resumes',
       capacity_hold: { reason: 'Another stream is active.', provenance: 'Arthur in the capacity review', reconsider_when: 'Arthur resumes estate-ui.' },

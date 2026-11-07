@@ -8,17 +8,17 @@ function fixture() {
   const s = new Store(':memory:');
   const t = s.createTicket(worker, { status: 'in_progress', title: 'Preserve paused work', body: 'Evidence retained. NEXT LAUNCH: continue.', workstream: 'fixture', type: 'ops', assignee: 'builder' });
   const input = { ticket_id: t.id, session: worker.session!, generation: worker.generation!, expected_updated_at: s.getTicket(t.id).updated_at, expected_event_seq: s.getEvents(t.id).at(-1)!.seq,
-    hold: { reason: 'Operator paused this outcome.', provenance: 'H-fixture', reconsider_when: 'Explicit operator resume.' },
+    obstacle: { reason: 'Operator paused this outcome.', resume_when: 'Explicit operator resume.' },
     body_patch: { old: 'NEXT LAUNCH: continue.', new: 'PAUSED: wait for explicit operator resume.' },
     proof: { worker: 'builder', observed_at: new Date().toISOString(), completed_at: new Date(Date.now() - 2000).toISOString(), run_end_at: new Date(Date.now() - 1000).toISOString(), stop: 'STOP\n' } };
   return { s, input };
 }
-describe('hold-only ended-generation repair', () => {
+describe('STOP-obstacle ended-generation repair', () => {
   it('atomically retires the ended claim, preserves ownership/evidence and survives replay', () => {
     const { s, input } = fixture();
     const before = s.getTicket(input.ticket_id);
     const after = s.reconcileEndedClaim(runtime, input);
-    expect(after.status).toBe('open'); expect(after.capacity_hold).toEqual(input.hold);
+    expect(after.status).toBe('open'); expect(after.obstacle).toEqual(input.obstacle);
     expect(after.assignee).toBe('builder'); expect(after.evidence).toEqual(before.evidence);
     expect(after.body).toBe('Evidence retained. PAUSED: wait for explicit operator resume.');
     expect(() => s.updateTicket(worker, { ticket_id: after.id, note: 'old child' })).toThrow(/stale_generation/);
@@ -42,19 +42,19 @@ describe('hold-only ended-generation repair', () => {
       expect(s.getTicket(input.ticket_id)).toEqual(before); expect(s.getEvents(input.ticket_id)).toEqual(events); s.close();
     }
   });
-  it('refuses execution callers, stale evidence, release holds and ambiguous correction', () => {
+  it('refuses execution callers, stale evidence, legacy hold fields and ambiguous correction', () => {
     const { s, input } = fixture();
     expect(() => s.reconcileEndedClaim(worker, input)).toThrow(/runtime actor/);
     expect(() => s.reconcileEndedClaim(runtime, { ...input, proof: { ...input.proof, observed_at: '2000-01-01T00:00:00Z' } })).toThrow(/stale/);
     expect(() => s.reconcileEndedClaim(runtime, { ...input, body_patch: { old: 'missing', new: 'pause' } })).toThrow(/anchor/);
     expect(() => s.reconcileEndedClaim(runtime, { ...input, session: 'rev:other' })).toThrow(/exact/);
-    expect(() => s.reconcileEndedClaim(runtime, { ...input, hold: { ...input.hold, release: { batch_id: 'bad', until: '2099-01-01', stop_conditions: 'none', shared_reserve: 'none' } } })).toThrow(/without a release/);
+    expect(() => s.reconcileEndedClaim(runtime, { ...input, obstacle: { ...input.obstacle, release: { batch_id: 'bad', until: '2099-01-01', stop_conditions: 'none', shared_reserve: 'none' } } })).toThrow(/closed schemas/);
     s.updateTicket(worker, { ticket_id: input.ticket_id, note: 'Owner recorded a material event.' });
     expect(() => s.reconcileEndedClaim(runtime, input)).toThrow(/conflict/);
     expect(s.getTicket(input.ticket_id).status).toBe('in_progress'); s.close();
   });
-  it('refuses unknown hold and proof fields without recording them', () => {
-    for (const inputField of ['hold', 'proof'] as const) {
+  it('refuses unknown obstacle and proof fields without recording them', () => {
+    for (const inputField of ['obstacle', 'proof'] as const) {
       const { s, input } = fixture();
       const before = s.getEvents(input.ticket_id);
       const malformed = { ...input, [inputField]: { ...input[inputField], hidden: 'not part of the record schema' } };

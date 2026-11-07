@@ -805,3 +805,19 @@ Those are not aspirations; each is an acceptance case run against two
 disposable installations under one account, with the same home basenames, reused
 seat names and record ids, and a shell given deliberately conflicting inherited
 settings. The evidence a reviewer can check ships with the release notes.
+
+## Upgrading from v3.0.0 to v4.0.0
+
+New ticket Hold writes are refused through Work, MCP and CLI. Legacy clients
+receive an explicit refusal; capacity_hold: null remains available to dispose
+an existing hold under its recorded direction. Old reasons, dependencies, dates,
+human requests and STOP controls are retained. Use depends_on for real
+prerequisites and obstacle for an actual impediment, owner and clearing event.
+Runtime ended-claim repair replaces the old hold object with obstacle
+(reason, resume_when, optional owner); the exact STOP/process/journal and
+claim checks remain required. It does not resume the worker or clear STOP.
+
+Stop old writers before selection and restart MCP servers against the new
+release; older code could still create holds. The existing one-way coherent
+backup/restore contract remains in force. Migration does not dispose existing
+holds; the installation owner records each disposition separately.

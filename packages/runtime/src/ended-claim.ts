@@ -9,7 +9,7 @@ import { requireProcessAbsent, requireSessionGroupAbsent } from './liveness-guar
 
 export interface EndedClaimRequest {
   ticket_id: string; session: string; generation: string; expected_updated_at: string; expected_event_seq: number;
-  hold: { reason: string; provenance: string; reconsider_when: string };
+  obstacle: { reason: string; resume_when: string; owner?: string };
   body_patch: { old: string; new: string };
 }
 

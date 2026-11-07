@@ -99,3 +99,13 @@ withholds execution. This changes write meaning and requires a major version.
 Legacy dependency direction and lifecycle statuses are preserved. Old writers
 cannot honor obstacles or the changed hold semantics, so the migration declares
 one-way compatibility and requires a coherent installation restore for recovery.
+
+## Version 4.0 boundary
+
+Ticket Hold is retired. Work refuses non-null capacity_hold updates, including
+legacy bounded releases, while retaining historical reads, replay and explicit
+null clearing. Runtime ended-claim repair accepts a concrete STOP obstacle in
+place of its old hold request. These narrow accepted writes and require a major
+version. Mixed older writers could reintroduce holds, so stop and restart them
+against the candidate. Recovery retains the coherent one-way installation
+restore contract; no historical records are mass-cleared during migration.

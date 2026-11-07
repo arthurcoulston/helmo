@@ -1,3 +1,4 @@
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 // Pool workers (H-574): several roster loops sharing one accountable seat,
 // each launching only on a ticket Helmo claimed for it atomically. Real store,
 // real helm-cli, mock runtime — the claim race, the binding of a session to
@@ -326,9 +327,9 @@ console.log(JSON.stringify(args.includes('--end')?{workspace,state:'complete'}:{
         expect(p).toContain(isResumed ? `Rev has resumed ticket ${id}` : `Rev has already claimed ticket ${id}`);
         expect(p).toContain('by default, leave unfinished work in progress');
         expect(p).not.toContain('it stays with this worker until it is finished');
-        expect(p).toContain(`set ${id} back to open with capacity_hold in the same Helmo update`);
-        expect(p).toContain('a reason, provenance and a concrete reconsider_when release condition');
-        expect(p).toContain('End this session after parking it');
+        expect(p).toContain('record the concrete obstacle, who can clear it and the clearing event');
+        expect(p).not.toContain('capacity_hold');
+        expect(p).toContain('end this session');
         expect(p).toContain('Do not claim or start another assignment');
         expect(p).toContain('updating directly linked work records that no other worker holds');
         expect(p).toContain('Standing approvals carry through execution');
@@ -340,14 +341,14 @@ console.log(JSON.stringify(args.includes('--end')?{workspace,state:'complete'}:{
         expect(gated).not.toContain('with capacity_hold');
         expect(gated).toContain('This claim is workflow-bound: retain it in progress even when a prerequisite is unavailable');
       }
-      const hold = { reason: capability, provenance: 'GP H-2566 synthetic launch denial', reconsider_when: `A supported launch supplies ${capability} verification` };
-      expect(() => store.updateTicket(resumed, { ticket_id: id, capacity_hold: hold, note: 'Premature hold' })).toThrow(/Only open work/);
-      expect(() => store.updateTicket({ ...resumed, session: 'rev:w2' }, { ticket_id: id, status: 'open', capacity_hold: hold, note: 'Foreign release' })).toThrow(/execution_claim_held/);
-      store.updateTicket(resumed, { ticket_id: id, status: 'open', capacity_hold: hold, note: 'Acceptance unproved; next step: verify in a capable supported launch.' });
-      expect(() => store.updateTicket(resumed, { ticket_id: id, capacity_hold: null, note: 'Retired launch must not resume work' })).toThrow(/stale_generation/);
-      expect(store.getTicket(id)).toMatchObject({ status: 'open', assignee: 'builder', capacity_hold: hold, evidence: [], completion_account: null });
+      const obstacle = { reason: capability, resume_when: `A supported launch supplies ${capability} verification` };
+      expect(() => store.updateTicket(resumed, { ticket_id: id, capacity_hold: { reason: capability, provenance: 'legacy', reconsider_when: 'later' }, note: 'Premature hold' })).toThrow(/retired/);
+      expect(() => store.updateTicket({ ...resumed, session: 'rev:w2' }, { ticket_id: id, status: 'open', obstacle, note: 'Foreign release' })).toThrow(/execution_claim_held/);
+      store.updateTicket(resumed, { ticket_id: id, status: 'open', obstacle, note: 'Acceptance unproved; next step: verify in a capable supported launch.' });
+      expect(() => store.updateTicket(resumed, { ticket_id: id, obstacle: null, note: 'Retired launch must not resume work' })).toThrow(/stale_generation/);
+      expect(store.getTicket(id)).toMatchObject({ status: 'open', assignee: 'builder', obstacle, evidence: [], completion_account: null });
       expect(claim({ ...worker, generation: 'launch-3' })).toMatchObject({ claimed: true, ticket_id: independent });
-      expect(store.getTicket(id)).toMatchObject({ status: 'open', assignee: 'builder', capacity_hold: hold });
+      expect(store.getTicket(id)).toMatchObject({ status: 'open', assignee: 'builder', obstacle });
     } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -586,7 +587,7 @@ process.exit(r.status ?? 1);
       const store = new Store(e.db);
       try {
         expect(store.launchClaim(actor, 'rev-test', 'builder', actor.generation)).toMatchObject({ claimed: true, ticket_id: id });
-        expect(() => store.updateTicket(actor, { ticket_id: id, status: 'open', capacity_hold: { reason: 'unavailable', provenance: 'fixture', reconsider_when: 'capable launch' }, note: 'Must not park workflow claim' })).toThrow(/Only open work/);
+        expect(() => store.updateTicket(actor, { ticket_id: id, status: 'open', capacity_hold: { reason: 'unavailable', provenance: 'fixture', reconsider_when: 'capable launch' }, note: 'Must not park workflow claim' })).toThrow(/Ticket Hold is retired/);
         expect(store.getTicket(id)).toMatchObject({ status: 'in_progress', capacity_hold: null });
         expect(attemptState(e)).toBe('running');
       } finally { store.close(); }
@@ -924,7 +925,7 @@ describe('lane workers on one seat', { timeout: 90000 }, () => {
       store.createTicket(actor, { title: 'Date gate', body: 'wait', workstream: 'rev-test', type: 'ops', assignee: 'builder', not_before: '2099-01-01' });
       store.createTicket(actor, { title: 'Human wait', body: 'wait', workstream: 'rev-test', type: 'ops', assignee: 'builder', needs_human: 'Two minutes to make the fixture decision.' });
       const held = store.createTicket(actor, { title: 'Capacity hold', body: 'wait', workstream: 'rev-test', type: 'ops', assignee: 'builder' });
-      store.updateTicket(actor, { ticket_id: held.id, note: 'hold', capacity_hold: { reason: 'fixture hold', provenance: 'fixture', reconsider_when: 'fixture ends' } });
+      legacyHoldUpdate(store, actor, { ticket_id: held.id, note: 'hold', capacity_hold: { reason: 'fixture hold', provenance: 'fixture', reconsider_when: 'fixture ends' } });
     } finally { store.close?.(); }
 
     for (const control of ['STOP', 'HOLD', 'PARKED', 'SEAT_HELD']) {

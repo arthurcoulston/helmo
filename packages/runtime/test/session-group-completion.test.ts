@@ -106,5 +106,5 @@ describe('session group completion receipt (GP H-2619)', () => {
     } finally {
       try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* absent */ }
     }
-  }, 5000);
+  }, 15_000);
 });

@@ -10,6 +10,7 @@
 // that bound 4410 would be fighting the installation it is meant to be
 // proving, and would pass or fail on whether a dashboard happened to be up.
 import { test } from 'node:test';
+import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -742,7 +743,8 @@ test('the roadmap list says what remains and what shipped, with every denominato
   });
   const claimed = file('Open and claimed', { priority: 1, assignee: 'mason', status: 'in_progress' });
   const held = file('Open under a deliberate hold');
-  store.updateTicket(SEED, {
+  // Seed a pre-retirement event: supported writes now refuse new holds.
+  legacyHoldUpdate(store, SEED, {
     ticket_id: held.id, note: 'Held pending the operator’s own authorization',
     capacity_hold: { reason: 'Paused pending an evidence-backed plan', provenance: 'The operator, on the record', reconsider_when: 'The operator authorizes resumption' },
   });

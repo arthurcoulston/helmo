@@ -124,15 +124,18 @@ are fetched only from configured roster members and shown in standard
 Collapsible components; a missing profile is an explicit Alert. All standalone
 entries serve the same application with navigation limited to their API areas.
 
-Work's upcoming tickets form one always-visible dependency tree in the shared
-RecordTable: prerequisites first in likely pickup order, with at most one indentation level
-and text connectors for each connected group.
+Work retains separate In motion, Ready, Blocked, Scheduled and Standing tables.
+Future-dated tickets and recurring definitions do not enter the current pickup
+categories. Dependency-only waits appear in Ready without changing worker eligibility.
+Genuine obstacles remain Blocked. Within each category, dependency groups stay always visible in
+prerequisite-first likely pickup order, with at most one indentation level.
 Every ticket has one full row; shared edges link to that row and cycles are named.
-Lane filters retain every matching ticket, including orphaned prerequisites, and
-name dependencies outside the lane, in another section, or unavailable on this
-page. The server supplies direct prerequisite IDs/statuses beside its existing
-waits_on projection; completed prerequisites are excluded from the upcoming tree.
-The counts are unique tickets. Done and Cancelled retain separate tables.
+Cross-category references name the category and link to the existing row rather
+than duplicating or moving it. Lane filters retain every matching ticket and
+name dependencies outside the lane or unavailable on this page. The server supplies
+direct prerequisite IDs/statuses beside its waits_on projection; completed
+prerequisites are excluded. Counts are unique tickets; Done and Cancelled retain
+separate tables.
 
 Work backlog rows expose routing separately from ownership. Harness and Product
 lanes are named; General Builder (routing) means only a Builder assignment with

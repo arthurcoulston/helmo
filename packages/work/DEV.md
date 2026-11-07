@@ -167,8 +167,10 @@ forecast is then `unavailable` with that missing basis named.
 `/api/v1/work` serves the request projection and a server-grouped `record`
 with every live ticket and the newest 20 terminal rows. Open, one-time work
 waiting only for its recorded `not_before` appears in Scheduled, soonest first.
-An independent dependency, capacity hold or stale release handoff keeps it in
-Blocked with its date visible. Recurring templates stay in Standing and external
+An actual obstacle, legacy capacity hold or stale release handoff keeps it in
+Blocked with its date visible. Dependency-only waits appear in Ready (or Scheduled
+while future-dated), without changing queue eligibility. Human-request handling
+retains its dependency gates. Recurring templates stay in Standing and external
 runs stay in motion. A refresh after the date opens reclassifies it from current
 state, including any now-actionable sitting; no queue or claim rule changes. `?whole=1` opens the
 closed archive one `ARCHIVE_PAGE` (200 rows) at a time, with

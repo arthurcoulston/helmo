@@ -76,7 +76,13 @@ function held(t: Ticket, now: string): boolean {
  *  sitting it could not reach, and he could not tell it from work he could
  *  actually pick up. */
 function independentlyBlocked(t: Ticket, now: string): boolean {
-  return store.isBlocked(t.id) || held(t, now) || (t.release_handoff?.current === false && !t.needs_human);
+  return store.isBlocked(t.id) || hasObstacle(t, now);
+}
+
+// Presentation only: prerequisite waits remain part of Ready, while actual
+// obstacles and legacy holds keep their own Blocked section.
+function hasObstacle(t: Ticket, now: string): boolean {
+  return Boolean(t.obstacle) || held(t, now) || (t.release_handoff?.current === false && !t.needs_human);
 }
 
 function impeded(t: Ticket, now: string): boolean {
@@ -419,7 +425,7 @@ export function workSnapshot(options: { whole?: boolean; ticket?: string; cursor
     // usually gated, so the gate opening is what wakes a worker to collect.
     // It is still work in motion, so it is drawn there, not as backlog (H-2196).
     if (cloudRun(t)) return 'motion';
-    if (independentlyBlocked(t, now)) return 'blocked';
+    if (hasObstacle(t, now) || (actionableSitting(t) && store.isBlocked(t.id))) return 'blocked';
     if (gated(t, now)) return 'scheduled';
     if (actionableSitting(t)) return 'awaiting';
     return 'ready';

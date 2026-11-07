@@ -47,8 +47,8 @@ it('separates date-only waits, orders openings, and reclassifies at the exact in
   const row = (data: ReturnType<typeof snapshot>, id: string) => data.record.rows.find((r) => r.id === id)!;
   const initial = snapshot();
   expect(initial.record.rows.filter((r) => r.display.group === 'scheduled').map((r) => r.id))
-    .toEqual([dated.id, sitting.id, later.id]);
-  for (const t of [held, dependent]) expect(row(initial, t.id).display).toMatchObject({ group: 'blocked', gated: true });
+    .toEqual([dated.id, sitting.id, dependent.id, later.id]);
+  for (const t of [held]) expect(row(initial, t.id).display).toMatchObject({ group: 'blocked', gated: true });
   expect(row(initial, held.id).capacity_hold?.reason).toBe('Access is unavailable.');
   expect(row(initial, dependent.id).display.waits_on).toEqual([prerequisite.id]);
   expect(row(initial, dependent.id).display.prerequisites).toEqual(expect.arrayContaining([
@@ -67,7 +67,8 @@ it('separates date-only waits, orders openings, and reclassifies at the exact in
   expect(row(after, dated.id).display).toMatchObject({ group: 'ready', gated: false });
   expect(after.awaiting.sittings.map((r) => r.id)).toContain(sitting.id);
   expect(row(after, sitting.id).display.group).toBe('awaiting');
-  for (const t of [held, dependent]) expect(row(after, t.id).display).toMatchObject({ group: 'blocked', gated: false });
+  expect(row(after, dependent.id).display).toMatchObject({ group: 'ready', gated: false });
+  for (const t of [held]) expect(row(after, t.id).display).toMatchObject({ group: 'blocked', gated: false });
   expect(after.record.rows.filter((r) => r.display.group === 'scheduled').map((r) => r.id)).toEqual([later.id]);
   // SQLite's ready query uses its own real clock; the fake clock controls
   // only the view. The ticket and its date remain untouched by that read.

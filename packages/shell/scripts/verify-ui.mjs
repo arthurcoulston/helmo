@@ -603,7 +603,7 @@ try {
   // no record body, and a sentence-length reason is in the record not the row.
   await page.goto(`${origin}/work`);
   // Six: the five forecast fixtures plus the incident this run exercises.
-  await page.getByRole('heading', { name: /^Upcoming · \d+$/ }).waitFor();
+  await page.getByRole('heading', { name: /^Ready · \d+$/ }).waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Work', exact: true }).count(), 1, 'the header is the page title; content must not repeat it');
   assert.equal(await page.getByText(/Current record ·/).count(), 0, 'the retired current-record line must stay absent');
   await page.getByText('6 ready', { exact: true }).waitFor();
@@ -629,9 +629,9 @@ try {
   await theme.click();
   const storedTheme = await page.evaluate(() => localStorage.getItem('theme'));
   assert.ok(storedTheme === 'light' || storedTheme === 'dark', 'the visible theme control stores through the generated provider');
-  assert.equal(await page.getByRole('table', { name: 'Upcoming', exact: true }).getByText(ready.title, { exact: true }).count(), 1);
-  assert.equal(await page.getByRole('table', { name: 'Upcoming', exact: true }).getByText(blocked.title, { exact: true }).count(), 1);
-  const scheduledTable = page.getByRole('table', { name: 'Upcoming', exact: true });
+  assert.equal(await page.getByRole('table', { name: 'Ready', exact: true }).getByText(ready.title, { exact: true }).count(), 1);
+  assert.equal(await page.getByRole('table', { name: 'Blocked', exact: true }).getByText(blocked.title, { exact: true }).count(), 1);
+  const scheduledTable = page.getByRole('table', { name: 'Scheduled', exact: true });
   assert.deepEqual((await scheduledTable.locator('tbody tr[id]').evaluateAll((rows) => rows.map((row) => row.id))).filter((id) => [scheduledSooner.id, scheduledLater.id].includes(id)), [scheduledSooner.id, scheduledLater.id]);
   await page.getByText(/Scheduled · 2/).waitFor();
   await page.getByText('2 scheduled', { exact: true }).waitFor();
@@ -1726,8 +1726,8 @@ try {
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${origin}/work?lane=lane%3Atree-proof`);
-    const tree = page.getByRole('table', { name: 'Upcoming', exact: true });
-    await page.getByRole('heading', { name: 'Upcoming · 5', exact: true }).waitFor();
+    const tree = page.getByRole('main');
+    await page.getByRole('heading', { name: 'Ready · 5', exact: true }).waitFor();
     assert.deepEqual(await tree.locator('tbody tr[id]').evaluateAll((rows) => rows.map((row) => row.id)), treeIds);
     assert.ok((await tree.locator('[title*="──"]').evaluateAll(nodes => nodes.map(node => node.textContent))).every(prefix => prefix.length <= 4), 'long chains use at most one indentation level');
     for (const id of treeIds) {
@@ -1737,8 +1737,7 @@ try {
       const box = await title.boundingBox();
       assert.ok(box.width > 70 && box.x + box.width <= width, `${id} has readable title space at ${width}`);
     }
-    assert.equal(await tree.getByText(/Shared prerequisite — shown in this tree:/).count(), 2, 'both dependents name the shared prerequisite');
-    await tree.getByText(/Shared prerequisite — shown in this tree:/).first().waitFor();
+    assert.equal(await tree.getByText(/Shared prerequisite — shown in this tree:/).count(), 2, 'both dependents name their shared prerequisite');
     const outsideLink = tree.getByRole('link', { name: outsideStep.id, exact: true });
     assert.equal(await outsideLink.getAttribute('href'), `?whole=1#${outsideStep.id}`);
     await tree.getByText(/Prerequisite outside this lane:/).waitFor();

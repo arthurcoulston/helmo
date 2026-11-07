@@ -26,10 +26,9 @@ const hold = (reason: string, release?: { batch_id: string; until: string }) => 
     : {}),
 });
 
-// The dashboard's Ready section is read as "what an agent could pick up now".
-// When it disagreed with the queue the operator read the difference as a fleet
-// ignoring its backlog, so these cover every gate the queue applies (H-2321).
-describe('Ready honors the same gates as the work queue', () => {
+// Ready includes dependency-only waits for planning; runtime pickup still
+// requires their prerequisites to finish (GP H-2660).
+describe('Ready displays dependency waits without changing the work queue', () => {
   const dir = mkdtempSync(join(tmpdir(), 'helmo-ready-'));
   const db = join(dir, 'helmo.db');
   let view: ChildProcess | null = null;
@@ -39,7 +38,7 @@ describe('Ready honors the same gates as the work queue', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('withholds held, gated and blocked work and offers the rest', async () => {
+  it('separates obstacles, dates and requests while showing dependency-only waits', async () => {
     const seed = new Store(db);
     const make = (title: string, extra: Record<string, unknown> = {}) =>
       seed.createTicket(builder, { title, body: `${title}.`, workstream: 'helmo-dev', type: 'build', ...extra });
@@ -69,6 +68,12 @@ describe('Ready honors the same gates as the work queue', () => {
     const sitting = make('Needs Arthur at a keyboard', {
       needs_human: 'Two minutes in the dashboard to flip one switch.',
     });
+    const chained = make('Waits on the waiting work', { deps: [{ to: waiting.id, type: 'depends_on' as const }] });
+    const obstacle = make('Provider access unavailable');
+    seed.updateTicket(orch, { ticket_id: obstacle.id, note: 'Provider unavailable.', obstacle: { reason: 'Access unavailable.', resume_when: 'Access restored.' } });
+    const eligible = seed.listTickets({ ready: true, limit: 100 }).map(t => t.id);
+    expect(eligible).toContain(blocker.id);
+    for (const t of [waiting, chained, obstacle]) expect(eligible).not.toContain(t.id);
     seed.close();
 
     view = spawn(process.execPath, ['--import', 'tsx', 'src/view.ts'], {
@@ -90,9 +95,9 @@ describe('Ready honors the same gates as the work queue', () => {
 
     const data = (await (await fetch(`http://127.0.0.1:${port}/api/v1/work`)).json()).data;
     const group = (id: string) => data.record.rows.find((row: { id: string }) => row.id === id)?.display.group;
-    for (const t of [plain, blocker, released]) expect(group(t.id)).toBe('ready');
-    for (const t of [indefinite, expired, waiting]) expect(group(t.id)).toBe('blocked');
-    expect(data.record.rows.filter((row: { display: { group: string } }) => row.display.group === 'ready')).toHaveLength(3);
+    for (const t of [plain, blocker, released, waiting, chained]) expect(group(t.id)).toBe('ready');
+    for (const t of [indefinite, expired, obstacle]) expect(group(t.id)).toBe('blocked');
+    expect(data.record.rows.filter((row: { display: { group: string } }) => row.display.group === 'ready')).toHaveLength(5);
     expect(data.record.rows.filter((row: { display: { group: string } }) => row.display.group === 'blocked')).toHaveLength(3);
     expect(group(dated.id)).toBe('scheduled');
     expect(data.awaiting.sittings.some((row: { id: string }) => row.id === sitting.id)).toBe(true);

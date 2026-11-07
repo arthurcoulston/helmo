@@ -61,9 +61,11 @@ const UPCOMING = new Set(["motion", "ready", "blocked", "scheduled", "standing"]
 
 /** One full row per ticket. Shared edges remain explicit links rather than
  * duplicating records or letting a filtered-out outcome swallow its children. */
-export function upcomingTree(rows: Row[], allRows: Row[]): TreeRow[] {
+export function upcomingTree(rows: Row[], allRows: Row[], visibleRows: Row[] = rows): TreeRow[] {
   const byId = new Map(rows.map((row) => [row.id, row]))
   const all = new Map(allRows.map((row) => [row.id, row]))
+  const visible = new Set(visibleRows.map((row) => row.id))
+  const category = (row: Row) => GROUPS.find(([key]) => key === row.display.group)?.[1] ?? "another section"
   const requires = (row: Row) => [...new Set((row.display.prerequisites
     ?? row.display.waits_on.map((id) => ({ id, status: null })))
     .filter((dep) => dep.status !== "done" && dep.status !== "cancelled").map((dep) => dep.id))]
@@ -100,10 +102,10 @@ export function upcomingTree(rows: Row[], allRows: Row[]): TreeRow[] {
     }
     for (const [index, { row, cycle }] of ordered.entries()) {
       const context: { id: string; reason: string }[] = (outsideOutcomes.get(row.id) ?? [])
-        .map((id) => ({ id, reason: "Required by outcome outside this lane" }))
+        .map((id) => ({ id, reason: visible.has(id) ? `Required by work in ${category(all.get(id)!)}` : "Required by outcome outside this lane" }))
       for (const id of requires(row)) {
         if (byId.has(id)) context.push({ id, reason: cycle ? "Cycle — prerequisite in this group" : (dependents.get(id)?.length ?? 0) > 1 ? "Shared prerequisite — shown in this tree" : "Prerequisite — shown in this tree" })
-        else context.push({ id, reason: all.has(id) ? UPCOMING.has(all.get(id)!.display.group) ? "Prerequisite outside this lane" : "Prerequisite shown in another section" : "Prerequisite unavailable on this page" })
+        else context.push({ id, reason: all.has(id) ? visible.has(id) ? `Prerequisite in ${category(all.get(id)!)}` : "Prerequisite outside this lane" : "Prerequisite unavailable on this page" })
       }
       result.push({ ...row, tree: { prefix: index === 0 ? "" : index === ordered.length - 1 ? "└── " : "├── ", context } })
     }
@@ -551,7 +553,7 @@ function columnsFor(open: Opener): RecordColumn<TreeRow>[] {
               <RecordRef id={record.id} />
             </div>
           </div>
-          {record.tree?.context.map(({ id, reason }) => <span key={id} className="px-2 text-xs text-muted-foreground">{reason}: <a className="underline underline-offset-4" href={reason.includes("this tree") || reason.startsWith("Cycle") ? `#${id}` : `?whole=1#${id}`}>{id}</a></span>)}
+          {record.tree?.context.map(({ id, reason }) => <span key={id} className="px-2 text-xs text-muted-foreground">{reason}: <a className="underline underline-offset-4" href={reason.includes("this tree") || reason.startsWith("Cycle") || reason.startsWith("Prerequisite in ") || reason.startsWith("Required by work in ") ? `#${id}` : `?whole=1#${id}`}>{id}</a></span>)}
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-2">
             <span className="text-muted-foreground text-xs">{[record.workstream, record.project, record.type].filter(Boolean).join(" · ")}</span>
             {workLaneKey(record) !== "none" ? <span className="text-muted-foreground text-xs break-words [overflow-wrap:anywhere]">{!record.assignee ? "Unassigned · " : ""}Routing: {workRoutingLabel(record)}</span> : null}
@@ -605,10 +607,10 @@ export function WorkRecord({ data, selected, lane = "" }: { data: WorkRecordData
      records, so a poll does not rebuild the table models. */
   const groups = React.useMemo(() => {
     const filtered = filterWorkRows(data.rows, lane)
-    return [
-      { key: "upcoming", label: "Upcoming", rows: upcomingTree(filtered.filter((row) => UPCOMING.has(row.display.group)), data.rows) },
-      ...GROUPS.filter(([key]) => !UPCOMING.has(key)).map(([key, label]) => ({ key: key!, label: label!, rows: filtered.filter((row) => row.display.group === key) as TreeRow[] })),
-    ]
+    return GROUPS.map(([key, label]) => {
+      const rows = filtered.filter((row) => row.display.group === key)
+      return { key: key!, label: label!, rows: UPCOMING.has(key!) ? upcomingTree(rows, data.rows, filtered) : rows as TreeRow[] }
+    })
   }, [data, lane])
   /* Only a record one of these tables actually draws. A decision, an action
      and a sitting are drawn as their own cards above, with their own controls,
@@ -643,7 +645,8 @@ export function WorkRecord({ data, selected, lane = "" }: { data: WorkRecordData
     </Collapsible> : null}
     {groups.map((group) => group.rows.length ? <React.Fragment key={group.key}><section className="flex flex-col gap-2" aria-label={group.label}>
       <h2 className="text-muted-foreground text-xs font-medium uppercase tracking-wide">{group.label} · {group.rows.length}</h2>
-      {group.key === "upcoming" ? <p className="text-muted-foreground text-xs">Outcome first; its prerequisites appear beneath it. Every ticket appears once; shared prerequisites are linked. {GROUPS.filter(([key]) => UPCOMING.has(key)).map(([key, label]) => `${label} · ${group.rows.filter((row) => row.display.group === key).length}`).join(" · ")}</p> : null}
+      {group.key === "scheduled" ? <p className="text-muted-foreground text-xs">Future-dated work; not ready for pickup yet.</p> : null}
+      {group.key === "standing" ? <p className="text-muted-foreground text-xs">Recurring definitions; their due instances appear as separate tickets.</p> : null}
       <RecordTable<TreeRow>
         label={group.label}
         /* The five fixed columns above (44 + 96 + 32 + 96 + 128) plus the

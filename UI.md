@@ -374,13 +374,16 @@ no such field at all. They sit above the body because a record can carry five
 thousand characters of filing history and a reading under it is one nobody
 scrolls to.
 
-**Work is the same compact reading.** Upcoming work is one always-visible
-`RecordTable`, with each connected group in likely pickup order: prerequisites
-before dependent work, normal queue order for ties, and at most one indentation
-level with ├── and └── text connectors even for long chains. Every ticket appears
-once with its own title, state and owner; shared prerequisites link to that row,
-cycles are explicit, and filtering names missing context without dropping matching
-tickets. Status counts remain visible; Done and Cancelled keep their own tables.
+**Work is the same compact reading.** In motion, Ready, Blocked, Scheduled and
+Standing retain separate always-visible `RecordTable` sections. Scheduled future
+work and Standing recurring definitions are distinct from current pickup work.
+Dependency-only waits appear in Ready without changing worker eligibility.
+Genuine obstacles remain Blocked. Within each category, connected groups show prerequisites before dependents,
+normal queue order for ties, and at most one indentation level with ├── and └──
+connectors. Cross-category dependencies name and link the existing row in its
+category; no ticket is counted twice. Shared prerequisites link to their
+row, cycles are explicit, and lane filtering names missing context without dropping
+matching tickets. Done and Cancelled keep their own tables.
 The columns are chosen for scanning: the title and, beside it where the column affords both, the
 reference; the stream/project/type beneath them; the state, the priority, the
 owner, and when it last moved. Those columns do not fit a phone, and the record

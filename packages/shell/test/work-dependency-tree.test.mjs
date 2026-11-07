@@ -21,7 +21,12 @@ it('puts prerequisites before dependent work across states at one indentation le
     assert.match(markup, new RegExp(`href="#${r.id}"`));
     assert.ok(markup.includes(r.title));
   }
-  assert.match(markup, /Upcoming · 5/);
+  assert.match(markup, /In motion · 1/);
+  assert.match(markup, /Ready · 2/);
+  assert.match(markup, /Blocked · 2/);
+  assert.doesNotMatch(markup, /Upcoming/);
+  assert.match(markup, /Prerequisite in In motion/);
+  assert.match(markup, /Required by work in Blocked/);
   assert.match(markup, /Prerequisite — shown in this tree/);
   assert.match(markup, /Claimed by/);
   assert.match(markup, /Assigned to/);
@@ -67,4 +72,28 @@ it('keeps long chains flat and uses queue order when dependencies do not decide'
   assert.ok(tree.every(r => r.tree.prefix.length <= 4));
   const siblings = [row('H-1', ['H-3', 'H-2']), row('H-2'), row('H-3')];
   assert.deepEqual(upcomingTree(siblings, siblings).map(r => r.id), ['H-2', 'H-3', 'H-1']);
+});
+
+
+it('keeps future dates and recurring definitions out of the pickup categories, even with cross-category dependencies', () => {
+  const rows = [row('H-1', ['H-2'], 'blocked'), {...row('H-2', [], 'scheduled'), not_before: '2099-01-01'}, {...row('H-3', [], 'standing'), schedule: 'every 1d'}, row('H-4')];
+  const markup = html(rows);
+  for (const label of ['Blocked', 'Scheduled', 'Standing', 'Ready']) assert.match(markup, new RegExp(`${label} · 1`));
+  assert.match(markup, /Prerequisite in Scheduled/);
+  assert.match(markup, /Required by work in Blocked/);
+  assert.match(markup, /4 of 4 backlog rows/);
+  for (const r of rows) assert.equal(markup.split(`id="${r.id}"`).length - 1, 1);
+  const ready = markup.slice(markup.indexOf('<section', markup.indexOf('Requests and grooming'))).split('aria-label="Ready"').slice(1).join('aria-label="Ready"').split('</section>')[0];
+  assert.ok(ready.includes('Deliver H-4'));
+  assert.doesNotMatch(ready, /Deliver H-2|Deliver H-3/);
+});
+
+it('renders a Ready chain and fan-out visibly in prerequisite order with unique shallow rows', () => {
+  const rows = [row('H-3', ['H-2']), row('H-2', ['H-1']), row('H-4', ['H-1']), row('H-1')];
+  const markup = html(rows);
+  assert.match(markup, /Ready · 4/);
+  assert.doesNotMatch(markup, /aria-label="Blocked"|Upcoming/);
+  const ids = [...markup.matchAll(/<tr[^>]* id="(H-\d+)"/g)].map(m => m[1]);
+  assert.deepEqual(ids, ['H-1', 'H-2', 'H-3', 'H-4']);
+  assert.deepEqual(upcomingTree(rows, rows).map(r => r.tree.prefix), ['', '├── ', '├── ', '└── ']);
 });

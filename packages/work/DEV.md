@@ -1,5 +1,16 @@
 # DEV — coding context for helmo
 
+## Related records in a worker launch (GP H-2642)
+
+A launch keeps its one execution assignment. It may update a directly linked
+ticket's record when that ticket is not in progress, including clearing an
+obsolete capacity hold or appending evidence. Status, handoff and takeover
+changes still require the ticket's own assignment.
+Sibling execution claims and attended session ownership remain fenced even
+when linked; retired generations cannot write. Notes remain available for
+coordination on other active work. A link records relevance, not a new grant
+of authority: the worker's remit and the operator's grants still govern.
+
 ## Dependency and readiness agent contract (GP H-2610)
 
 `depends_on` is normalized to the legacy FROM-waits-on-TO `blocks` edge before

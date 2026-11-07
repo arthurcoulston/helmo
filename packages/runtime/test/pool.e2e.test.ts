@@ -262,9 +262,14 @@ console.log(JSON.stringify(args.includes('--end')?{workspace,state:'complete'}:{
   it('keeps unfinished work with its worker, and that worker\'s next launch resumes it', () => {
     // The first session works the ticket and stops mid-way, leaving it in
     // progress; the second finds it handed back to it, not to the queue.
-    const resume = `${BOUND}; printf '%s' "$REV_PROMPT" > $REV_HOME/prompt-$(wc -l < $REV_HOME/bound | tr -d ' '); [ -f $REV_HOME/second ] || { node ${HELM_CLI} update --ticket $T --note "partial progress"; exit 1; }; ${FINISH}`;
+    const resume = `${BOUND}; printf '%s' "$REV_PROMPT" > $REV_HOME/prompt-$(wc -l < $REV_HOME/bound | tr -d ' '); node ${HELM_CLI} update --ticket "$(cat $REV_HOME/related)" --note "related proof from assigned worker" --body-append "Related proof." || exit 2; [ -f $REV_HOME/second ] || { node ${HELM_CLI} update --ticket $T --note "partial progress"; exit 1; }; ${FINISH}`;
     const e = setup((h) => worker('w1', h, resume) + worker('w2', h, 'true'));
     const id = seed(e, 'Unfinished work');
+    const related = seed(e, 'Related record');
+    writeFileSync(join(e.home, 'related'), related);
+    const store = new Store(e.db);
+    try { store.linkTickets({ name: 'seeder', kind: 'agent', model: 't', version: '0' }, id, related, 'relates', 'add'); }
+    finally { store.close(); }
     const run = () => execFileSync('npx', ['tsx', REV_CLI, 'run', 'w1', '--count', '1'], { env: e.env, encoding: 'utf8', cwd: join(import.meta.dirname, '..') });
 
     run();
@@ -278,6 +283,7 @@ console.log(JSON.stringify(args.includes('--end')?{workspace,state:'complete'}:{
     writeFileSync(join(e.home, 'second'), '');
     run();
     expect(ticket(e, id).status).toBe('done');
+    expect(ticket(e, related)).toMatchObject({ status: 'open', body: 'pool workRelated proof.Related proof.' });
     expect(events(e, 'w1')).toMatch(new RegExp(`launch-claimed\\s+resumed ${id}`));
     expect(readFileSync(join(e.home, 'bound'), 'utf8').trim().split('\n')).toEqual([`w1 ${id}`, `w1 ${id}`]);
     const resumedPrompt = readFileSync(join(e.home, 'prompt-2'), 'utf8');
@@ -291,6 +297,11 @@ console.log(JSON.stringify(args.includes('--end')?{workspace,state:'complete'}:{
       expect(p).toContain(`link that blocker and set ${id} back to open`);
       expect(p).toContain('Split a ticket only into independently useful deliverables');
       expect(p).not.toContain('close the parent as a plan');
+      expect(p).toContain('Choose the method and carry out the related work needed to finish it');
+      expect(p).toContain('Standing approvals carry through execution; ask again only for uncovered scope');
+      expect(p).toContain('Do not claim or start another assignment');
+      expect(p).not.toContain('do not claim, start or change any other ticket');
+      expect(p).not.toContain('use host execution or');
     }
   });
 
@@ -318,8 +329,12 @@ console.log(JSON.stringify(args.includes('--end')?{workspace,state:'complete'}:{
         expect(p).toContain(`set ${id} back to open with capacity_hold in the same Helmo update`);
         expect(p).toContain('a reason, provenance and a concrete reconsider_when release condition');
         expect(p).toContain('End this session after parking it');
-        expect(p).toContain('do not claim, start or change any other ticket');
-        expect(p).toContain("Use your actual identity; do not mark acceptance proved, widen access, use host execution or release another worker's claim");
+        expect(p).toContain('Do not claim or start another assignment');
+        expect(p).toContain('updating directly linked work records that no other worker holds');
+        expect(p).toContain('Standing approvals carry through execution');
+        expect(p).toContain('first try supported alternatives within existing grants');
+        expect(p).toContain('do not mark acceptance proved, grant yourself access, bypass a refusal');
+        expect(p).not.toContain('use host execution or');
         const gated = claimedWorkPrompt({ ...args, workflowBound: true });
         expect(gated).not.toContain('back to open');
         expect(gated).not.toContain('with capacity_hold');

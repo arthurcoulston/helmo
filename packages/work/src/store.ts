@@ -2020,14 +2020,14 @@ export class Store {
    *  another agent may leave a coordination note but not move, edit, hand off
    *  or complete the work. Humans and orchestrators keep authorized routing;
    *  their change ends the claim like any other. */
-  private refuseForeignExecution(actor: Actor, ticketId: string, what: string, takeover = false): void {
+  private refuseForeignExecution(actor: Actor, ticketId: string, what: string, takeover = false, relatedRecord = false): void {
     this.refuseRetiredGeneration(actor);
     const claim = this.executionClaim(ticketId);
     if (claim && actor.kind === 'agent' && (actor.session !== claim.session || actor.generation !== claim.generation)) {
       throw new HelmoError(`execution_claim_held ${JSON.stringify({ ticket_id: ticketId, session: claim.session, generation: claim.generation })}: ${what} belongs to the worker attempt holding this claim. Leave a note-only update to coordinate; nothing was written.`);
     }
     if (!claim) this.refuseForeignSession(actor, ticketId, what, takeover);
-    this.refuseOutsideLaunch(actor, ticketId, what);
+    this.refuseOutsideLaunch(actor, ticketId, what, relatedRecord);
   }
 
   /** A claim with no execution generation — an attended session's, or a
@@ -2068,13 +2068,17 @@ export class Store {
   /** A supervised launch is bound to the one ticket it claimed (H-667). The
    *  claim check above only guards tickets someone already holds, so without
    *  this a bound session could take a still-open ticket outside its
-   *  allowlist and carry two claims on one generation. Notes, open child
-   *  filing and orchestrator or human routing stay available. */
-  private refuseOutsideLaunch(actor: Actor, ticketId: string | null, what: string): void {
+   *  allowlist and carry two claims on one generation. Related record updates
+   *  may support that assignment without starting another one (GP H-2642).
+   *  Notes, open child filing and orchestrator or human routing stay available. */
+  private refuseOutsideLaunch(actor: Actor, ticketId: string | null, what: string, relatedRecord = false): void {
     if (actor.kind !== 'agent' || !actor.generation) return;
     const bound = this.db.prepare('SELECT ticket_id FROM launch_claims WHERE launch_id = ?').get(actor.generation) as { ticket_id: string } | undefined;
     if (!bound || bound.ticket_id === ticketId) return;
-    throw new HelmoError(`launch_assignment_conflict ${JSON.stringify({ generation: actor.generation, assigned_ticket_id: bound.ticket_id, ticket_id: ticketId })}: ${what} is outside the one ticket this launch claimed. Leave a note-only update, or file the work as an open ticket; nothing was written.`);
+    if (relatedRecord && ticketId && this.db.prepare(`SELECT 1 FROM deps
+      WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)`)
+      .get(bound.ticket_id, ticketId, ticketId, bound.ticket_id)) return;
+    throw new HelmoError(`launch_assignment_conflict ${JSON.stringify({ generation: actor.generation, assigned_ticket_id: bound.ticket_id, ticket_id: ticketId })}: ${what} is outside this launch's assignment. Nonexecution updates on directly linked work records are allowed; leave a coordination note on other work or file an open ticket. Nothing was written.`);
   }
 
   /** Resolve one launch receipt by both immutable identities. The expanded
@@ -4871,8 +4875,12 @@ export class Store {
     const suppliedKeys = Object.entries(input)
       .filter(([, value]) => value !== undefined)
       .map(([key]) => key);
+    const relatedRecord = t.status !== 'in_progress' && !suppliedKeys.some((key) =>
+      ['status', 'handoff_to', 'takeover'].includes(key));
     this.refuseRetiredGeneration(actor);
-    if (suppliedKeys.some((key) => key !== 'ticket_id' && key !== 'note')) this.refuseForeignExecution(actor, t.id, 'This change', input.takeover === true);
+    if (suppliedKeys.some((key) => key !== 'ticket_id' && key !== 'note')) {
+      this.refuseForeignExecution(actor, t.id, 'This change', input.takeover === true, relatedRecord);
+    }
 
     const bodyModes = [input.body, input.body_append, input.body_patch].filter((v) => v !== undefined).length;
     if (bodyModes > 1) {
@@ -5131,6 +5139,11 @@ export class Store {
     const brief = input.brief ? normalizeBrief(input.brief) : null;
 
     return this.db.transaction(() => {
+      // A related record may have been claimed after the initial read.
+      // Recheck ownership and linkage under the write lock before changing it.
+      if (relatedRecord && actor.generation && suppliedKeys.some((key) => key !== 'ticket_id' && key !== 'note')) {
+        this.refuseForeignExecution(actor, t.id, 'This change', false, this.getTicket(t.id).status !== 'in_progress');
+      }
       if (input.status === 'in_progress' && this.getTicket(t.id).obstacle) throw new HelmoError(`${t.id} has an unresolved obstacle; resolve it explicitly before claiming.`);
       const ts = now();
       // Stamped here so the materialized account carries the writing actor and

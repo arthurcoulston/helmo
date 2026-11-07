@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -220,12 +220,55 @@ describe('a supervised worker cannot shed or borrow its binding (H-574)', () => 
     const child = await call('helmo_create_ticket', { title: 'Side work', body: 'Found while building.', workstream: 'helmo-dev', type: 'build' });
     expect(child.isError).toBeFalsy();
 
+    // GP H-2642: the assignment may require changing a related record,
+    // such as releasing a hold whose capability this launch just proved.
+    // A link permits record maintenance, never a second execution claim.
+    store.linkTickets(orch, own, open, 'relates', 'add');
+    store.linkTickets(orch, sibling, own, 'relates', 'add');
+    store.updateTicket(orch, { ticket_id: open, capacity_hold: { reason: 'Missing capability', provenance: 'fixture', reconsider_when: 'Capability proved' }, note: 'Hold pending proof.' });
+    const related = await call('helmo_update_ticket', { ticket_id: open, note: 'Capability proved in this assignment.', capacity_hold: null, body_append: '\nProof recorded.', evidence: [{ kind: 'other', ref: 'fixture-proof', role: 'supporting' }] });
+    expect(related.isError).toBeFalsy();
+    expect(store.getTicket(open)).toMatchObject({ status: 'open', capacity_hold: null });
+    expect(store.getTicket(open).body).toContain('Proof recorded.');
+    for (const args of [
+      { status: 'in_progress' }, { status: 'done' }, { status: 'cancelled' },
+      { handoff_to: 'reviewer-loop' }, { takeover: true },
+    ]) {
+      const denied = await call('helmo_update_ticket', { ticket_id: open, note: 'Cannot take over related work.', ...args });
+      expect(JSON.stringify(denied)).toMatch(/launch_assignment_conflict/);
+    }
+    const held = await call('helmo_update_ticket', { ticket_id: sibling, note: 'Linked still belongs to its worker.', capacity_hold: null });
+    expect(JSON.stringify(held)).toMatch(/execution_claim_held/);
+    // Reverse links and terminal evidence updates work too.
+    const finished = ticketToClaim(store);
+    store.updateTicket(orch, { ticket_id: finished, status: 'done', note: 'Earlier work.', completion_account: { category: 'maintenance', summary: 'Earlier work.' } });
+    store.linkTickets(orch, finished, own, 'discovered_from', 'add');
+    expect((await call('helmo_update_ticket', { ticket_id: finished, note: 'Add related proof.', evidence: [{ kind: 'other', ref: 'fixture-proof' }], completion_account: { category: 'maintenance', summary: 'Corrected outcome of earlier work.' } })).isError).toBeFalsy();
+
+    // Model a claim arriving between the initial record read and the write
+    // transaction. The linked-record exception must use locked live state.
+    const raced = ticketToClaim(store);
+    store.linkTickets(orch, own, raced, 'relates', 'add');
+    const getTicket = store.getTicket.bind(store);
+    const read = vi.spyOn(store, 'getTicket').mockImplementationOnce(id => {
+      const before = getTicket(id);
+      store.updateTicket(orch, { ticket_id: raced, status: 'in_progress', takeover: true, note: 'Another owner claimed meanwhile.' });
+      return before;
+    });
+    try {
+      expect(() => store.updateTicket(boundA, { ticket_id: raced, body_append: 'Must not land.', note: 'Stale related edit.' })).toThrow(/launch_assignment_conflict/);
+    } finally { read.mockRestore(); }
+    expect(store.getTicket(raced)).toMatchObject({ status: 'in_progress', assignee: orch.name });
+    expect(store.getTicket(raced).body).not.toContain('Must not land.');
+
     // Ending and resuming keeps the fence: the successor is bound to the same
     // ticket, and the old generation cannot write at all.
     store.launchClaim({ ...boundA, generation: undefined }, 'helmo-dev', 'builder-loop', 'launch-a2', undefined, [own]);
     const old = await call('helmo_update_ticket', { ticket_id: own, note: 'late', body_append: 'Late.' });
     expect(JSON.stringify(old)).toMatch(/stale_generation/);
+    expect(JSON.stringify(await call('helmo_update_ticket', { ticket_id: open, note: 'Late related update.', capacity_hold: null }))).toMatch(/stale_generation/);
     const resumed: Actor = { ...boundA, generation: 'launch-a2' };
+    expect(store.updateTicket(resumed, { ticket_id: open, note: 'Continue related record maintenance.', body_append: '\nResumed proof.' }).ticket.body).toContain('Resumed proof.');
     expect(() => store.updateTicket(resumed, { ticket_id: open, note: 'taking it', status: 'in_progress' })).toThrow(/launch_assignment_conflict/);
     expect(store.updateTicket(resumed, { ticket_id: own, note: 'built', status: 'done', completion_account: { category: 'maintenance', summary: 'Closed by a test fixture.' }, evidence: [{ kind: 'other', ref: 'x' }] }).ticket.status).toBe('done');
     await a.close();

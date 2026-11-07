@@ -1737,7 +1737,8 @@ try {
       const box = await title.boundingBox();
       assert.ok(box.width > 70 && box.x + box.width <= width, `${id} has readable title space at ${width}`);
     }
-    await tree.getByText(/Shared prerequisite — shown in this tree:/).waitFor();
+    assert.equal(await tree.getByText(/Shared prerequisite — shown in this tree:/).count(), 2, 'both dependents name the shared prerequisite');
+    await tree.getByText(/Shared prerequisite — shown in this tree:/).first().waitFor();
     const outsideLink = tree.getByRole('link', { name: outsideStep.id, exact: true });
     assert.equal(await outsideLink.getAttribute('href'), `?whole=1#${outsideStep.id}`);
     await tree.getByText(/Prerequisite outside this lane:/).waitFor();

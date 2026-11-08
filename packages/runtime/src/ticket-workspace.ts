@@ -19,6 +19,39 @@ export const TICKET_WORKSPACE_PROMPT = 'The harness supplies GP_WORKSPACE for th
 
 const KEYS = ['TMPDIR', 'TMP', 'TEMP', 'GP_TICKET', 'GP_WORKSPACE', 'GP_WORKSPACE_BASE'];
 
+export type WorkspaceFailureKind = 'command_failed' | 'timeout' | 'invalid_receipt' | 'safe_refusal' | 'output_limit' | 'configuration';
+type SafeRefusal = 'writer_present' | 'writer_observation_unproved';
+
+// Only this closed vocabulary crosses the child-output boundary. Error.message,
+// stack, argv and captured stdout/stderr are deliberately never retained.
+export class WorkspaceFailure extends Error {
+  constructor(readonly kind: WorkspaceFailureKind, readonly status?: number, readonly reason?: SafeRefusal) {
+    super(kind === 'invalid_receipt' ? 'invalid workspace allocation receipt; reservation retained' : `workspace ${kind}; reservation retained`);
+  }
+}
+
+function refusal(output: unknown): SafeRefusal | undefined {
+  if (typeof output !== 'string' || output.length > 256) return;
+  try {
+    const value = JSON.parse(output);
+    if (value && Object.keys(value).sort().join(',') === 'reason,workspace_refusal' && value.workspace_refusal === 1 &&
+        (value.reason === 'writer_present' || value.reason === 'writer_observation_unproved')) return value.reason;
+  } catch { /* arbitrary output is never a diagnostic */ }
+}
+
+export function workspaceFailureDiagnostic(error: unknown, worker: string, launch: string, ticket: string): string {
+  const failure = error instanceof WorkspaceFailure ? error : new WorkspaceFailure('configuration');
+  // Normal journal identifiers remain exact. Unexpected bytes get a digest,
+  // never prose or control characters in a retained log/model diagnostic.
+  const identity = (value: string) => /^[A-Za-z0-9:_./-]{1,200}$/.test(value) ? value :
+    'sha256:' + createHash('sha256').update(value).digest('hex');
+  return 'ticket workspace allocation failed; ' + JSON.stringify({
+    worker: identity(worker), launch: identity(launch), ticket: identity(ticket), phase: 'begin',
+    kind: failure.kind, ...(failure.status === undefined ? {} : { status: failure.status }),
+    ...(failure.reason === undefined ? {} : { reason: failure.reason }),
+  }) + '; reservation retained; inspect retained ownership before retrying';
+}
+
 function invoke(l: LoopConfig, ticket: string, session: string, operation: string[], env: NodeJS.ProcessEnv): unknown {
   const [command, ...args] = parseWorkspaceRunner(l.workspace_runner);
   // The allocator must positively inspect the whole workspace's host writers
@@ -26,11 +59,23 @@ function invoke(l: LoopConfig, ticket: string, session: string, operation: strin
   // misses escaped children. Unsupported adapters refuse this flag, safely.
   // Bound all adapter work; failure leaves whatever reservation was written
   // protected. Do not echo a child error's captured output into model context.
-  return JSON.parse(execFileSync(command!, [...args, '--ticket', ticket, '--role', l.seat ?? l.name,
-    '--session', session, '--verify-writers', ...operation], {
-    cwd: l.cwd, env, encoding: 'utf8', timeout: 60_000, maxBuffer: 1024 * 1024,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }));
+  let output: string;
+  try {
+    output = execFileSync(command!, [...args, '--ticket', ticket, '--role', l.seat ?? l.name,
+      '--session', session, '--verify-writers', ...operation], {
+      cwd: l.cwd, env, encoding: 'utf8', timeout: 60_000, maxBuffer: 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (error) {
+    const e = error as { code?: string; status?: number; stdout?: unknown };
+    if (e.code === 'ETIMEDOUT') throw new WorkspaceFailure('timeout');
+    if (e.code === 'ENOBUFS') throw new WorkspaceFailure('output_limit');
+    const status = Number.isInteger(e.status) && e.status! >= 0 && e.status! <= 255 ? e.status : undefined;
+    const reason = status === 78 ? refusal(e.stdout) : undefined;
+    throw new WorkspaceFailure(reason ? 'safe_refusal' : 'command_failed', status, reason);
+  }
+  try { return JSON.parse(output); }
+  catch { throw new WorkspaceFailure('invalid_receipt'); }
 }
 
 export function beginTicketWorkspace(l: LoopConfig, ticket: string, env: NodeJS.ProcessEnv): TicketWorkspace {
@@ -45,7 +90,7 @@ export function beginTicketWorkspace(l: LoopConfig, ticket: string, env: NodeJS.
       Object.keys(value.env).length !== KEYS.length || KEYS.some((key) => typeof value.env[key] !== 'string') ||
       value.env.GP_TICKET !== ticket || value.env.GP_WORKSPACE !== value.workspace || value.env.GP_WORKSPACE_BASE !== value.base ||
       !isAbsolute(value.env.TMPDIR!) || value.env.TMP !== value.env.TMPDIR || value.env.TEMP !== value.env.TMPDIR) {
-    throw new Error('invalid workspace allocation receipt; reservation retained');
+    throw new WorkspaceFailure('invalid_receipt');
   }
   return value;
 }

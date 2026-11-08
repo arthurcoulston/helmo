@@ -7,7 +7,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beginTicketWorkspace, completeTicketWorkspace, type TicketWorkspace } from './ticket-workspace.js';
+import { beginTicketWorkspace, completeTicketWorkspace, workspaceFailureDiagnostic, type TicketWorkspace } from './ticket-workspace.js';
 import { tokenLogPath } from './config.js';
 import { claudeApiConfig, claudeApiSettings, usesClaudeApi } from './claude-api.js';
 import { reserveApiRun, settleApiRun } from './api-allocation.js';
@@ -131,7 +131,7 @@ export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt
     // fenced orphan sessions before dispatch; no ticket is inferred from prose.
     if (!claimedTicket || !generation || !groupFile) return { rc: 78, cls: 'apparatus', outputTail: 'workspace runner requires a journaled claimed ticket' };
     try { workspace = beginTicketWorkspace(l, claimedTicket, execution.env); }
-    catch { return { rc: 78, cls: 'apparatus', outputTail: 'ticket workspace allocation failed; inspect retained ownership before retrying' }; }
+    catch (error) { return { rc: 78, cls: 'apparatus', outputTail: workspaceFailureDiagnostic(error, l.name, launchId ?? generation, claimedTicket) }; }
     execution.env = { ...execution.env, ...workspace.env };
   }
   const dispatch = async (): Promise<SessionResult> => {

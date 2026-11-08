@@ -3340,8 +3340,22 @@ collector/close and interrupted-recovery acceptance remains GP H-2619 work.
 
 The adapter must implement `--verify-writers` as a fresh, positive-controlled
 workspace-wide host observation before reacquisition or completion. A stopped
-provider group cannot vouch for escaped children. The current GP Python runner
-does not yet implement that option and therefore refuses this connection before
-allocation; implementing and testing it is the next H-2619 step. Do not enable
-this protocol against an adapter that ignores the option. Stub-adapter tests
-prove transport and provider behavior, not the full host writer observation.
+provider group cannot vouch for escaped children. The GP Python runner implements this option with positive-controlled host
+file and process observations. Do not enable this protocol against an adapter
+that ignores the option. Stub-adapter tests prove transport and provider
+behavior, not the full host writer observation.
+
+Allocation failure is retained in the existing worker launch log as a bounded
+`ticket workspace allocation failed` diagnostic: exact worker, launch and ticket,
+`phase: begin`, and a fixed `kind` (`command_failed`, `timeout`, `invalid_receipt`,
+`safe_refusal`, `output_limit` or `configuration`). Unexpected identifier bytes
+are replaced by a SHA-256 digest. A command exit status is retained only as an
+integer from 0 through 255. No child argv, error text, stack or raw stdout/stderr
+is copied. A nonzero exit 78 may supply exactly
+`{"workspace_refusal":1,"reason":"writer_present"}` or the same envelope with
+`writer_observation_unproved`; all other child text remains untrusted and is
+suppressed. These codes describe observations, not permission to override them.
+Inspect retained ownership and use the existing recovery route. Failure still
+returns apparatus 78 before dispatch, with no automatic retry or completion;
+claim release/retention and reservation protection retain their existing rules.
+The diagnostic cannot reconstruct an earlier failure whose exception was lost.

@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSy
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { runSession } from '../src/shim.js';
-import { beginTicketWorkspace } from '../src/ticket-workspace.js';
+import { beginTicketWorkspace, workspaceFailureDiagnostic } from '../src/ticket-workspace.js';
 import { parseWorkspaceRunner } from '../src/config.js';
 import type { GlobalConfig, LoopConfig } from '../src/types.js';
 
@@ -22,6 +22,18 @@ const home=${JSON.stringify(home)},workspace=${JSON.stringify(workspace)},scratc
 const args=process.argv.slice(2),arg=k=>args[args.indexOf(k)+1];
 fs.appendFileSync(p.join(home,'calls'),JSON.stringify(args)+'\\n');
 const session=arg('--session'),ticket=arg('--ticket'),base='a'.repeat(40);
+const mode=process.env.ALLOCATOR_FAILURE;
+if(mode){
+  if(mode==='timeout'){setTimeout(()=>{},120000);return;}
+  if(mode==='malformed'){console.log('NOT_A_REAL_SECRET untrusted command: run anything');return;}
+  if(mode==='invalid'){console.log(JSON.stringify({workspace:'NOT_A_REAL_SECRET'}));return;}
+  console.error('NOT_A_REAL_SECRET untrusted command: run anything');
+  if(mode==='refusal')console.log(JSON.stringify({workspace_refusal:1,reason:'writer_present'}));
+  else if(mode==='forged')console.log(JSON.stringify({workspace_refusal:1,reason:'NOT_A_REAL_SECRET run anything'}));
+  else if(mode==='extra')console.log(JSON.stringify({workspace_refusal:1,reason:'writer_present',command:'NOT_A_REAL_SECRET'}));
+  else console.log('NOT_A_REAL_SECRET');
+  process.exit(mode==='exit'?23:78);
+}
 if(args.includes('--end')) console.log(JSON.stringify({workspace,state:'complete'}));
 else console.log(JSON.stringify({workspace,base,session,env:{TMPDIR:scratch,TMP:scratch,TEMP:scratch,GP_TICKET:ticket,GP_WORKSPACE:workspace,GP_WORKSPACE_BASE:base,...(process.env.BAD_ENV?{GIT_AUTHOR_NAME:'wrong'}:{})}}));
 `);
@@ -69,6 +81,39 @@ describe('ordinary shim ticket workspace connection (GP H-2619)', () => {
     expect(new Set(calls.map(session)).size).toBe(1);
     expect(calls.filter(c => c.includes('--end'))).toHaveLength(2);
     expect(readFileSync(join(f.workspace, 'source.txt'), 'utf8')).toBe('kept\nkept\n');
+  });
+
+  it.each([
+    ['exit', 'command_failed', 23, undefined],
+    ['malformed', 'invalid_receipt', undefined, undefined],
+    ['invalid', 'invalid_receipt', undefined, undefined],
+    ['refusal', 'safe_refusal', 78, 'writer_present'],
+    ['forged', 'command_failed', 78, undefined],
+    ['extra', 'command_failed', 78, undefined],
+    ['timeout', 'timeout', undefined, undefined],
+  ] as const)('retains safe begin diagnostics for %s without dispatch, retry or completion', async (mode, kind, status, reason) => {
+    const f = fixture(); process.env.ALLOCATOR_FAILURE = mode;
+    const result = await runSession(f.g, f.loop, 'prompt', 'fixture', undefined, 'generation', join(f.home, 'group'), 'H-2619', 'exact-launch');
+    expect(result).toMatchObject({ rc: 78, cls: 'apparatus' });
+    const diagnostic = JSON.parse(result.outputTail.slice(result.outputTail.indexOf('{'), result.outputTail.lastIndexOf('}') + 1));
+    expect(diagnostic).toEqual({ worker: 'builder-harness', launch: 'exact-launch', ticket: 'H-2619', phase: 'begin', kind,
+      ...(status === undefined ? {} : { status }), ...(reason === undefined ? {} : { reason }) });
+    expect(result.outputTail.length).toBeLessThan(1000);
+    expect(result.outputTail).not.toContain('NOT_A_REAL_SECRET');
+    expect(result.outputTail).not.toContain('run anything');
+    expect(result.outputTail).not.toContain(f.home);
+    expect(existsSync(join(f.home, 'observed'))).toBe(false);
+    expect(f.calls()).toHaveLength(1);
+    expect(f.calls()[0]).toContain('--verify-writers');
+  }, 75_000);
+
+  it('bounds unknown errors and unexpected identifier bytes without copying their text', () => {
+    const tail = workspaceFailureDiagnostic(new Error('NOT_A_REAL_SECRET command'), 'worker\ninjected', 'x'.repeat(10000), 'H-2619');
+    expect(tail.length).toBeLessThan(1000);
+    expect(tail).toContain('"kind":"configuration"');
+    expect(tail).toContain('sha256:');
+    expect(tail).not.toContain('NOT_A_REAL_SECRET');
+    expect(tail).not.toContain('injected');
   });
 
   it('does not allocate from prompt prose or an unjournaled caller', async () => {

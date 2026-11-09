@@ -86,13 +86,11 @@ it('selects the newest closes by time before grouping, keeps unattached work and
   expect(result.omitted_older).toBe(1);
   // Groups follow their newest ticket; the old R-1 close is outside the page.
   expect(result.groups.map((g: any) => g.project)).toEqual(['R-2', 'unattached']);
-  expect(result.groups[0].tickets.map((t: any) => t.id)).toEqual([a, c]);
-  expect(result.groups[0].tickets[0]).toEqual({ id: a, at: '2026-11-08T03:00:00.000Z', outcome: 'The page now takes a deposit.', category: 'feature' });
-  expect(result.groups[1].tickets[0]).toEqual({ id: b, at: '2026-11-08T02:00:00.000Z', title: 'Recent unattached without an account' });
+  expect(result.groups[0].lines).toEqual([`${a} The page now takes a deposit.`, `${c} The reply names the project.`]);
+  expect(result.groups[1].lines).toEqual([`${b} title: Recent unattached without an account`]);
+  expect(result.window).toEqual({ since: null, newest: '2026-11-08T03:00:00.000Z', oldest: '2026-11-08T01:00:00.000Z' });
   expect(JSON.stringify(result)).not.toContain('A long body');
-  const rows = result.groups.flatMap((g: any) => g.tickets);
-  expect(rows.map((t: any) => t.id)).not.toContain(live);
-  for (const row of rows) expect(Object.keys(row).every((k) => ['id', 'at', 'outcome', 'category', 'title'].includes(k))).toBe(true);
+  expect(JSON.stringify(result)).not.toContain(live);
 });
 
 it('breaks ties on the instant by ticket number and continues without repeats or gaps', async () => {
@@ -107,7 +105,7 @@ it('breaks ties on the instant by ticket number and continues without repeats or
   do {
     const page = await survey(client, { limit: 2, ...(cursor ? { cursor } : {}) });
     expect(page.matched).toBe(5);
-    seen.push(...page.groups.flatMap((g: any) => g.tickets.map((t: any) => t.id)));
+    seen.push(...page.groups.flatMap((g: any) => g.lines.map((l: string) => l.split(' ')[0])));
     expect(page.omitted_older).toBe(5 - seen.length);
     cursor = page.next_cursor ?? undefined;
     pages += 1;
@@ -139,13 +137,13 @@ it('surveys changes of any status with their state, and never treats a cancellat
   const client = await connect(store);
 
   const changed = await survey(client, { mode: 'changed', since: '2026-11-08T00:00:00Z' });
-  expect(changed.groups[0].tickets).toEqual([
-    { id: working, status: 'in_progress', assignee: 'builder', at: '2026-11-08T05:00:00.000Z', title: 'Being built' },
-    { id: dropped, status: 'cancelled', at: '2026-11-08T04:00:00.000Z', title: 'Dropped' },
-    { id: closed, status: 'done', at: '2026-11-08T03:00:00.000Z', outcome: 'It works.', category: 'feature' },
+  expect(changed.groups[0].lines).toEqual([
+    `${working} [in_progress builder] title: Being built`,
+    `${dropped} [cancelled] title: Dropped`,
+    `${closed} [done] It works.`,
   ]);
   const completed = await survey(client, {});
-  expect(completed.groups.flatMap((g: any) => g.tickets.map((t: any) => t.id))).toEqual([closed]);
+  expect(completed.groups.flatMap((g: any) => g.lines)).toEqual([`${closed} It works.`]);
 });
 
 it('names roadmap projects once per group from the scoped roadmap, and reports an unreadable roadmap without failing', async () => {
@@ -167,4 +165,19 @@ it('names roadmap projects once per group from the scoped roadmap, and reports a
   const unread = await survey(client);
   expect(unread.roadmap_unread).toBeTruthy();
   expect(unread.returned).toBe(2);
+});
+
+it('keeps every line short, marks each cut and counts the cuts once for the page', async () => {
+  const { store, db } = fresh();
+  const long = 'The booking page now takes a deposit, emails a receipt, and records the payment against the project with its invoice number. '.repeat(2).trim();
+  const a = file(store, 'Long outcome'); done(db, a, '2026-11-08T03:00:00.000Z', null, long);
+  const b = file(store, `A title\nwith a break ${'x'.repeat(200)}`); done(db, b, '2026-11-08T02:00:00.000Z', null, null);
+  const c = file(store, 'Short'); done(db, c, '2026-11-08T01:00:00.000Z', null, 'Short.');
+  const result = await survey(await connect(store));
+  const [la, lb, lc] = result.groups[0].lines;
+  expect(la).toBe(`${a} ${long.slice(0, 139)}…`);
+  expect(lb.startsWith(`${b} title: A title with a break x`)).toBe(true);
+  expect(lb.endsWith('…')).toBe(true);
+  expect(lc).toBe(`${c} Short.`);
+  expect(result.lines).toContain('(2 on this page)');
 });

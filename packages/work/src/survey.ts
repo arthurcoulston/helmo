@@ -12,10 +12,10 @@ export const SURVEY_MODES = ['completed', 'changed'] as const;
 export type SurveyMode = (typeof SURVEY_MODES)[number];
 export const SURVEY_LIMIT_DEFAULT = 30;
 export const SURVEY_LIMIT_MAX = 100;
-/** A title is a fallback line, not a document; recorded summaries are already
- *  bounded at write time, and the same ceiling is held here for old records. */
-export const SURVEY_TITLE_MAX = 160;
-export const SURVEY_OUTCOME_MAX = 280;
+/** One short line per ticket (Prime's correction on H-2710): a recorded
+ *  summary may run to 280 characters, so the survey shortens outcomes and
+ *  titles alike, marks each cut with an ellipsis and counts the cuts once. */
+export const SURVEY_LINE_TEXT_MAX = 140;
 
 export interface SurveyQuery {
   mode?: SurveyMode;
@@ -78,10 +78,12 @@ function bounded(text: string, max: number): string {
 }
 
 /** Group an already-selected, time-ordered page by roadmap project. Groups
- *  appear in the order of their most recent ticket, and rows keep time order
- *  inside them; unattached work is its own group, never dropped. A row says
- *  what happened with `outcome` when an account was recorded and with `title`
- *  when none was — never both, and never a sentence Helmo composed itself. */
+ *  appear in the order of their most recent ticket, and lines keep time order
+ *  inside them; unattached work is its own group, never dropped. Each ticket is
+ *  one line: its id, its state where the mode makes that news, then its
+ *  recorded outcome — or, where none was recorded, its title behind a "title:"
+ *  label. Never a sentence Helmo composed itself. Times, categories and field
+ *  names are said once for the page, not per row. */
 export function presentSurvey(
   mode: SurveyMode,
   since: string | null,
@@ -89,21 +91,21 @@ export function presentSurvey(
   selection: SurveySelection,
   roadmap: { projects: Map<string, RoadmapProject> } | { error: string } | null,
 ) {
-  const groups = new Map<string, { project: string | null; tickets: Record<string, unknown>[] }>();
+  const groups = new Map<string, { project: string | null; lines: string[] }>();
+  let shortened = 0;
   for (const r of selection.rows) {
     const key = r.project ?? '';
     let group = groups.get(key);
-    if (!group) groups.set(key, (group = { project: r.project, tickets: [] }));
+    if (!group) groups.set(key, (group = { project: r.project, lines: [] }));
     const account = r.status === 'done' ? r.completion_account : null;
-    group.tickets.push({
-      id: r.id,
-      ...(mode === 'changed' ? { status: r.status } : {}),
-      ...(mode === 'changed' && r.status === 'in_progress' && r.assignee ? { assignee: r.assignee } : {}),
-      at: r.at,
-      ...(account
-        ? { outcome: bounded(account.summary, SURVEY_OUTCOME_MAX), category: account.category }
-        : { title: bounded(r.title, SURVEY_TITLE_MAX) }),
-    });
+    const source = account ? account.summary : r.title;
+    const flat = source.replace(/\s+/g, ' ').trim();
+    const text = bounded(flat, SURVEY_LINE_TEXT_MAX);
+    if (text !== flat) shortened += 1;
+    const state = mode === 'changed'
+      ? `[${r.status}${r.status === 'in_progress' && r.assignee ? ` ${r.assignee}` : ''}] `
+      : '';
+    group.lines.push(`${r.id} ${state}${account ? '' : 'title: '}${text}`);
   }
   const projects = roadmap && 'projects' in roadmap ? roadmap.projects : null;
   const last = selection.rows[selection.rows.length - 1];
@@ -120,15 +122,15 @@ export function presentSurvey(
     returned: selection.rows.length,
     omitted_older: selection.older,
     next_cursor: selection.older > 0 && last ? `${last.at}|${last.id}` : null,
-    described_by: "'outcome' is the recorded completion account; 'title' stands in where no account was recorded. Open a ticket with helmo_get_ticket for its brief, evidence or history.",
+    lines: `"<id> ${mode === 'changed' ? '[status, holder if in progress] ' : ''}<recorded completion outcome>", or "<id> ${mode === 'changed' ? '[status...] ' : ''}title: <title>" where no outcome was recorded. Text over ${SURVEY_LINE_TEXT_MAX} characters ends in "…" (${shortened} on this page). helmo_get_ticket opens the whole record.`,
     ...(roadmap && 'error' in roadmap ? { roadmap_unread: roadmap.error } : {}),
     groups: [...groups.values()].map((g) => {
       const p = g.project ? projects?.get(g.project) : undefined;
       return {
         project: g.project ?? 'unattached',
         ...(p ? { title: p.title, status: p.status } : {}),
-        count: g.tickets.length,
-        tickets: g.tickets,
+        count: g.lines.length,
+        lines: g.lines,
       };
     }),
   };

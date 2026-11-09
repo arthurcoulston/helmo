@@ -7,7 +7,7 @@ import { BODY_PAGE_BYTES, EVENT_PAGE, RESPONSE_BYTES } from './presentation.js';
 import { localRecordRef, qualifiedRecordRef } from './reference.js';
 import { UNATTENDED_WITHHELD } from './loop-capabilities.js';
 import { revLoopIteration, Store } from './store.js';
-import { SURVEY_LIMIT_DEFAULT, SURVEY_LIMIT_MAX, SURVEY_MODES } from './survey.js';
+import { SURVEY_LIMIT_DEFAULT, SURVEY_LIMIT_MAX, SURVEY_LINE_TEXT_MAX, SURVEY_MODES } from './survey.js';
 import { Actor, ACTOR_KINDS, BLAST_RADII, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, CONFIDENCES, DEP_TYPES, EVIDENCE_ROLES, HelmoError, STATUSES, Ticket, writingActor } from './types.js';
 import { HELMO_VERSION } from '@helmo/core';
 import { NOTICE_PAGE_MAX, NOTICE_TEXT_MAX } from './notices.js';
@@ -329,7 +329,7 @@ export function buildServer(
     'helmo_recent_work',
     {
       description:
-        `Survey recent work cheaply, then open only what warrants it. mode "completed" (default) returns the latest done tickets by close time; mode "changed" returns tickets of any status by last change, each with its status. Selection is by time first — newest first, ties by ticket number — and then grouped by roadmap project (with its title and status where the roadmap is readable), unattached work in its own 'unattached' group. Each ticket carries its id, time and ONE short line: 'outcome' is its recorded completion account; 'title' stands in where none was recorded. No bodies, evidence or history: use helmo_get_ticket for those.\n\n` +
+        `Survey recent work cheaply, then open only what warrants it. mode "completed" (default) returns the latest done tickets by close time; mode "changed" returns tickets of any status by last change, each with its status. Selection is by time first — newest first, ties by ticket number — and then grouped by roadmap project (with its title and status where the roadmap is readable), unattached work in its own 'unattached' group. Each ticket is ONE short line: its id, its status in mode "changed", then its recorded completion outcome — or "title: <title>" where none was recorded — shortened with "…" past ${SURVEY_LINE_TEXT_MAX} characters. Order, window and counts are stated once per page. No bodies, evidence or history: use helmo_get_ticket for those.\n\n` +
         `Bounded: limit default ${SURVEY_LIMIT_DEFAULT}, max ${SURVEY_LIMIT_MAX}. 'since' (an ISO instant) narrows the window; 'matched' counts the whole window, 'omitted_older' what lies beyond this page, and 'next_cursor' continues it (null when nothing is left). cancelled tickets are not completions; they appear only in "changed".`,
       inputSchema: strict({
         mode: z.enum(SURVEY_MODES).optional(),

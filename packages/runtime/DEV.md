@@ -1172,7 +1172,10 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   of the run taking the reading), `unjoined` (settled, and no record on this
   machine names it), `unreadable`, `no_model_call` (a launch that died before
   its first request; calling that unreadable would hide a failure mode behind
-  a tooling one). A seat that launched nothing is a ROW, because a configured
+  a tooling one), `empty_poll` (a pool poll that claimed nothing and settled
+  `complete` with no ticket, dispatch or session; listed, but outside every
+  item denominator and the not-read count, GP H-2702). A seat that launched
+  nothing is a ROW, because a configured
   agent that stopped running is the thing a fleet report must not lose.
   `inventory` aggregates the readable runs. Every CONFIGURED item counts a run
   ONCE, by its earliest sighting, so `preload` (in the first model call) and

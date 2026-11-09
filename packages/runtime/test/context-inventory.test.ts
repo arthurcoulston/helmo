@@ -401,6 +401,26 @@ describe('the population comes from the journal, not from the host store', () =>
     expect(runs[0]!.state).toBe('running');
   });
 
+  // Mutation: reading a poll that claimed nothing as `unjoined`. It settled at
+  // once with no ticket and no session, so there is nothing to join and nothing
+  // that failed to settle, and it must not dilute an item's denominator (H-2702).
+  it('lists an empty poll apart and leaves it out of the not-read count', () => {
+    roster(['mason']);
+    journal('mason', [
+      { phase: 'complete', launch_id: 'L-poll', intent_at: '2026-10-30T12:00:00.000Z', claim: true, completed_at: '2026-10-30T12:00:00.100Z' },
+      { phase: 'complete', launch_id: 'L-gone', intent_at: '2026-10-30T13:00:00.000Z', ticket_id: 'H-1', dispatching_at: '2026-10-30T13:00:01.000Z', completed_at: '2026-10-30T13:05:00.000Z' },
+    ]);
+    const report = contextInventory({ from: '2026-10-30T00:00:00Z', to: '2026-10-30T23:00:00Z', seats: ['mason'] });
+    const seat = report.seats[0]!;
+    expect(seat.runs.find((r) => r.launch_id === 'L-poll')!.state).toBe('empty_poll');
+    expect(seat.runs.find((r) => r.launch_id === 'L-gone')!.state).toBe('unjoined');
+    expect(seat.population.empty_poll).toBe(1);
+    expect(seat.gaps.join(' ')).toMatch(/1 of 1 runs in this window were not read \(1 unjoined\)/);
+    const text = renderInventory(report);
+    expect(text).toContain('empty polls 1');
+    expect(text).not.toContain('no figure from L-poll');
+  });
+
   // Mutation: defaulting the window to seven days of whatever the journal
   // holds. Runs before the cohort start were launched by releases whose
   // context composition this report cannot vouch for.

@@ -86,7 +86,11 @@ export type RunState =
   | 'unjoined'
   /** A record was located and could not be read: over the ceiling, corrupt, or
    *  a shape the adapter does not know. */
-  | 'unreadable';
+  | 'unreadable'
+  /** A pool poll that claimed nothing and so started no host session: settled
+   *  `complete` with no ticket, no dispatch and no session. It had no context
+   *  to read, so it is listed but is no part of any item's denominator. */
+  | 'empty_poll';
 
 export interface InventoryRun {
   seat: string;
@@ -930,8 +934,10 @@ export function inventory(runs: InventoryRun[], opts: InventoryOptions = {}): Se
   const out: SeatInventory[] = [];
   for (const [seat, seatRuns] of [...bySeat.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     const named = opts.named?.[seat] ?? [];
-    const population: Record<RunState, number> = { read: 0, no_model_call: 0, running: 0, unjoined: 0, unreadable: 0 };
+    const population: Record<RunState, number> = { read: 0, no_model_call: 0, running: 0, unjoined: 0, unreadable: 0, empty_poll: 0 };
     for (const r of seatRuns) population[r.state] += 1;
+    // The sessions an item could have entered. An empty poll started none.
+    const sessions = seatRuns.length - population.empty_poll;
     const accs = new Map<string, Acc>();
     const accounts: RunAccount[] = [];
     const residue: ResidueAccount = { parts: 0, bytes: 0, runs: 0 };
@@ -1171,7 +1177,7 @@ export function inventory(runs: InventoryRun[], opts: InventoryOptions = {}): Se
       // when nothing in that population is unaccounted for — no unreadable
       // channel, and no run that never got read at all. Everywhere else the
       // bounds are the answer and there is no number to put beside them.
-      const whole = unknown === 0 && readRuns === seatRuns.length;
+      const whole = unknown === 0 && readRuns === sessions;
       return {
         ...item,
         harnesses: [...harnesses].sort(),
@@ -1184,13 +1190,13 @@ export function inventory(runs: InventoryRun[], opts: InventoryOptions = {}): Se
         later_runs: later.size,
         any_runs: any.size,
         unknown_runs: unknown,
-        bounds: { low, high, of: seatRuns.length },
-        share: whole ? { of: seatRuns.length, pct: seatRuns.length === 0 ? 0 : Math.round((any.size / seatRuns.length) * 1000) / 10 } : null,
+        bounds: { low, high, of: sessions },
+        share: whole ? { of: sessions, pct: sessions === 0 ? 0 : Math.round((any.size / sessions) * 1000) / 10 } : null,
       };
     }).sort((a, b) => b.any_runs - a.any_runs || a.channel.localeCompare(b.channel) || a.label.localeCompare(b.label));
 
-    if (readRuns < seatRuns.length) {
-      note(`${seatRuns.length - readRuns} of ${seatRuns.length} runs in this window were not read (${(['running', 'unjoined', 'unreadable', 'no_model_call'] as RunState[]).filter((s) => population[s] > 0).map((s) => `${population[s]} ${s}`).join(', ')}). Every item row's denominator is the whole population and its bounds carry these; a row reading 0 means "not seen in what was read", never "absent".`, null);
+    if (readRuns < sessions) {
+      note(`${sessions - readRuns} of ${sessions} runs in this window were not read (${(['running', 'unjoined', 'unreadable', 'no_model_call'] as RunState[]).filter((s) => population[s] > 0).map((s) => `${population[s]} ${s}`).join(', ')}). Every item row's denominator is the whole population and its bounds carry these; a row reading 0 means "not seen in what was read", never "absent".`, null);
     }
     const gaps = [...gapRuns.entries()].map(([text, ids]) => {
       if (ids.size === 0) return text;
@@ -1359,6 +1365,12 @@ export function cohortRuns(opts: InventoryOptions & { roster?: Roster } = {}): {
 
 const runRow = (seat: string, l: LoopConfig, entry: LaunchJournalEntry): InventoryRun => {
   const base = { seat, launch_id: entry.launch_id, intent_at: entry.intent_at, phase: entry.phase, provider: entry.session?.provider ?? null, model: entry.session?.model ?? null };
+  // A pool poll that found nothing to claim settles `complete` at once with no
+  // ticket and no session (loop.ts). It never started a host session, so there
+  // is no record to join and nothing has failed to settle.
+  if (!entry.session && entry.phase === 'complete' && !entry.ticket_id && !entry.admission_id && !entry.dispatching_at) {
+    return { ...base, state: 'empty_poll', why: `Launch ${entry.launch_id} polled for work, claimed nothing and started no host session.`, record: null, calls: null };
+  }
   const found = recordForLaunch(entry, l.cwd);
   if ('why' in found) {
     // A launch with no settled session is running or died before settling; one
@@ -1468,7 +1480,7 @@ export function contextInventory(opts: InventoryOptions & { roster?: Roster } = 
     // is how a configured agent drops out of a fleet report unnoticed.
     return {
       seat, provider_paths: paths, configured_unseen: [],
-      population: { read: 0, no_model_call: 0, running: 0, unjoined: 0, unreadable: 0 },
+      population: { read: 0, no_model_call: 0, running: 0, unjoined: 0, unreadable: 0, empty_poll: 0 },
       runs_total: 0, runs: [], items: [], residue: { parts: 0, bytes: 0, runs: 0 }, accounts: [],
       acquired: opts.acquired === true ? { runs_joined: 0, runs_refused: [], calls: 0, inputs: 0, bytes: 0, by_kind: [], sources: [] } : null,
       gaps: ['This seat launched nothing in the window, so it has no items. That is a reading about the window, not about what the seat loads when it runs.'],
@@ -1511,12 +1523,12 @@ export function renderInventory(r: ContextInventory, limit = 20): string {
     const p = s.population;
     out.push('');
     out.push(`${s.seat}  (${s.provider_paths.join(', ') || 'no provider path'})`);
-    out.push(`  runs in window: ${s.runs_total}  —  read ${p.read}, running ${p.running}, unjoined ${p.unjoined}, unreadable ${p.unreadable}, no model call ${p.no_model_call}`);
+    out.push(`  runs in window: ${s.runs_total}  —  read ${p.read}, running ${p.running}, unjoined ${p.unjoined}, unreadable ${p.unreadable}, no model call ${p.no_model_call}${p.empty_poll ? `; empty polls ${p.empty_poll} (claimed nothing, no session, not counted below)` : ''}`);
     if (s.runs_total === 0) { out.push('  nothing to itemise: this seat launched nothing in the window.'); continue; }
     if (p.read === 0) { out.push('  nothing readable: every run in the window is accounted for above, and none of them can be itemised.'); }
     // Named, not counted. `1 running` on the line above leaves an operator
     // with nothing to go and look at, and the reason is per run.
-    for (const run of s.runs.filter((x) => x.state !== 'read')) {
+    for (const run of s.runs.filter((x) => x.state !== 'read' && x.state !== 'empty_poll')) {
       out.push(`  no figure from ${run.launch_id} (${run.state}): ${run.why ?? 'no reason recorded'}`);
     }
     const shown = s.items.slice(0, limit);
@@ -1542,13 +1554,13 @@ export function renderInventory(r: ContextInventory, limit = 20): string {
     if (s.items.length > shown.length) out.push(`  … ${s.items.length - shown.length} more items`);
     for (const u of s.configured_unseen) out.push(`  configured and unseen: ${u} — it stopped being delivered, or it has been edited since every run here, or it is under ${CONTAINMENT_FLOOR_BYTES}B and so is only ever named as a whole chunk of its own.`);
     out.push(`  run material not itemised: ${s.residue.parts} chunks, ${s.residue.bytes}B across ${s.residue.runs} runs (turns, tool results, this run's own instruction).`);
-    if (s.acquired !== null) out.push(...renderAcquiredRollup(s.acquired, s.runs_total, limit, '  '));
+    if (s.acquired !== null) out.push(...renderAcquiredRollup(s.acquired, s.runs_total - s.population.empty_poll, limit, '  '));
     for (const g of s.gaps) out.push(`  gap: ${g}`);
   }
   if (r.acquired !== null && r.seats.length > 1) {
     out.push('');
     out.push('the whole cohort, by where its fetched context came from');
-    out.push(...renderAcquiredRollup(r.acquired, r.seats.reduce((n, s) => n + s.runs_total, 0), limit, '  '));
+    out.push(...renderAcquiredRollup(r.acquired, r.seats.reduce((n, s) => n + s.runs_total - s.population.empty_poll, 0), limit, '  '));
   }
   out.push('');
   for (const g of r.gaps) out.push(`limit: ${g}`);

@@ -20,6 +20,12 @@ longer.
   Ordinary and resumed Rev prompts use prerequisites or concrete obstacles.
   STOPped ended-claim repair now requires an explicit obstacle, preserving its
   exact process/journal and exclusive-claim safeguards.
+- `helmo_recent_work` surveys the newest completions (or, with
+  `mode: "changed"`, changes of any status) selected by time, grouped by
+  roadmap project with unattached work kept, one short line per ticket: the
+  recorded completion account as `outcome`, else the `title`. Bounded at 100
+  with `matched`, `omitted_older` and a `next_cursor`. The store-wide Rev draw
+  now tells its seat to use it before opening individual tickets (GP H-2710).
 
 ## v3.0.0 — company installation, 2026-11-07
 

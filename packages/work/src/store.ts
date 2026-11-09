@@ -5,6 +5,7 @@ import { projectAcceptance, standingVerdicts } from './acceptance.js';
 import { namesInstallation, type Installation } from './install.js';
 import { actionFingerprint, eventBudget, eventPage, EVENT_PAGE_FLOOR_BYTES, questionFingerprint, RESPONSE_BYTES, ticketState, valueAtPath, type BodyPageRequest, type EventPageReading, type EventPageRequest, type StateReading } from './presentation.js';
 import { parseSchedule } from './schedule.js';
+import { parseSurveyCursor, presentSurvey, SURVEY_MODES, surveyLimit, surveySince, type RoadmapProject, type SurveyMode, type SurveyQuery, type SurveyRow } from './survey.js';
 import { issueKey, replayIssues, type IssueDisposition, type IssueEvent, type IssueSubjectKind, type IssuesSnapshot, type RecordedValue } from './issues.js';
 import { assertIncident, blankIncident, incidentNoticeBoard, replayIncidents, type IncidentEvent, type IncidentNoticeBoard, type IncidentPatch, type IncidentRecord } from './incidents.js';
 import type { HistoryInput } from './history.js';
@@ -4585,6 +4586,76 @@ export class Store {
       .prepare('SELECT COUNT(*) AS tickets, COALESCE(SUM(cost_usd_total), 0) AS cost_usd_total FROM tickets WHERE project = ?')
       .get(project) as { tickets: number; cost_usd_total: number };
     return { project, tickets: row.tickets, cost_usd_total: row.cost_usd_total };
+  }
+
+  /** The recent-work survey's selection (GP H-2710): the newest closes or
+   *  changes by time, with an exact count of what the page leaves out. The
+   *  window and order are decided here, before any grouping, so a group can
+   *  never pull in a ticket the time order did not reach. Ties on the instant
+   *  break by ticket number, which makes the cursor a total order. Instants
+   *  compare as text: this store writes them all with toISOString(). */
+  surveyRecentWork(query: SurveyQuery): ReturnType<typeof presentSurvey> {
+    const mode: SurveyMode = query.mode ?? 'completed';
+    if (!SURVEY_MODES.includes(mode)) throw new HelmoError(`mode "${mode}" is not a survey mode. One of: ${SURVEY_MODES.join(', ')}.`);
+    const limit = surveyLimit(query.limit);
+    const since = surveySince(query.since);
+    const at = mode === 'completed' ? 'closed_at' : 'updated_at';
+    const num = "CAST(substr(id, instr(id, '-') + 1) AS INTEGER)";
+    const clauses = mode === 'completed' ? ["status = 'done'", 'closed_at IS NOT NULL'] : ['schedule IS NULL'];
+    const params: unknown[] = [];
+    if (since) { clauses.push(`${at} > ?`); params.push(since); }
+    if (query.workstream) { clauses.push('workstream = ?'); params.push(query.workstream); }
+    const windowWhere = clauses.join(' AND ');
+    const matched = (this.db.prepare(`SELECT COUNT(*) AS n FROM tickets WHERE ${windowWhere}`).get(...params) as { n: number }).n;
+    const pageClauses = [...clauses];
+    const pageParams = [...params];
+    if (query.cursor) {
+      const c = parseSurveyCursor(query.cursor);
+      const n = Number(c.id.slice(c.id.indexOf('-') + 1));
+      pageClauses.push(`(${at} < ? OR (${at} = ? AND ${num} < ?))`);
+      pageParams.push(c.at, c.at, n);
+    }
+    const pageWhere = pageClauses.join(' AND ');
+    const remaining = query.cursor
+      ? (this.db.prepare(`SELECT COUNT(*) AS n FROM tickets WHERE ${pageWhere}`).get(...pageParams) as { n: number }).n
+      : matched;
+    const raw = this.db
+      .prepare(
+        `SELECT id, title, status, project, assignee, ${at} AS at, completion_account FROM tickets
+          WHERE ${pageWhere} ORDER BY ${at} DESC, ${num} DESC LIMIT ?`,
+      )
+      .all(...pageParams, limit) as Record<string, unknown>[];
+    const rows: SurveyRow[] = raw.map((r) => ({
+      id: r['id'] as string,
+      title: r['title'] as string,
+      status: r['status'] as Status,
+      project: (r['project'] as string | null) ?? null,
+      assignee: (r['assignee'] as string | null) ?? null,
+      at: r['at'] as string,
+      completion_account: r['completion_account'] ? JSON.parse(r['completion_account'] as string) as CompletionAccount : null,
+    }));
+    const ids = [...new Set(rows.flatMap((r) => (r.project ? [r.project] : [])))];
+    return presentSurvey(mode, since, limit, { rows, matched, older: remaining - rows.length }, this.roadmapProjects(ids));
+  }
+
+  /** Titles and statuses of the named roadmap projects, read-only from the
+   *  roadmap this store's delivery scope names. null when it names none; an
+   *  unreadable roadmap is reported, never fatal to the read. */
+  private roadmapProjects(ids: string[]): { projects: Map<string, RoadmapProject> } | { error: string } | null {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'delivery_scope_roadmap_db'").get() as { value: string } | undefined;
+    if (!row) return null;
+    if (!ids.length) return { projects: new Map() };
+    try {
+      const db = new Database(row.value, { readonly: true, fileMustExist: true });
+      try {
+        const found = db.prepare(`SELECT id, title, status FROM projects WHERE id IN (${ids.map(() => '?').join(', ')})`).all(...ids) as { id: string; title: string; status: string }[];
+        return { projects: new Map(found.map((p) => [p.id, { title: p.title, status: p.status }])) };
+      } finally {
+        db.close();
+      }
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
   }
 
   // ---------- writes (every write = append event + materialize, atomically) ----------

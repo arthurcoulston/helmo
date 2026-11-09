@@ -7,6 +7,7 @@ import { BODY_PAGE_BYTES, EVENT_PAGE, RESPONSE_BYTES } from './presentation.js';
 import { localRecordRef, qualifiedRecordRef } from './reference.js';
 import { UNATTENDED_WITHHELD } from './loop-capabilities.js';
 import { revLoopIteration, Store } from './store.js';
+import { SURVEY_LIMIT_DEFAULT, SURVEY_LIMIT_MAX, SURVEY_MODES } from './survey.js';
 import { Actor, ACTOR_KINDS, BLAST_RADII, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, CONFIDENCES, DEP_TYPES, EVIDENCE_ROLES, HelmoError, STATUSES, Ticket, writingActor } from './types.js';
 import { HELMO_VERSION } from '@helmo/core';
 import { NOTICE_PAGE_MAX, NOTICE_TEXT_MAX } from './notices.js';
@@ -318,6 +319,30 @@ export function buildServer(
           // Why an emptier queue is empty: only Ship Next projects run (H-2070).
           ...(projects ? { delivery_scope: { ship_next: projects, note: 'Your ready queue holds only tickets in a Ship Next project; everything else stays queued until its project is in Ship Next.' } } : {}),
         });
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'helmo_recent_work',
+    {
+      description:
+        `Survey recent work cheaply, then open only what warrants it. mode "completed" (default) returns the latest done tickets by close time; mode "changed" returns tickets of any status by last change, each with its status. Selection is by time first — newest first, ties by ticket number — and then grouped by roadmap project (with its title and status where the roadmap is readable), unattached work in its own 'unattached' group. Each ticket carries its id, time and ONE short line: 'outcome' is its recorded completion account; 'title' stands in where none was recorded. No bodies, evidence or history: use helmo_get_ticket for those.\n\n` +
+        `Bounded: limit default ${SURVEY_LIMIT_DEFAULT}, max ${SURVEY_LIMIT_MAX}. 'since' (an ISO instant) narrows the window; 'matched' counts the whole window, 'omitted_older' what lies beyond this page, and 'next_cursor' continues it (null when nothing is left). cancelled tickets are not completions; they appear only in "changed".`,
+      inputSchema: strict({
+        mode: z.enum(SURVEY_MODES).optional(),
+        since: z.string().optional().describe('Only work closed (completed) or changed (changed) after this ISO instant'),
+        limit: z.number().int().min(1).max(SURVEY_LIMIT_MAX).optional(),
+        cursor: z.string().optional().describe("A previous response's next_cursor, unchanged"),
+        workstream: z.string().optional(),
+        actor: actorSchema,
+      }),
+    },
+    async ({ actor: _actor, ...query }) => {
+      try {
+        return ok(store.surveyRecentWork(query));
       } catch (e) {
         return fail(e);
       }

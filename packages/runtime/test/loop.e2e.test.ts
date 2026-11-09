@@ -2102,6 +2102,8 @@ fi
     const prompt = promptOf(e);
     expect(prompt).toContain("This is a Rev loop iteration, not a summon; AGENTS.md's summon clause does not apply; the queue is the work.");
     expect(prompt).toContain('across all workstreams'); // the wildcard prompt, not a stream's
+    expect(prompt).toContain('Use helmo_recent_work, the compact survey'); // GP H-2710
+    expect(prompt).toContain('end the session WITHOUT filing a ticket or writing a note');
     expect(prompt).toContain('Split a ticket only into independently useful deliverables, never to fit an iteration');
     expect(prompt).toContain('Never leave ready work as found');
     expect(prompt).toContain('a note that changes nothing on the ticket is not a disposition');

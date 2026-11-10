@@ -2519,6 +2519,123 @@ describe('recurring templates (lazy materialization)', () => {
     s.updateTicket(builder, { ticket_id: spawned[0]!, note: 'done', status: 'done', completion_account: { category: 'maintenance', summary: 'Closed by a test fixture.' } });
     s.updateTicket(builder, { ticket_id: t.id, note: 'retiring the standing work', status: 'cancelled' });
     expect(s.materializeDue(new Date(Date.now() + 24 * 60 * 60_000)).length).toBe(0);
+    expect(s.recurrence(t.id).state).toBe('retired');
+    expect(s.recurrence(t.id).next_due).toBeNull();
+  });
+});
+
+describe('pausable templates and the recurrence readout (H-2744)', () => {
+  const later = (min: number) => new Date(Date.now() + min * 60_000);
+  function template(s: Store, over: Record<string, unknown> = {}) {
+    return s.createTicket(builder, {
+      title: 'Weekly stewardship', body: 'Standing work.', workstream: 'helmo-dev', type: 'ops', schedule: 'every 30m', ...over,
+    });
+  }
+  const done = (s: Store, id: string, summary = 'no change: sampled two questions') =>
+    s.updateTicket(reviewer, { ticket_id: id, note: 'done', status: 'done', completion_account: { category: 'review', summary } });
+
+  it('a paused template spawns nothing past its slot and supersedes nothing', () => {
+    const s = freshStore();
+    const t = template(s);
+    const [first] = s.materializeDue(later(31));
+    s.updateTicket(builder, { ticket_id: t.id, note: 'pausing until tomorrow', not_before: later(24 * 60).toISOString() });
+    expect(s.materializeDue(later(65))).toEqual([]);
+    expect(s.materializeDue(later(200))).toEqual([]);
+    expect(s.getTicket(first!).status).toBe('open'); // pause never cancels work
+    const r = s.recurrence(t.id, later(200));
+    expect(r.state).toBe('paused');
+    expect(r.paused_until).toBe(s.getTicket(t.id).not_before);
+    expect(r.pending_slot?.held_by).toBe('paused');
+  });
+
+  it('clearing the pause spawns exactly one catch-up', () => {
+    const s = freshStore();
+    const t = template(s);
+    s.updateTicket(builder, { ticket_id: t.id, note: 'pausing', not_before: later(24 * 60).toISOString() });
+    expect(s.materializeDue(later(300))).toEqual([]); // ~10 slots pass while paused
+    s.updateTicket(builder, { ticket_id: t.id, note: 'resuming', not_before: '' });
+    expect(s.materializeDue(later(300)).length).toBe(1);
+    expect(s.materializeDue(later(300))).toEqual([]);
+    expect(s.recurrence(t.id, later(300)).state).toBe('active');
+  });
+
+  it('the pause lifts by itself on its resume date', () => {
+    const s = freshStore();
+    const t = template(s);
+    s.updateTicket(builder, { ticket_id: t.id, note: 'pausing two hours', not_before: later(120).toISOString() });
+    expect(s.materializeDue(later(90))).toEqual([]);
+    expect(s.materializeDue(later(125)).length).toBe(1);
+  });
+
+  it('concurrent readers on one store spawn one instance', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'helmo-recur-'));
+    const dbPath = join(dir, 'helmo.db');
+    const a = new Store(dbPath);
+    const b = new Store(dbPath);
+    template(a);
+    const at = later(31);
+    expect([...a.materializeDue(at), ...b.materializeDue(at), ...a.materializeDue(at)].length).toBe(1);
+    a.close();
+    b.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('a superseded instance counts as missed; a served one carries its completion and cost', () => {
+    const s = freshStore();
+    const t = template(s);
+    const [first] = s.materializeDue(later(31));
+    const [second] = s.materializeDue(later(65)); // first sat unclaimed
+    s.updateTicket(reviewer, { ticket_id: second!, note: 'on it', status: 'in_progress', cost_usd: 1.25 });
+    done(s, second!);
+    const r = s.recurrence(t.id, later(70));
+    expect(r.counts).toEqual({ instances: 2, served: 1, missed: 1, cancelled: 0, live: 0 });
+    expect(r.cost_usd_total).toBeCloseTo(1.25);
+    expect(r.recent.map((i) => [i.id, i.status, i.missed])).toEqual([[second, 'done', false], [first, 'cancelled', true]]);
+    expect(r.recent[0]!.completion).toBe('no change: sampled two questions');
+    expect(r.next_due! > later(70).toISOString()).toBe(true);
+  });
+
+  it('an instance cancelled by its owner is not counted as missed', () => {
+    const s = freshStore();
+    const t = template(s);
+    const [first] = s.materializeDue(later(31));
+    s.updateTicket(builder, { ticket_id: first!, note: 'pause covered it', status: 'cancelled' });
+    expect(s.recurrence(t.id).counts).toMatchObject({ missed: 0, cancelled: 1 });
+  });
+
+  it('an obstacle marks the template degraded but it keeps spawning', () => {
+    const s = freshStore();
+    const t = template(s);
+    s.updateTicket(builder, { ticket_id: t.id, note: 'two misses', obstacle: { reason: 'owner seat unavailable', resume_when: 'seat restored' } });
+    expect(s.recurrence(t.id).state).toBe('degraded');
+    expect(s.recurrence(t.id).obstacle?.reason).toBe('owner seat unavailable');
+    expect(s.materializeDue(later(31)).length).toBe(1);
+  });
+
+  it('an assignee change routes the next instance', () => {
+    const s = freshStore();
+    const t = template(s, { assignee: 'reviewer-loop' });
+    const [first] = s.materializeDue(later(31));
+    expect(s.getTicket(first!).assignee).toBe('reviewer-loop');
+    done(s, first!);
+    s.updateTicket(orch, { ticket_id: t.id, note: 'new owner', handoff_to: 'builder-loop' });
+    const [next] = s.materializeDue(later(65));
+    expect(s.getTicket(next!).assignee).toBe('builder-loop');
+  });
+
+  it('a cancelled template spawns nothing', () => {
+    const s = freshStore();
+    const t = template(s);
+    s.updateTicket(builder, { ticket_id: t.id, note: 'retired', status: 'cancelled' });
+    expect(s.materializeDue(later(300))).toEqual([]);
+  });
+
+  it('the readout rides on the template state read and not on ordinary tickets', () => {
+    const s = freshStore();
+    const t = template(s);
+    const plain = create(s);
+    expect((s.getTicketState(t.id).state['recurrence'] as { state: string }).state).toBe('active');
+    expect(s.getTicketState(plain.id).state).not.toHaveProperty('recurrence');
   });
 });
 

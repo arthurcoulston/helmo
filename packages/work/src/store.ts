@@ -12,7 +12,7 @@ import type { HistoryInput } from './history.js';
 import { acknowledgmentAuthority, NOTICE_PAGE, NOTICE_PAGE_MAX, NOTICE_PER_LAUNCH, NOTICE_TEXT_MAX, noticeActor, noticeNumber, type NoticeActor, type NoticeRaiseInput, type NoticeRelay, type OperatorNotice } from './notices.js';
 import { boundObservation, derivedFrictionKey, frictionGroupKey, FRICTION_EVIDENCE_MAX, FRICTION_EVIDENCE_REF_MAX, FRICTION_KINDS, FRICTION_PAGE, FRICTION_PAGE_MAX, FRICTION_PER_LAUNCH, FRICTION_SUBJECT_MAX, FRICTION_SUMMARY_MAX, type FrictionDisposition, type FrictionDispositionAction, type FrictionGroup, type FrictionKind, type FrictionReport, type FrictionReportInput, type Known } from './friction.js';
 import {
-  ActionReport, ActionRequest, Actor, ActorKind, ACTOR_KINDS, Answer, AnswerEvent, BlastRadius, BLAST_RADII, Brief, BriefInput, Obstacle, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, BRIEF_ITEMS_MAX, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
+  ActionReport, ActionRequest, Actor, ActorKind, ACTOR_KINDS, Answer, RecurrenceReadout, AnswerEvent, BlastRadius, BLAST_RADII, Brief, BriefInput, Obstacle, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, BRIEF_ITEMS_MAX, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
   AcceptanceCoverage, ActivityEvents, CauseOnset, CoveringCompletion, EventType, HelmoError, HelmoEvent, HumanRequest, LastAnswer, Notice, OwnerAssurance, ProductAcceptance, ProductArtifact, Question, QuestionInput, ReleaseHandoff, Status, Ticket, TicketProgress, UnresolvedCompletion, VerdictEvent, Workstream, WorkstreamInfo,
 } from './types.js';
 
@@ -2392,7 +2392,71 @@ export class Store {
     request: BodyPageRequest = {},
   ): { state: Record<string, unknown>; reading: StateReading } {
     const ticket = this.getTicket(ticketId);
+    // A template's readout rides on every state surface, so whoever reads a
+    // standing responsibility sees whether it is running (H-2744).
+    if (ticket.schedule) extras = { ...extras, recurrence: this.recurrence(ticketId) };
     return ticketState(ticket, this.revisionOf(ticketId), extras, request);
+  }
+
+  /** How a recurring template is running, derived from its instances at read
+   *  time — nothing here is stored (H-2744). `state` is retired (cancelled),
+   *  paused (a future `not_before`, the resume date), degraded (an
+   *  `obstacle`, still spawning) or active. `next_due` is the next slot after
+   *  now; `pending_slot` is a slot already due but not spawned, with why. An
+   *  instance the scheduler superseded while still unclaimed counts as
+   *  missed. */
+  recurrence(templateId: string, nowTs: Date = new Date(), recent = 8): RecurrenceReadout {
+    const t = this.getTicket(templateId);
+    if (!t.schedule) throw new HelmoError(`${templateId} is not a recurring template.`);
+    const at = nowTs.toISOString();
+    const rows = this.db
+      .prepare(
+        `SELECT i.id, i.status, i.cost_usd_total AS cost, i.completion_account,
+                json_extract(c.payload, '$.due') AS due,
+                EXISTS(SELECT 1 FROM events e WHERE e.ticket_id = i.id AND e.event_type = 'updated'
+                       AND json_extract(e.actor, '$.name') = ? AND json_extract(e.payload, '$.diffs.status.to') = 'cancelled') AS missed
+         FROM deps d JOIN tickets i ON i.id = d.from_id
+         LEFT JOIN events c ON c.ticket_id = i.id AND c.event_type = 'created'
+         WHERE d.to_id = ? AND d.type = 'parent'
+         ORDER BY due DESC, i.created_at DESC`,
+      )
+      .all(SCHEDULER_ACTOR.name, templateId) as { id: string; status: Status; cost: number; completion_account: string | null; due: string | null; missed: number }[];
+    const instances = rows.map((r) => ({
+      id: r.id,
+      due: r.due,
+      status: r.status,
+      missed: r.missed === 1,
+      completion: r.completion_account ? (JSON.parse(r.completion_account) as CompletionAccount).summary : null,
+      cost_usd: r.cost,
+    }));
+    const sched = parseSchedule(t.schedule);
+    const lastDue = instances.find((i) => i.due)?.due ?? null;
+    const following = sched.next(new Date(lastDue ?? t.created_at));
+    let nextDue = following;
+    while (nextDue <= nowTs) nextDue = sched.next(nextDue);
+    const paused = t.status !== 'cancelled' && !!t.not_before && t.not_before > at;
+    const inMotion = instances.find((i) => ['in_progress', 'awaiting_human'].includes(i.status)
+      || (i.status === 'open' && this.lastAnswer(i.id) !== null));
+    const pendingSlot = t.status !== 'cancelled' && following <= nowTs
+      ? { due: following.toISOString(), held_by: paused ? 'paused' : inMotion ? inMotion.id : 'next_read' }
+      : null;
+    return {
+      state: t.status === 'cancelled' ? 'retired' : paused ? 'paused' : t.obstacle ? 'degraded' : 'active',
+      schedule: t.schedule,
+      ...(paused ? { paused_until: t.not_before } : {}),
+      ...(t.obstacle ? { obstacle: t.obstacle } : {}),
+      next_due: t.status === 'cancelled' ? null : nextDue.toISOString(),
+      pending_slot: pendingSlot,
+      counts: {
+        instances: instances.length,
+        served: instances.filter((i) => i.status === 'done').length,
+        missed: instances.filter((i) => i.missed).length,
+        cancelled: instances.filter((i) => i.status === 'cancelled' && !i.missed).length,
+        live: instances.filter((i) => ['open', 'in_progress', 'awaiting_human'].includes(i.status)).length,
+      },
+      cost_usd_total: instances.reduce((sum, i) => sum + i.cost_usd, 0),
+      recent: instances.slice(0, recent),
+    };
   }
 
   /** A ticket's state AND one page of its log, sharing ONE response budget.
@@ -4019,13 +4083,18 @@ export class Store {
    *  superseded — cancelled by the scheduler — when the next slot comes due;
    *  before H-618 it silently stalled the schedule for as long as it sat. After
    *  downtime, only the latest missed slot spawns — a backlog of stale
-   *  instances would be silt, not work. Returns spawned ids. */
+   *  instances would be silt, not work. A template's own future `not_before`
+   *  pauses it without retiring it (H-2744): nothing spawns and nothing is
+   *  superseded, and once the date passes or is cleared the coalesce above
+   *  yields exactly one catch-up. An `obstacle` marks it degraded but keeps it
+   *  spawning, so due work is not lost. Returns spawned ids. */
   materializeDue(nowTs: Date = new Date()): string[] {
     const templates = (
       this.db.prepare("SELECT * FROM tickets WHERE schedule IS NOT NULL AND status = 'open'").all() as Record<string, unknown>[]
     ).map(rowToTicket);
     const spawned: string[] = [];
     for (const t of templates) {
+      if (t.not_before && t.not_before > nowTs.toISOString()) continue;
       // Blocking check and insert share one IMMEDIATE transaction: as two
       // separate steps, two concurrent readers both saw no open instance and
       // both spawned (H-169, twins 8ms apart). Nested createTicket becomes a

@@ -509,6 +509,19 @@ export interface Obstacle {
   owner?: string; // absent means the ticket assignee; unassigned remains unknown
 }
 
+/** A recurring template's derived readout (H-2744); see Store.recurrence. */
+export interface RecurrenceReadout {
+  state: 'active' | 'paused' | 'degraded' | 'retired';
+  schedule: string;
+  paused_until?: string | null;
+  obstacle?: Obstacle;
+  next_due: string | null;
+  pending_slot: { due: string; held_by: string } | null; // 'paused', 'next_read', or the in-motion instance id
+  counts: { instances: number; served: number; missed: number; cancelled: number; live: number };
+  cost_usd_total: number;
+  recent: { id: string; due: string | null; status: Status; missed: boolean; completion: string | null; cost_usd: number }[];
+}
+
 export interface CapacityHold {
   kind?: 'capacity' | 'pause'; // absent is legacy/unclassified; never inferred from reason
   reason: string;

@@ -44,6 +44,9 @@ export interface LaunchJournalEntry {
   quarantined_at?: string;
   session?: {
     provider: string;
+    /** The adapter the session ran under; absent on entries before H-2845,
+     *  where `launchRuntime` resolves `provider` through the roster. */
+    runtime?: string;
     model: string;
     provider_session_id?: string;
     provider_session_id_state: 'observed' | 'unsupported';

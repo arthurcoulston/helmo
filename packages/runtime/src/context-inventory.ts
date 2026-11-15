@@ -30,7 +30,7 @@ import { createHash } from 'node:crypto';
 import { loadRoster, type Roster } from './config.js';
 import type { LoopConfig } from './types.js';
 import { journalEntries, launchSessionRunning, type LaunchJournalEntry } from './launch-journal.js';
-import { recordForLaunch } from './context-trace.js';
+import { launchRuntime, recordForLaunch } from './context-trace.js';
 import { contextAt, contextEvolution, type QueryPart } from './context-query.js';
 import type { AcquiredKind } from './context-acquired.js';
 import { currentSources, pathProviders, pathRuntimes, readSource } from './context-coverage.js';
@@ -98,6 +98,9 @@ export interface InventoryRun {
   intent_at: string;
   phase: LaunchJournalEntry['phase'];
   provider: string | null;
+  /** The adapter the run used, which a named provider does not spell (H-2845).
+   *  Absent where no session settled. */
+  runtime?: string | null;
   model: string | null;
   state: RunState;
   /** Set on every state but `read`, and never empty there: a run excluded from
@@ -1357,21 +1360,21 @@ export function cohortRuns(opts: InventoryOptions & { roster?: Roster } = {}): {
     for (const entry of entries) {
       const at = Date.parse(entry.intent_at);
       if (!Number.isFinite(at) || at < lower || at > upper) continue;
-      runs.push(runRow(seat, l, entry));
+      runs.push(runRow(seat, l, entry, roster.providers));
     }
   }
   return { runs, seats, window: { from, to, basis } };
 }
 
-const runRow = (seat: string, l: LoopConfig, entry: LaunchJournalEntry): InventoryRun => {
-  const base = { seat, launch_id: entry.launch_id, intent_at: entry.intent_at, phase: entry.phase, provider: entry.session?.provider ?? null, model: entry.session?.model ?? null };
+const runRow = (seat: string, l: LoopConfig, entry: LaunchJournalEntry, providers: Roster['providers']): InventoryRun => {
+  const base = { seat, launch_id: entry.launch_id, intent_at: entry.intent_at, phase: entry.phase, provider: entry.session?.provider ?? null, runtime: launchRuntime(entry, providers), model: entry.session?.model ?? null };
   // A pool poll that found nothing to claim settles `complete` at once with no
   // ticket and no session (loop.ts). It never started a host session, so there
   // is no record to join and nothing has failed to settle.
   if (!entry.session && entry.phase === 'complete' && !entry.ticket_id && !entry.admission_id && !entry.dispatching_at) {
     return { ...base, state: 'empty_poll', why: `Launch ${entry.launch_id} polled for work, claimed nothing and started no host session.`, record: null, calls: null };
   }
-  const found = recordForLaunch(entry, l.cwd);
+  const found = recordForLaunch(entry, l.cwd, providers);
   if ('why' in found) {
     // A launch with no settled session is running or died before settling; one
     // that settled and still has no id or no record is a different fact, and

@@ -381,7 +381,7 @@ switch (cmd) {
         // here it leaves the field exactly as unsupported as it was before.
         let receipt: ReturnType<typeof readReceipt> = null;
         try { receipt = readReceipt(seat, launch.launch_id); } catch { receipt = null; }
-        const host = sourceRevisionForLaunch(launch, loop.cwd);
+        const host = sourceRevisionForLaunch(launch, loop.cwd, providers);
         const repo = receipt?.repos.find((r) => r.dir === receipt?.cwd) ?? receipt?.repos[0];
         const revision = host.revision !== null ? { value: host.revision, source: host.why }
           : repo?.commit ? { value: repo.commit, source: `runtime:startup-receipt:repos:${repo.dir}` }
@@ -552,7 +552,7 @@ switch (cmd) {
         }
         try { receipt = readReceipt(seat, wanted); } catch { receipt = null; }
         cwd = loops[seat]!.cwd;
-        const found = recordForLaunch(launch, cwd);
+        const found = recordForLaunch(launch, cwd, providers);
         if ('why' in found) missing = found.why; else recordPath = found.path;
       }
       const questions = launchQuestions(receipt);
@@ -606,7 +606,7 @@ switch (cmd) {
           : `No launch ${wanted} in ${seat}'s journal. The id is the one in a launch record or a trace, exactly as written there.`);
         process.exit(1);
       }
-      const found = recordForLaunch(launch, l.cwd);
+      const found = recordForLaunch(launch, l.cwd, providers);
       if ('why' in found) {
         console.error(found.why);
         process.exit(1);

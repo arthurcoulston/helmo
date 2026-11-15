@@ -49,6 +49,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { claudeHome, readClaudeHostRecord } from './context-coverage.js';
 import type { LaunchJournalEntry } from './launch-journal.js';
+import type { ProviderConfig } from './types.js';
 import { readBounded } from './team.js';
 
 /** The most of a host record this reads. The largest rollout on the machine
@@ -1069,14 +1070,25 @@ export function contextTrace(path: string): ContextTrace | { error: string; sour
  *  The id is validated by `readClaudeHostRecord` and `findCodexRecord` before
  *  either builds a path from it, because the string reaches us through a
  *  journal this process did not write (H-3599). */
-export function recordForLaunch(launch: LaunchJournalEntry, cwd: string): { path: string } | { why: string } {
+/** The adapter a launch's session ran under. The journal's `provider` is the
+ *  roster's provider NAME, which is the adapter only for the two Rev ships; a
+ *  named provider (`[providers.codex-cfo-finance] runtime = "codex"`) is not.
+ *  The journal records the runtime from H-2845 on; older entries resolve the
+ *  name through the roster's providers table, and fall back to the name. */
+export function launchRuntime(launch: LaunchJournalEntry, providers?: Record<string, ProviderConfig>): string | null {
+  const session = launch.session;
+  if (!session) return null;
+  return session.runtime ?? providers?.[session.provider]?.runtime ?? session.provider;
+}
+
+export function recordForLaunch(launch: LaunchJournalEntry, cwd: string, providers?: Record<string, ProviderConfig>): { path: string } | { why: string } {
   const session = launch.session;
   if (!session) return { why: `Launch ${launch.launch_id} has not settled, so it carries no host session id to join to.` };
   if (session.provider_session_id_state !== 'observed' || !session.provider_session_id) {
     return { why: `Launch ${launch.launch_id} settled with no observed host session id (${session.provider_session_id_state}), so its host record cannot be located.` };
   }
   const id = session.provider_session_id;
-  if (session.provider === 'codex') {
+  if (launchRuntime(launch, providers) === 'codex') {
     const path = findCodexRecord(id);
     return path ? { path } : { why: `No rollout under ${codexHome()}/sessions names session ${id}. The host store is the host's: it is not versioned with our releases and nothing stops it being pruned.` };
   }
@@ -1100,10 +1112,10 @@ export const META_BYTE_CEILING = 262_144;
  *  transcript does not, so `null` here is two different things and the reason
  *  says which: a host that does not record it, and a record we could not read.
  */
-export function sourceRevisionForLaunch(launch: LaunchJournalEntry, cwd: string): { revision: string | null; why: string } {
-  const found = recordForLaunch(launch, cwd);
+export function sourceRevisionForLaunch(launch: LaunchJournalEntry, cwd: string, providers?: Record<string, ProviderConfig>): { revision: string | null; why: string } {
+  const found = recordForLaunch(launch, cwd, providers);
   if ('why' in found) return { revision: null, why: found.why };
-  if (launch.session?.provider !== 'codex') {
+  if (launchRuntime(launch, providers) !== 'codex') {
     return { revision: null, why: 'The claude transcript records no repository revision of its own; what this installation knows about the tree is in the startup receipt, not in the host record.' };
   }
   const read = readBounded(found.path, META_BYTE_CEILING);

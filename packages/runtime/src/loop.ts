@@ -858,7 +858,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     if (journaledLaunchId) {
       try {
         recordLaunchSession(l.name, journaledLaunchId, {
-          provider: run.provider, model,
+          provider: run.provider, runtime: run.runtime, model,
           ...(res.provider_session_id ? { provider_session_id: res.provider_session_id } : {}),
           provider_session_id_state: res.provider_session_id ? 'observed' : 'unsupported',
           started_at: sessionStartedAt, ended_at: new Date().toISOString(), outcome: res.cls,

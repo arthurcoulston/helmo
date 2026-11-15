@@ -391,6 +391,30 @@ describe('the population comes from the journal, not from the host store', () =>
     expect(runs[0]!.why).toMatch(/names session cccccccc/);
   });
 
+  // Mutation: choose the host store by `session.provider` again. A named
+  // provider with `runtime = "codex"` is then looked up under ~/.claude and
+  // every one of its runs reads `unjoined` (H-2845). Both journal shapes are
+  // held: an entry from before the journal recorded `runtime`, which resolves
+  // through the roster, and one that records it.
+  it('joins a run under a named provider by its runtime, not its name', () => {
+    roster(['mason']);
+    writeFileSync(join(dir, 'rev', 'roster.toml'), '\n[providers.codex-finance]\nruntime = "codex"\nbilling = "subscription"\n', { flag: 'a' });
+    const id = '01a185da-8c88-7463-8b6f-cf9d0d6945cd';
+    const day = join(dir, 'no-codex-store', 'sessions', '2026', '10', '30');
+    mkdirSync(day, { recursive: true });
+    const rollout = join(day, `rollout-2026-10-30T04-00-00-${id}.jsonl`);
+    writeFileSync(rollout, codexWith({ items: [{ type: 'message', role: 'user', content: [{ type: 'text', text: 'hello' }] }] }).map((e) => JSON.stringify(e)).join('\n') + '\n');
+    const session = { provider: 'codex-finance', model: 'gpt-6.1-sol', provider_session_id: id, provider_session_id_state: 'observed', started_at: '2026-10-30T12:00:00.000Z', ended_at: '2026-10-30T12:05:00.000Z', outcome: 'ok' };
+    journal('mason', [
+      { phase: 'complete', launch_id: 'L-old', intent_at: '2026-10-30T12:00:00.000Z', session },
+      { phase: 'complete', launch_id: 'L-new', intent_at: '2026-10-30T13:00:00.000Z', session: { ...session, provider: 'unlisted-name', runtime: 'codex' } },
+    ]);
+    const { runs } = cohortRuns({ from: '2026-10-30T00:00:00Z', to: '2026-10-30T23:00:00Z', seats: ['mason'] });
+    expect(runs).toHaveLength(2);
+    for (const r of runs) expect(r).toMatchObject({ state: 'read', runtime: 'codex', record: rollout });
+    expect(runs.map((r) => r.provider).sort()).toEqual(['codex-finance', 'unlisted-name']);
+  });
+
   // Mutation: calling a launch that has not settled `unjoined`. A dispatching
   // launch carries no host session id by design — that is the state of the run
   // taking the reading, and it is not a missing record.

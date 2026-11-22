@@ -2168,7 +2168,11 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   for verification, and deliberate STOP/HOLD/PARKED/SEAT_HELD controls are not
   recovery findings. `self_triage` separately names a seat's own filings that
   Work has correctly withheld for second eyes; their action is recorded triage,
-  never a launch or a bypass of the gate.
+  never a launch or a bypass of the gate. `ready_without_progress` names
+  ready work only beside a live eligible worker that is free: one carrying a
+  launch (its session running, or this loop process between admission and the
+  session's recorded end) has that work queued behind it. An unanswered claim,
+  an idle worker and an ended session's residue count as free (H-2905).
 - `node dist/cli.js trace H-n@installation` is the read-only exact-key
   diagnostic across Runtime launch journals and Work history. It requires a
   qualified ticket reference, emits closed metadata only, and keeps observed,

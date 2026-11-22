@@ -13,6 +13,9 @@ longer.
 
 ## Unreleased — 4.0.0
 
+- Rev `status` no longer reports READY WITHOUT PROGRESS, or records a stall
+  episode, for work queued behind a worker that is running another launch. A
+  free eligible worker still makes it a stall.
 - Reading a ticket with a pending question or action returns
   `question_fingerprint`, the value `helmo_withdraw_human_return` requires.
   A restarted or idle Rev loop clears a shared-seat marker whose hold ended.

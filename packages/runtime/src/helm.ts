@@ -754,11 +754,17 @@ export function unavailableSeatWork(g: GlobalConfig, loops: LoopConfig[], live: 
  * side of the wake comparison: a missed incremental edge cannot hide a ticket
  * that remains in Work's current ready backlog. A launch/claim removes the
  * ticket from that backlog, which is the authoritative progress signal. */
-export function eligibleSeatBacklog(g: GlobalConfig, loops: LoopConfig[], live: (name: string) => string | null):
-  { ticket: string; seat: string; reason: string; action: string }[] {
+export function eligibleSeatBacklog(
+  g: GlobalConfig, loops: LoopConfig[], live: (name: string) => string | null,
+  bound: (name: string) => boolean = () => false,
+): { ticket: string; seat: string; reason: string; action: string }[] {
   const observations = new Map<string, { ticket: string; seat: string; workers: string[] }>();
   for (const loop of loops) {
     if (live(loop.name) !== null) continue;
+    // A worker carrying another launch is not free to draw: its seat's next
+    // ticket is queued behind it, not stalled, and the wake path is healthy
+    // (H-2905). A free sibling still makes the same ticket a stall.
+    if (bound(loop.name)) continue;
     for (const ticket of readyTicketIds(g, loop)) {
       const key = `${seatName(loop)}:${ticket}`;
       const observation = observations.get(key) ?? { ticket, seat: seatName(loop), workers: [] };

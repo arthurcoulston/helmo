@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { HELMO_CLI as HELM_CLI, HELMO_SERVER, HELMO_STORE } from './helmo.js';
 import { loadRoster } from '../src/config.js';
@@ -894,6 +895,111 @@ describe('lane workers on one seat', { timeout: 90000 }, () => {
     expect(resumed.ready_without_progress).toEqual([]);
     expect(resumed.stalled_work).toEqual([]);
   });
+
+  it('reads ready work queued behind a worker running another launch as waiting, not a stall (H-2905)', async () => {
+    const e = setup((h) => worker('w1', h, 'true') + worker('w2', h, 'true'));
+    const id = seed(e, 'Queued behind a busy worker');
+    execFileSync('node', [HELM_CLI, 'update', '--ticket', id, '--handoff-to', 'builder', '--note', 'route to builder'], {
+      env: { ...e.env, HELMO_ACTOR: JSON.stringify({ name: 'router', kind: 'agent', model: 't', version: '0' }) }, encoding: 'utf8',
+    });
+    const status = () => JSON.parse(execFileSync('npx', ['tsx', REV_CLI, 'status', '--json'], { env: e.env, encoding: 'utf8', cwd: join(import.meta.dirname, '..') }));
+    const human = () => execFileSync('npx', ['tsx', REV_CLI, 'status'], { env: e.env, encoding: 'utf8', cwd: join(import.meta.dirname, '..') });
+    // w1 is live and mid-launch on other work: its dispatched session is a
+    // real process group that is still running.
+    const session = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' });
+    try {
+      const launchId = 'rev:w1:1:1:1';
+      const dir = join(e.home, 'state', 'w1', 'launches');
+      mkdirSync(dir, { recursive: true });
+      const entry = join(dir, `${createHash('sha256').update(launchId).digest('hex')}.json`);
+      const at = new Date().toISOString();
+      writeFileSync(entry, JSON.stringify({ format: 1, phase: 'dispatching', launch_id: launchId, intent_at: at, dispatching_at: at, claim: true, ticket_id: 'H-other' }));
+      writeFileSync(`${entry}.group`, `${session.pid}\n`);
+      writeFileSync(join(e.home, 'state', 'w1', 'RUNNING'), `${process.pid}\n`);
+      mkdirSync(join(e.home, 'state', 'w2'), { recursive: true });
+      writeFileSync(join(e.home, 'state', 'w2', 'HOLD'), 'deliberate\n');
+
+      const queued = status();
+      expect(queued.ready_without_progress).toEqual([]);
+      expect(queued.stalled_work).toEqual([]);
+      expect(human()).not.toContain('READY WITHOUT PROGRESS');
+
+      // A free sibling beside the busy worker makes the same ticket a stall,
+      // and only the free worker is named as eligible.
+      rmSync(join(e.home, 'state', 'w2', 'HOLD'));
+      writeFileSync(join(e.home, 'state', 'w2', 'RUNNING'), `${process.pid}\n`);
+      const beside = status();
+      expect(beside.ready_without_progress).toEqual([expect.objectContaining({ ticket: id, seat: 'builder', reason: `${id} remains in the complete ready backlog while w2 is eligible` })]);
+      expect(beside.stalled_work).toEqual([expect.objectContaining({ id: `ready_without_progress:${id}`, checks: 1 })]);
+
+      // Once w1's session has ended, its unsettled entry no longer binds it.
+      rmSync(join(e.home, 'state', 'w2', 'RUNNING'));
+      writeFileSync(join(e.home, 'state', 'w2', 'HOLD'), 'deliberate\n');
+      const reaped = new Promise((done) => session.once('exit', done));
+      process.kill(-session.pid!, 'SIGKILL');
+      await reaped;
+      const ended = status();
+      expect(ended.ready_without_progress).toEqual([expect.objectContaining({ ticket: id, seat: 'builder', reason: `${id} remains in the complete ready backlog while w1 is eligible` })]);
+    } finally {
+      try { process.kill(-session.pid!, 'SIGKILL'); } catch { /* ended */ }
+    }
+  });
+
+  it('clears the stall once the only eligible worker is bound to a live ticket (H-2905)', async () => {
+    const hold = `${BOUND}; touch $REV_HOME/started; for i in $(seq 600); do [ -f $REV_HOME/finish ] && break; sleep 0.1; done; ${FINISH}`;
+    // w2 makes this a pool, whose launches are claimed before dispatch, and is
+    // never started: w1 is the only eligible worker.
+    const e = setup((h) => worker('w1', h, hold) + worker('w2', h, hold));
+    const first = seed(e, 'The ticket being worked');
+    const status = () => JSON.parse(execFileSync('npx', ['tsx', REV_CLI, 'status', '--json'], { env: e.env, encoding: 'utf8', cwd: join(import.meta.dirname, '..') }));
+    const running = join(e.home, 'state', 'w1', 'RUNNING');
+    mkdirSync(join(e.home, 'state', 'w1'), { recursive: true });
+    writeFileSync(running, `${process.pid}\n`);
+    expect(status().stalled_work).toEqual([expect.objectContaining({ id: `ready_without_progress:${first}` })]);
+
+    rmSync(running);
+    const loop = runAsync(e, 'w1');
+    try {
+      await waitFor(() => existsSync(join(e.home, 'started')));
+      const next = seed(e, 'The ticket queued behind it');
+      expect(ticket(e, first).status).toBe('in_progress');
+      expect(ticket(e, next).status).toBe('open');
+      const busy = status();
+      expect(busy.ready_without_progress).toEqual([]);
+      expect(busy.stalled_work).toEqual([]);
+    } finally {
+      writeFileSync(join(e.home, 'finish'), '');
+      await exited(loop);
+    }
+  }, 60_000);
+
+  it('counts only a launch in flight as bound work (H-2905)', () => {
+    const e = setup((h) => worker('w1', h, 'true'));
+    const id = seed(e, 'Ready beside a journal entry');
+    const state = join(e.home, 'state', 'w1');
+    mkdirSync(join(state, 'launches'), { recursive: true });
+    writeFileSync(join(state, 'RUNNING'), `${process.pid}\n`);
+    const launch_id = `rev:w1:${process.pid}:1:1`;
+    const at = new Date().toISOString();
+    const file = join(state, 'launches', `${createHash('sha256').update(launch_id).digest('hex')}.json`);
+    const stalled = (entry: object) => {
+      writeFileSync(file, JSON.stringify({ format: 1, launch_id, intent_at: at, claim: true, ...entry }));
+      const out = JSON.parse(execFileSync('npx', ['tsx', REV_CLI, 'status', '--json'], { env: e.env, encoding: 'utf8', cwd: join(import.meta.dirname, '..') }));
+      return out.ready_without_progress.map((gap: { ticket: string }) => gap.ticket);
+    };
+    const admitted = { phase: 'admitted', ticket_id: 'H-other' };
+    const dispatched = { phase: 'dispatching', ticket_id: 'H-other', dispatching_at: at };
+
+    expect(stalled(admitted)).toEqual([]);
+    // Dispatched, its workspace still being prepared: no session group yet.
+    expect(stalled(dispatched)).toEqual([]);
+    // A claim Helmo never answered binds nothing, however long it is retried.
+    expect(stalled({ phase: 'intent' })).toEqual([id]);
+    expect(stalled({ ...dispatched, session: { ended_at: at } })).toEqual([id]);
+    expect(stalled({ phase: 'complete', ticket_id: 'H-other' })).toEqual([id]);
+    writeFileSync(join(state, 'IDLE'), '1\nnothing ready\n');
+    expect(stalled(admitted)).toEqual([id]);
+  }, 60_000);
 
   it('requires every same-seat worker to be unavailable and confirms the episode by the second check', () => {
     const e = setup((h) => worker('w1', h, 'true') + worker('w2', h, 'true'));

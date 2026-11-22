@@ -35,7 +35,7 @@ import { contextTrace, recordForLaunch, sourceRevisionForLaunch } from './contex
 import { contextAt, contextEvolution, contextFind, renderContextAt, renderContextEvolution, renderContextFind, PREVIEW_CHARS } from './context-query.js';
 import { contextReach, launchQuestions, renderContextReach } from './context-reached.js';
 import { summonAssociations, renderSummonScan } from './summon-trace.js';
-import { readLaunch } from './launch-journal.js';
+import { launchSessionRunning, readLaunch, unsettledLaunches } from './launch-journal.js';
 import { latestSettledLaunch, pathProviders, pathRuntimes } from './context-coverage.js';
 import { compareReceipts, pruneBlobs, readReceipt, startupReading } from './startup-context.js';
 import { cliError, ticketHistory } from './helm.js';
@@ -308,9 +308,24 @@ function unavailableSeats(): ReturnType<typeof unavailableSeatWork> | null {
   }
 }
 
+/** Whether a worker is carrying a launch, so is not free to draw (H-2905): its
+ *  session is still running, or the live loop process is between taking the
+ *  launch and that session's recorded end (workspace setup and completion
+ *  included). An unanswered claim, an idle worker and residue from an ended
+ *  session all read as free, so none of them can hide a stall. */
+function boundToLaunch(name: string): boolean {
+  // Reading the journal would create its directory; status only observes.
+  if (!existsSync(join(stateDir(name), 'launches'))) return false;
+  const thisProcess = `rev:${name}:${processObservation(name).pid}:`;
+  return unsettledLaunches(name).some((entry) => entry.phase !== 'intent' && (
+    launchSessionRunning(name, entry).running
+    || (!entry.session && !sHas(name, 'IDLE') && entry.launch_id.startsWith(thisProcess))
+  ));
+}
+
 function readyWithoutProgress(): ReturnType<typeof eligibleSeatBacklog> | null {
   try {
-    return eligibleSeatBacklog(g, Object.values(loops), availabilityState);
+    return eligibleSeatBacklog(g, Object.values(loops), availabilityState, boundToLaunch);
   } catch {
     return null;
   }

@@ -2395,6 +2395,9 @@ export class Store {
     // A template's readout rides on every state surface, so whoever reads a
     // standing responsibility sees whether it is running (H-2744).
     if (ticket.schedule) extras = { ...extras, recurrence: this.recurrence(ticketId) };
+    // What a withdrawal must quote, beside the request it binds (H-2900).
+    const fingerprint = pendingFingerprint(ticket);
+    if (fingerprint) extras = { ...extras, question_fingerprint: fingerprint };
     return ticketState(ticket, this.revisionOf(ticketId), extras, request);
   }
 
@@ -5839,8 +5842,7 @@ export class Store {
     rejectSwallowedMarkup({ recovery_owner: recoveryOwner, reason });
     return this.db.transaction(() => {
       const cur = this.getTicket(ticketId);
-      const pendingFingerprint = cur.question ? questionFingerprint(cur.question) : cur.action ? actionFingerprint(cur.action) : null;
-      if (cur.status !== 'awaiting_human' || pendingFingerprint !== expectQuestion) {
+      if (pendingFingerprint(cur) !== expectQuestion) {
         throw new HelmoError(`${cur.id} is no longer asking the expected question or action — reload before withdrawing it; a real answer, completed action, or replacement request wins.`);
       }
       const owner = recoveryOwner.trim();
@@ -6495,6 +6497,12 @@ function splitRequest(stored: string | null): { question: Question | null; actio
   if (!stored) return { question: null, action: null };
   const r = JSON.parse(stored) as HumanRequest;
   return r.kind === 'action' ? { question: null, action: r } : { question: r as Question, action: null };
+}
+
+/** The token `withdrawHumanReturn` accepts, or null when nothing is pending. */
+function pendingFingerprint(t: Ticket): string | null {
+  if (t.status !== 'awaiting_human') return null;
+  return t.question ? questionFingerprint(t.question) : t.action ? actionFingerprint(t.action) : null;
 }
 
 function canonicalDep(type: DepType): DepType {

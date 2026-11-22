@@ -80,6 +80,38 @@ describe('project actuals on the ticket list (H-3419)', () => {
 });
 
 describe('mistaken human returns through the MCP boundary (H-391)', () => {
+  it.each([
+    ['question', (store: Store, id: string) => store.returnToHuman(orch, id, {
+      situation: 'The brief is drafted.', question: 'Send the brief?', recommendation: 'Send it.',
+    })],
+    ['action', (store: Store, id: string) => store.requestAction(orch, id, {
+      situation: 'The account is ready.', action: 'Sign the provider form, about two minutes.', why_human: 'The provider accepts only the account holder signature.',
+    })],
+  ] as const)('get_ticket gives the fingerprint that withdraws a pending %s (H-2900)', async (_kind, request) => {
+    const store = new Store(':memory:');
+    const { id } = store.createTicket(orch, {
+      title: 'Prepare the client brief', body: 'The team must finish preparation before escalating.', workstream: 'helmo-dev', type: 'build',
+    });
+    const client = await connect(store);
+    const read = async (format: 'state' | 'history') => JSON.parse(((await client.callTool({
+      name: 'helmo_get_ticket', arguments: { ticket_id: id, format },
+    })).content as { text: string }[])[0]!.text).result;
+    expect(await read('state')).not.toHaveProperty('question_fingerprint');
+
+    request(store, id);
+    const { question_fingerprint } = await read('state');
+    expect((await read('history')).question_fingerprint).toBe(question_fingerprint);
+    const withdrawn = await client.callTool({
+      name: 'helmo_withdraw_human_return',
+      arguments: { ticket_id: id, question_fingerprint, recovery_owner: orch.name, reason: 'The request was mistaken.' },
+    });
+    expect(withdrawn.isError).not.toBe(true);
+    expect(store.getTicket(id).status).toBe('open');
+    expect(await read('state')).not.toHaveProperty('question_fingerprint');
+    await client.close();
+    store.close();
+  });
+
   it('pins the contract and records a non-consent correction only for the inspected ask with an owner', async () => {
     const store = new Store(':memory:');
     const ticket = store.createTicket(orch, {

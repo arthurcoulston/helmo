@@ -144,7 +144,9 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   sentinel names the tickets another live session holds in the seat's name
   while the loop works on beside it; the view, health feed
   (`shared_with`) and CLI (`SHARED SEAT:`) show it on a live loop, and it
-  clears with the holds. SEAT_HELD is only ever left by an older process,
+  clears with the holds: a marker is re-read at process start and while idle,
+  holds are read before each launch, and a failed read leaves the marker as it
+  was (H-2900). SEAT_HELD is only ever left by an older process,
   which stood down instead; a current loop clears it.
   Multiple roster loops may explicitly share an accountable `seat`: each
   keeps its own state directory and `rev:<loop>` session identity, while

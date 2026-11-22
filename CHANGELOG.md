@@ -13,6 +13,9 @@ longer.
 
 ## Unreleased — 4.0.0
 
+- Reading a ticket with a pending question or action returns
+  `question_fingerprint`, the value `helmo_withdraw_human_return` requires.
+  A restarted or idle Rev loop clears a shared-seat marker whose hold ended.
 - Ticket Hold is retired. New non-null `capacity_hold` writes are refused by
   Work, MCP and CLI, including old clients and bounded releases. Historical
   holds retain their reason and readiness effect until explicitly cleared with

@@ -750,6 +750,58 @@ node ${HELM_CLI} update --ticket "$SITTING" --note "closing the sitting" --statu
     expect(rev(e, ['status'])).not.toContain('SHARED SEAT');
   });
 
+  it('a restarted idle loop shows only the holds that are live now (H-2900)', async () => {
+    const e = setup(`[loops.seat-loop]
+workstream = "rev-test"
+cwd = "/tmp"
+runtime = "mock"
+mock_cmd = "true"
+`);
+    const dir = join(e.home, 'state', 'seat-loop');
+    mkdirSync(dir, { recursive: true });
+    // What a process drained during a sitting left behind, the sitting since closed.
+    writeFileSync(join(dir, 'SEAT_SHARED'), 'H-1886 held in this name by an attended session — claimed 0m ago\n');
+    writeFileSync(join(dir, 'IDLE'), '999999\n');
+    const start = () => spawn(process.execPath, ['--import', 'tsx', REV_CLI, 'run', 'seat-loop'], {
+      env: e.env, cwd: join(import.meta.dirname, '..'), stdio: 'ignore',
+    });
+
+    let child = start();
+    try {
+      await waitUntil(() => !existsSync(join(dir, 'SEAT_SHARED')), 'the stale marker to clear');
+      expect(rev(e, ['status'])).not.toContain('SHARED SEAT');
+    } finally {
+      await stop(child);
+    }
+
+    const sitting = (helm(e, ['create', '--title', 'The sitting', '--body', 'held by an attended session sharing the name', '--workstream', 'rev-test', '--type', 'ops', '--assignee', 'seat-loop']) as { id: string }).id;
+    const desk = '{"name":"seat-loop","kind":"agent","model":"claude-fable-5","version":"claude-code-2.1.221"}';
+    helm(e, ['update', '--ticket', sitting, '--note', 'claimed at the desk', '--status', 'in_progress'], desk);
+    // The marker that hold left, and a store that fails the restart's first read of it.
+    writeFileSync(join(dir, 'SEAT_SHARED'), 'the marker an earlier process left\n');
+    const proxy = join(e.home, 'seat-check-proxy.mjs');
+    writeFileSync(proxy, `import { existsSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+const failed = ${JSON.stringify(join(e.home, 'seat-check-failed'))};
+if (process.argv[2] === 'seat-check' && !existsSync(failed)) { writeFileSync(failed, ''); process.exit(1); }
+process.exit(spawnSync(process.execPath, [${JSON.stringify(HELM_CLI)}, ...process.argv.slice(2)], { stdio: 'inherit' }).status ?? 1);
+`);
+    const roster = join(e.home, 'roster.toml');
+    writeFileSync(roster, readFileSync(roster, 'utf8').replace(HELM_CLI, proxy));
+    child = start();
+    try {
+      // Absent would mean the failed read cleared a hold that is still real.
+      await waitUntil(() => !existsSync(join(dir, 'SEAT_SHARED')) || readFileSync(join(dir, 'SEAT_SHARED'), 'utf8').includes(sitting), 'the live hold to show');
+      expect(readFileSync(join(dir, 'events.log'), 'utf8')).toMatch(/seat-check-failed/);
+      expect(rev(e, ['status'])).toContain(`SHARED SEAT: seat-loop works on beside ${sitting}`);
+      helm(e, ['update', '--ticket', sitting, '--note', 'closed at the desk', '--status', 'done', '--completion-category', 'maintenance', '--completion-summary', 'Closed by a test fixture.', '--evidence-kind', 'other', '--evidence-ref', 'desk'], desk);
+      await waitUntil(() => !existsSync(join(dir, 'SEAT_SHARED')), 'the ended hold to clear');
+      expect(rev(e, ['status'])).not.toContain('SHARED SEAT');
+    } finally {
+      await stop(child);
+    }
+  });
+
   it('a note-only session is not production — the loop idles instead of running on (H-412)', async () => {
     // The exact shape that cost the most: an agent finds nothing actionable,
     // records that honestly, and ends. Before the advancing check that note

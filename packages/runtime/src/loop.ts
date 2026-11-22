@@ -103,8 +103,9 @@ function tryActorActivity(g: GlobalConfig, l: LoopConfig, sinceSeq: number): num
 
 /** The tickets another live session — an attended sitting, a subagent —
  *  holds in this loop's name. Best-effort: Helmo's session fence is
- *  what protects them, so a failed read reports none and the loop works on. */
-function readForeignHolds(g: GlobalConfig, l: LoopConfig): ForeignHold[] {
+ *  what protects them, so a failed read (null) is taken as none by launches
+ *  and wakes; only the marker keeps what it last knew (H-2900). */
+function readForeignHolds(g: GlobalConfig, l: LoopConfig): ForeignHold[] | null {
   try {
     const holds = seatHolds(g, l).map((h) => ({
       ticketId: h.ticket_id,
@@ -114,7 +115,7 @@ function readForeignHolds(g: GlobalConfig, l: LoopConfig): ForeignHold[] {
     return foreignHolds({ holds, sessions: l.peer_sessions ?? [seatId(l)], staleSeconds: g.seat_stale_seconds });
   } catch (e) {
     logEvent(l.name, 'seat-check-failed', String(e).slice(0, 200));
-    return [];
+    return null;
   }
 }
 
@@ -122,7 +123,7 @@ function readForeignHolds(g: GlobalConfig, l: LoopConfig): ForeignHold[] {
  *  session's are taken out; the read is skipped when there are none. */
 function ownHeldWork(g: GlobalConfig, l: LoopConfig, w: WakeCheck, restart: boolean): WakeCheck {
   const signals = (w.newly_ready_ids?.length ?? 0) + (restart && (w.held_count ?? 0) > 0 ? 1 : 0);
-  return signals ? withoutHolds(w, readForeignHolds(g, l).map((h) => h.ticketId)) : w;
+  return signals ? withoutHolds(w, (readForeignHolds(g, l) ?? []).map((h) => h.ticketId)) : w;
 }
 
 // Steering is numbers in fixed wording (H-1186): the budget figures from the
@@ -240,10 +241,33 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
   let durWindow: number[] = [];
   let tAvg = 0;
   let firstPoll = true; // restart pickup: see the wake gate below (H-426)
-  let sharedWith = ''; // which tickets another live session holds in this name, as last logged
+  // Which tickets another live session holds in this name, as last logged;
+  // null until read when an earlier process left a marker (H-2900).
+  let sharedWith: string | null = sHas(l.name, 'SEAT_SHARED') ? null : '';
   let sessionHeld = false; // dead launch's session still running: same, per hold (H-685)
   let claimUnanswered = false; // a claim awaiting Helmo's answer: same, per wait (H-686)
   const lineage = ancestryStamp();
+
+  const refreshShared = (): ForeignHold[] => {
+    const shared = readForeignHolds(g, l);
+    if (!shared) return [];
+    // Logged once per change in who holds what, not per poll; the age ticks.
+    const sharedKey = shared.map((h) => `${h.ticketId}:${h.claimSession ?? ''}`).join(',');
+    if (sharedKey !== sharedWith) {
+      const reason = foreignHoldsReason(shared);
+      if (reason) {
+        sSet(l.name, 'SEAT_SHARED', reason);
+        logEvent(l.name, 'seat-shared', reason);
+        console.log(`rev: '${l.name}' working on beside another live session in this name — ${reason}.`);
+      } else {
+        sClear(l.name, 'SEAT_SHARED');
+        logEvent(l.name, 'seat-clear');
+      }
+      sharedWith = sharedKey;
+    }
+    return shared;
+  };
+  if (sharedWith === null) refreshShared(); // an idle or parked loop may not reach the launch gate for days
 
   // Bounded runs and the iteration ceiling. A helper because an iteration can
   // now end before a session is ever spent: the launch gate below refuses one.
@@ -336,6 +360,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         await sleep(g.poll_seconds);
         continue;
       }
+      if (sharedWith !== '') refreshShared(); // holds can end while the loop idles
       const w = ownHeldWork(g, l, polled, firstPoll && poolWorker(l));
       // All loops wake on motion only (H-426; store-wide since H-92): ready_count
       // is a standing property, not motion, so a loop that declines a ticket and
@@ -426,24 +451,10 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     // worker of a role while its operator sat with it. So the loop works on
     // and leaves exactly those tickets alone: Helmo refuses its writes to
     // them, its prompt names them, and they are not its held work.
-    const shared = readForeignHolds(g, l);
+    const shared = refreshShared();
     const before = withoutHolds(polled, shared.map((h) => h.ticketId));
     // A SEAT_HELD left by an older process stands no one down now.
     sClear(l.name, 'SEAT_HELD');
-    // Logged once per change in who holds what, not per poll; the age ticks.
-    const sharedKey = shared.map((h) => `${h.ticketId}:${h.claimSession ?? ''}`).join(',');
-    if (sharedKey !== sharedWith) {
-      const reason = foreignHoldsReason(shared);
-      if (reason) {
-        sSet(l.name, 'SEAT_SHARED', reason);
-        logEvent(l.name, 'seat-shared', reason);
-        console.log(`rev: '${l.name}' working on beside another live session in this name — ${reason}.`);
-      } else {
-        sClear(l.name, 'SEAT_SHARED');
-        logEvent(l.name, 'seat-clear');
-      }
-      sharedWith = sharedKey;
-    }
     // Workflow launch admission (H-2561): the last gate before a session is
     // spent. A ticket bound to a workflow attempt may only be started once its
     // requirements have passed, and the check, the admission record and the

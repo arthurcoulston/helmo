@@ -152,7 +152,32 @@ export interface TestResultInput {
 export interface UpdateResult {
   ticket: Ticket;
   warnings: string[];
+  /** Notes other actors wrote on this ticket since the writer's own claim
+   *  (H-2946). Present only when there is at least one. */
+  notes_since_claim?: NotesSinceClaim;
 }
+
+export interface ForeignNote {
+  event_id: number;
+  ts: string;
+  actor: { name: string; kind: string; session?: string };
+  note: string;
+  truncated?: true;
+}
+
+export interface NotesSinceClaim {
+  claimed_at: string;
+  notes: ForeignNote[];
+  /** Older foreign notes in the window that this bounded list leaves out. */
+  omitted: number;
+}
+
+// A held ticket's notes from other actors are the one write a claimant has no
+// other way to see: a state read carries the body and last answer, not the
+// event log (H-2946, from H-2932's missed scope correction). Bounded so a busy
+// ticket cannot flood every checkpoint response.
+const FOREIGN_NOTES_MAX = 5;
+const FOREIGN_NOTE_CHARS = 1200;
 
 export const HYGIENE_CHECKS = [
   'stale_claim', 'done_without_evidence', 'phantom_block', 'aging_question',
@@ -5303,8 +5328,49 @@ export class Store {
           && actor.generation && actor.session) {
         this.db.prepare('INSERT OR REPLACE INTO execution_claims (ticket_id, session, generation, created_at) VALUES (?, ?, ?, ?)').run(t.id, actor.session, actor.generation, ts);
       }
-      return { ticket: after, warnings };
+      const foreign = t.status === 'in_progress' ? this.notesSinceClaim(t.id, actor, seq) : null;
+      return foreign ? { ticket: after, warnings, notes_since_claim: foreign } : { ticket: after, warnings };
     }).immediate();
+  }
+
+  /** Notes written on a held ticket by anyone but its claimant, since the
+   *  claim and before `beforeSeq` (H-2946). Null unless `actor` is the
+   *  claimant — a note-only write by someone else gets nothing back — or when
+   *  no foreign note exists, so the ordinary response is unchanged. "Own" is
+   *  the claim actor's name and session together: two seats of one role, or a
+   *  desk beside a loop, share a name but not a session. Metering is excluded. */
+  private notesSinceClaim(ticketId: string, actor: Actor, beforeSeq: number): NotesSinceClaim | null {
+    const claim = this.db.prepare(
+      `SELECT seq, ts, actor FROM events WHERE ticket_id = ? AND seq < ?
+         AND ((event_type = 'updated' AND json_extract(payload, '$.diffs.status.to') = 'in_progress')
+           OR (event_type = 'created' AND json_extract(payload, '$.status') = 'in_progress'))
+       ORDER BY seq DESC LIMIT 1`,
+    ).get(ticketId, beforeSeq) as { seq: number; ts: string; actor: string } | undefined;
+    if (!claim) return null;
+    const holder = JSON.parse(claim.actor) as Actor;
+    const same = (a: Actor) => a.name === actor.name && (a.session || '') === (actor.session || '');
+    if (!same(holder)) return null;
+    const rows = this.db.prepare(
+      `SELECT seq, ts, actor, json_extract(payload, '$.note') AS note FROM events
+        WHERE ticket_id = ? AND seq > ? AND seq < ? AND event_type != 'spend'
+          AND json_extract(payload, '$.note') IS NOT NULL
+        ORDER BY seq`,
+    ).all(ticketId, claim.seq, beforeSeq) as { seq: number; ts: string; actor: string; note: unknown }[];
+    const foreign = rows.flatMap((r) => {
+      const who = JSON.parse(r.actor) as Actor;
+      if (same(who) || typeof r.note !== 'string' || !r.note.trim()) return [];
+      const long = r.note.length > FOREIGN_NOTE_CHARS;
+      const note: ForeignNote = {
+        event_id: r.seq, ts: r.ts,
+        actor: { name: who.name, kind: who.kind, ...(who.session ? { session: who.session } : {}) },
+        note: long ? `${r.note.slice(0, FOREIGN_NOTE_CHARS)}…` : r.note,
+        ...(long ? { truncated: true as const } : {}),
+      };
+      return [note];
+    });
+    if (!foreign.length) return null;
+    const notes = foreign.slice(-FOREIGN_NOTES_MAX);
+    return { claimed_at: claim.ts, notes, omitted: foreign.length - notes.length };
   }
 
   /** Attribute metered spend to a ticket. Unlike updateTicket this accepts

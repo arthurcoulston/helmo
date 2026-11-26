@@ -362,6 +362,7 @@ export function buildServer(
         `Putting work down unfinished: set status "open". That releases your claim but keeps the ticket reserved for the seat it was routed to, so your next session finds it in its own ready queue — you do not have to be the same session to be the same worker. If you are genuinely done with it and anyone should be able to take it, say so: handoff_to "" clears the named receiver. In a seated workstream Helmo routes it to that stream's seat; in an unseated workstream it returns to the shared pool.\n\n` +
         `Handing off to another agent: set handoff_to with a note saying what you did and what the receiver should do. This releases your claim and reserves the ticket for them; they'll find it via their own list call. Helmo records the pass; making the receiving agent run is your harness's job. Use handoff for round trips (builder→reviewer→builder) on one piece of work; if the delegated work is its own deliverable, create a linked ticket instead.\n\n` +
         `Stopping well: when the marginal value of continuing drops — ask "what did the last stretch of work actually buy, and who is waiting for more?" — close the ticket with the residual loose ends documented in the body rather than pushing on. Closing at diminishing returns is a success state, not a failure. If the workstream discloses a budget, treat it as the plan: front-load the highest-value work, and when it is spent, close out honestly instead of continuing quietly.\n\n` +
+        `Notes from others: while you hold the claim, the response carries 'notes_since_claim' whenever anyone else has noted the ticket since you claimed it — often a scope correction. Read it before you close, and act on it.\n\n` +
         `Do NOT use this to ask the human anything — use helmo_return_to_human, which exists for that.`,
       inputSchema: strict({
         ticket_id: z.string(),
@@ -412,8 +413,8 @@ export function buildServer(
     },
     async ({ actor, ...input }) => {
       try {
-        const { ticket, warnings } = store.updateTicket(resolveActor(actor as Actor | undefined), { ...input, capacity_hold: input.capacity_hold as CapacityHold | null | undefined, ticket_id: local(input.ticket_id) });
-        return ok(compact(ticket), warnings);
+        const { ticket, warnings, notes_since_claim } = store.updateTicket(resolveActor(actor as Actor | undefined), { ...input, capacity_hold: input.capacity_hold as CapacityHold | null | undefined, ticket_id: local(input.ticket_id) });
+        return ok(notes_since_claim ? { ...compact(ticket), notes_since_claim } : compact(ticket), warnings);
       } catch (e) {
         return fail(e);
       }

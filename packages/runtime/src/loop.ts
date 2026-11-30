@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { stateDir, tokenLogPath } from './config.js';
 import { LaunchAdmission, LaunchClaim, WakeCheck, WorkstreamInfo, actorActivity, actorSelfSpend, actorTickets, escalateBlocked, escalateSilentDeclines, launchAdmit, launchClaim, launchId, launchQuarantine, launchReceipt, launchRevalidate, openEscalation, poolWorker, readyTicketIds, recordSpend, releaseClaim, releaseSetMoved, scopeLabel, seatHolds, seatId, seatName, seatStreams, ticketState, ticketStatus, wakeCheck, withoutHolds, workstreamInfo } from './helm.js';
 import { burnWindow, markBurnFloor, recentCosts } from './burn.js';
-import { exhaustedLimit, pollUsage, readCodexUsage, readUsage, refreshCodexUsage, refreshFor, usageForModel } from './usage.js';
+import { exhaustedLimit, pollUsage, readCodexUsage, readingMaxAgeMs, readUsage, refreshCodexUsage, refreshFor, usageForModel } from './usage.js';
 import { anomalyDecide, capacityDecide, planPointsConsumed } from './capacity.js';
 import { choiceExhausted, selectRun } from './routing.js';
 import { usesClaudeApi } from './claude-api.js';
@@ -528,8 +528,9 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         );
         return ordered.map((c) => ({
           choice: c,
-          snapshot: c.runtime === 'mock' ? null : usageForModel(providerUsage()[c.runtime], c.model),
+          snapshot: c.runtime === 'mock' ? null : usageForModel(providerUsage()[c.runtime], c.model, Date.now(), readingMaxAgeMs(c.runtime)),
           refreshed: false,
+          maxAgeMs: readingMaxAgeMs(c.runtime),
         }));
       };
       let capacities = capacityChoices();

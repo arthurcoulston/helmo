@@ -39,6 +39,7 @@ export interface ChoiceCapacity {
   choice: RunChoice;
   snapshot: UsageSnapshot | null;
   refreshed: boolean;  // a refresh has already been attempted for it this iteration
+  maxAgeMs?: number;   // how old its last good read may be (readingMaxAgeMs); default the poll window
 }
 
 export type CapacityDecision =
@@ -127,7 +128,7 @@ export function capacityDecide(c: {
   for (const cc of c.choices) {
     // A Claude API choice is metered per request, not by subscription bars.
     if (usesClaudeApi(cc.choice)) available.push(cc);
-    else if (snapshotStale(cc.snapshot, now)) stale.push(cc);
+    else if (snapshotStale(cc.snapshot, now, cc.maxAgeMs)) stale.push(cc);
     else if (outBars(cc.snapshot!, pct).length && !hasSpendableCredits(cc.snapshot)) {
       // A last good read kept across a failed poll may let a loop run, never
       // park it: out bars the latest poll could not confirm take the grace path.

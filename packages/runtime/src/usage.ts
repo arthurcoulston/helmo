@@ -218,8 +218,8 @@ export function lastGoodReadUsable(s: UsageSnapshot | null, now = Date.now(), ma
  *  good read is inside the window, whether or not a later poll failed; the
  *  `stale` flag rides along so callers that must not wait on it still see it. A Fable-only cap must
  *  never take Sonnet/Opus (or a small probe) out of service. */
-export function usageForModel(s: UsageSnapshot | null, model: string, now = Date.now()): UsageSnapshot | null {
-  if (!s || !lastGoodReadUsable(s, now)) return null;
+export function usageForModel(s: UsageSnapshot | null, model: string, now = Date.now(), maxAgeMs = USAGE_MAX_AGE_MS): UsageSnapshot | null {
+  if (!s || !lastGoodReadUsable(s, now, maxAgeMs)) return null;
   const tokens = model.toLowerCase().split(/[^a-z0-9]+/);
   const limits = s.limits.filter((l) => {
     if (!Number.isFinite(l.percent) || l.percent < 0 || !l.resets_at || Date.parse(l.resets_at) <= now || !Number.isFinite(Date.parse(l.resets_at))) return false;
@@ -250,6 +250,19 @@ export function headroomRate(s: UsageSnapshot | null, model: string, atPercent =
 // rollout file under $CODEX_HOME/sessions, so the freshest numbers are read
 // off disk after each run and parked in usage-codex.json in the same parsed
 // shape the Claude snapshot uses. Verified against codex-cli 0.150.1 (H-479).
+
+/** How long a provider's last good read may gate capacity (H-2972). Claude is
+ *  polled, so an old read means the poll is failing and the 30-minute window
+ *  applies. Codex is run-sampled: its bars are only read when a Codex run
+ *  writes a rollout, and `refreshCodexUsage` already lifts every local run's
+ *  reading. An idle Codex account therefore always has an "old" read, and
+ *  aging it out made a Codex fallback unreachable exactly when the scheduled
+ *  provider was unreadable — the bar sat at 0% while the loop waited. Its read
+ *  stays usable until its own windows reset (`usageForModel` drops expired
+ *  bars); use elsewhere is caught by the run's own rate-limit handling. */
+export function readingMaxAgeMs(runtime: string): number {
+  return runtime === 'codex' ? Number.POSITIVE_INFINITY : USAGE_MAX_AGE_MS;
+}
 
 export function codexUsagePath(): string {
   return join(revHome(), 'usage-codex.json');

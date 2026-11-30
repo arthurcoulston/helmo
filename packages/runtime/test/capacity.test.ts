@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { anomalyDecide, capacityDecide, dollarGateApplies, effectiveExhaustedPercent, planPointsConsumed, snapshotStale } from '../src/capacity.js';
 import { RunChoice } from '../src/types.js';
-import { UsageSnapshot } from '../src/usage.js';
+import { readingMaxAgeMs, usageForModel, UsageSnapshot } from '../src/usage.js';
 
 const NOW = Date.parse('2026-09-29T08:00:00.000Z');
 
@@ -261,6 +261,26 @@ describe('capacityDecide — stale or missing telemetry (matrix 5)', () => {
     expect(snapshotStale(kept(31 * 60_000), NOW)).toBe(true);
     // Never a good read: the failure stamped its own time and carried no bars.
     expect(snapshotStale({ fetched_at: new Date(NOW).toISOString(), stale: true, limits: [] }, NOW)).toBe(true);
+  });
+
+  it('falls back to an idle Codex whose last run-sampled read is hours old (H-2972)', () => {
+    // 2026-11-30: Claude unreadable past the grace, Codex weekly at 0% read 15h
+    // earlier because no Codex run had happened since. The loop waited.
+    const idleCodex = snap([0], [24 * 6], 15 * 3_600_000);
+    const choices = [
+      { choice: claude, snapshot: null, refreshed: true, maxAgeMs: readingMaxAgeMs('claude') },
+      { choice: codex, snapshot: usageForModel(idleCodex, codex.model, NOW, readingMaxAgeMs('codex')), refreshed: true, maxAgeMs: readingMaxAgeMs('codex') },
+    ];
+    expect(capacityDecide({ choices, isLoopRun: true, staleIterations: 6, thresholds, nowMs: NOW }))
+      .toMatchObject({ act: 'switch', on: codex });
+    // Without the run-sampled window it is the incident: every choice unreadable.
+    const polled = choices.map((c) => ({ ...c, snapshot: usageForModel(idleCodex, c.choice.model, NOW), maxAgeMs: undefined }));
+    expect(capacityDecide({ choices: polled, isLoopRun: true, staleIterations: 6, thresholds, nowMs: NOW }))
+      .toMatchObject({ act: 'wait' });
+    // A Codex window that has since reset is no read at all.
+    expect(usageForModel(snap([0], [-1], 15 * 3_600_000), codex.model, NOW, readingMaxAgeMs('codex'))).toBeNull();
+    // Claude stays on the poll window.
+    expect(readingMaxAgeMs('claude')).toBe(30 * 60_000);
   });
 
   it('does not count a 429 after a recent good read toward the unreadable streak (H-740)', () => {

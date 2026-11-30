@@ -1092,6 +1092,15 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   `composition/1` remains readable and retains its single-repository shape;
   cross-repository locks must declare `/2` so an old reader refuses them
   instead of silently reading every layer from the default repository.
+  GP H-2976 adds `composition/3`: `/2` plus `deliver: {path, front_matter}`,
+  for a document a harness reads by a fixed path (a repository's AGENTS.md)
+  rather than through a roster list. Upgrade also writes that ONE file: the
+  declared front matter, then every layer output's body in layer order, one
+  blank line apart. The release records its path and sha256; inspect reports
+  it, upgrade refuses a hand edit to it, and rollback rewrites it only when it
+  recomposes to the recorded bytes. The first release overwrites whatever was
+  at the path, so its rollback is git's. `deliver` needs `/3` so an older
+  reader refuses rather than leaving the delivered file stale.
 
 - `context-acquired.ts` — where an ACQUIRED input in a context came from
   (R-56 H-3818). A run's context is three different things wearing one shape:

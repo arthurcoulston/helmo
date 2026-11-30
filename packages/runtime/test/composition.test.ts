@@ -259,6 +259,49 @@ describe('composition', () => {
     expect(inspect(lockPath).findings.join()).toContain('uncommitted changes');
   });
 
+  it('delivers one file at a fixed path, guards it and rolls it back with its layers (GP H-2976)', () => {
+    const deliver = { path: '../../../AGENTS.md', front_matter: { cap_tokens: 200, authority: 4 } };
+    const legacy = lock({ deliver });
+    put('agents/builder/composition/harness.lock.json', JSON.stringify(legacy, null, 2));
+    commit('deliver on an old format');
+    expect(refusal(() => upgrade(lockPath)).join()).toContain('deliver requires composition/3');
+    put('agents/builder/composition/harness.lock.json', JSON.stringify(lock({ format: 'composition/3', deliver }), null, 2));
+    put('AGENTS.md', '# the hand-written file this replaces\n');
+    commit('deliver');
+    const first = upgrade(lockPath, { ticket: 'H-2976' });
+    const one = '---\ncap_tokens: 200\nauthority: 4\n---\n\n# Builder\n\nShared role text.\n\n## Home\n\nRead the shared memory.\n\n## Boundaries\n\nNo sovereign writes.\n\n# Harness silo\n\nYou own the fleet.\n';
+    expect(read('AGENTS.md')).toBe(one);
+    expect(first.delivered!.path).toBe('../../../AGENTS.md');
+    // The layer outputs keep their own front matter; only the delivered file drops it.
+    expect(read('agents/builder/composition/harness/PROFILE.md')).toBe(PROFILE);
+    const r = inspect(lockPath);
+    expect(r.state).toBe('current');
+    expect(r.delivered!.state).toBe('intact');
+    expect(renderInspection(r)).toContain('Delivered file');
+    expect(upgrade(lockPath).unchanged).toBe(true);
+    // A hand edit to the delivered file is reported and never overwritten.
+    writeFileSync(join(repo, 'AGENTS.md'), `${one}hand edit\n`);
+    expect(inspect(lockPath).state).toBe('broken');
+    expect(refusal(() => upgrade(lockPath)).join()).toContain('edited by hand');
+    writeFileSync(join(repo, 'AGENTS.md'), one);
+    // A layer change reaches the delivered file only on upgrade, and rollback restores it.
+    put('agents/builder/silos/harness.md', SILO.replace('fleet', 'fleet and tooling'));
+    commit('silo change');
+    expect(read('AGENTS.md')).toBe(one);
+    upgrade(lockPath);
+    expect(read('AGENTS.md')).toContain('fleet and tooling');
+    const back = rollback(lockPath);
+    expect([back.from, back.release]).toEqual([2, 1]);
+    expect(read('AGENTS.md')).toBe(one);
+    expect(inspect(lockPath).state).toBe('upgrade_available');
+  });
+
+  it('refuses a delivered path that is also a layer output', () => {
+    put('agents/builder/composition/harness.lock.json', JSON.stringify(lock({ format: 'composition/3', deliver: { path: 'harness/PROFILE.md', front_matter: { cap_tokens: 1 } } }), null, 2));
+    commit('colliding deliver');
+    expect(refusal(() => upgrade(lockPath)).join()).toContain('is also a layer output');
+  });
+
   it('refuses to compose private memory', () => {
     const l = lock();
     l.layers.push({ id: 'mem', source: 'agents/builder/memory/MEMORY.md', role: 'skill', kind: 'local', owner: 'builder', reason: 'x' });

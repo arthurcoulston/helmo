@@ -11,44 +11,216 @@ consolidation imported still carried that release's notes under "Unreleased";
 this is the published wording, which is two entries and one commit reference
 longer.
 
-## Unreleased — 4.0.0
+## v4.0.0 — release candidate
 
-- Rev `status` no longer reports READY WITHOUT PROGRESS, or records a stall
+This cut takes a consumer from v2.0.0 to v4.0.0 in one step. It contains the
+66 commits listed at the end of this section. Version 3.0.0 was a numbered
+boundary on the company installation's own line and was never tagged or
+published. Its changes are here, and the upgrade from v2.0.0 crosses both
+boundaries at once. The major version comes from narrowed and changed writes
+(see [VERSIONING.md](VERSIONING.md), "Version 3.0 boundary" and "Version 4.0
+boundary"). It does not change the product's development stage.
+
+### Breaking changes and upgrade steps
+
+- **This upgrade is one-way.** `packages/runtime/MIGRATION.json` declares
+  `data_compatibility: one_way` and `rollback.supported: false`. Work gains a
+  nullable `tickets.obstacle` column, and holds keep an explicit kind. v2.0.0
+  code ignores obstacles and clears holds when priority changes, so it would
+  start or misqueue work that this release recorded as blocked. Selecting
+  v2.0.0 code again is not a rollback. To go back, restore the Work and
+  Roadmap stores, the Runtime roster, controls and release selection from one
+  coherent backup taken in a stopped window before the upgrade. Keep the
+  post-upgrade stores separately for reconciliation. The steps are in
+  [INSTALLATIONS.md](INSTALLATIONS.md#upgrading-from-v200-to-v400).
+
+- **Stop every old writer before the first v4 command opens the
+  installation**, including attended MCP servers. A mixed old/new fleet is
+  unsafe. Old code can create holds and ignores obstacles. MCP clients receive
+  the new schemas only after their server restarts.
+
+- **Ticket Hold is retired for new writes.** Any non-null `capacity_hold` on
+  `helmo_update_ticket`, `helmo-cli update --capacity-hold` or the store is
+  refused, and so are bounded releases sent by older clients. Existing holds
+  keep their reason and their readiness effect. `capacity_hold: null` still
+  clears one under its recorded disposition, and the migration clears none of
+  them. Use `depends_on` for a real prerequisite, `obstacle` for a concrete
+  impediment, and `not_before` for a date (GP H-2610).
+
+- **A priority change no longer clears a hold.** Before 3.0, reprioritizing
+  released a held ticket. Release a hold explicitly instead.
+
+- **Ended-claim repair takes an obstacle instead of a hold.** The Runtime's
+  STOPped ended-claim repair now requires `obstacle {reason, resume_when,
+  owner?}` where it took `hold {reason, provenance, reconsider_when}`. Its
+  STOP, process, journal and exclusive-claim checks still apply. It neither
+  resumes the worker nor clears STOP.
+
+- **Workflow admission refuses a rejected or cancelled attempt.** A reclaim
+  used to set a rejected attempt back to running. Attempts that advanced keep
+  their round trips (GP H-2521).
+
+- **The MCP tool schemas declare a different dialect.** The stdio servers moved
+  to the v2 MCP SDK. Tool names, descriptions and argument keys are unchanged,
+  but `inputSchema.$schema` now names JSON Schema 2020-12 instead of draft-07.
+  The `execution: {taskSupport: "forbidden"}` field is also gone, because
+  leaving it out already means no task support. A client that pins either
+  stamp will notice. [COMPATIBILITY.md](COMPATIBILITY.md#which-mcp-protocol-revision-the-servers-speak)
+  has the full comparison (GP H-2531).
+
+### Added
+
+- **Prerequisites, obstacles and readiness explanations.** Creating a ticket
+  accepts `depends_on: [A]`, and `helmo_link_tickets` accepts
+  `type: "depends_on"`. Both are spellings of the legacy `blocks` edge, which
+  keeps its direction, data and removal. Reads add `depends_on` beside the
+  unchanged `deps`. An `obstacle {reason, resume_when, owner?}` records a real
+  impediment, independent of dates, human requests and dependencies; clear it
+  with `obstacle: null` and a note. Omitting the owner makes the assignee the
+  owner. `helmo_explain_readiness` and
+  `helmo-cli explain --ticket H-n` return a bounded prerequisite graph with
+  its actionable ends, underway owners, multiple causes, historical cycles
+  and unknowns. The ordinary ready query remains the authority. The CLI also
+  gains `link` and `update --obstacle` (GP H-2610).
+- **Both MCP protocol eras.** `helmo-mcp`, `roadmap-mcp` and `helmo mcp` now
+  answer the 2025-11-25 `initialize` handshake (and older revisions such as
+  2025-06-18) and the 2026-07-28 `server/discover` envelope from one process.
+  `helmo mcp` now enforces the tool-input element ceiling, which it lacked
+  before. The Streamable HTTP surface remains 2025-11-25 only (GP H-2531,
+  GP H-2524).
+- **Informational notices.** `helmo_raise_notice` pins a fact for the operator
+  to a ticket. It adds no event, so claims, readiness and wakes are untouched,
+  and the notice outlives the ticket closing. The Work page shows unseen
+  notices under "For your information" with a Seen button. Seen means seen,
+  never approved. `helmo_acknowledge_notice` is withheld from unattended
+  `rev:` sessions. CLI: `notices`, `notice-raise`, `notice-ack` (GP H-2526,
+  GP H-2537).
+- **Harness friction reports.** `helmo_report_friction` records an unexpected
+  tool, permission, harness or context behavior. It writes no event and wakes
+  no worker. `helmo_triage_friction` and `helmo-cli friction` page an owner
+  inbox, where each report can be linked, dismissed or promoted to a ticket
+  (GP H-2523).
+- **A recent-work survey.** `helmo_recent_work` lists the newest completions,
+  or with `mode: "changed"` changes of any status, grouped by roadmap project.
+  It gives one short line per ticket, bounded at 100, with exact counts and a
+  cursor. The store-wide Rev draw points its seat at it (GP H-2710).
+- **Recurring templates can be paused, and they explain how they run.** A
+  template's own future `not_before` pauses it without retiring it. When the
+  date passes, exactly one catch-up instance spawns. An obstacle marks it
+  degraded, and it keeps spawning. Every template read carries a derived
+  `recurrence` readout: state, next due, any pending slot and what holds it,
+  served, missed, cancelled and live counts, measured cost and recent
+  instances. Nothing new is stored (GP H-2744).
+- **`question_fingerprint` on a ticket read** with a pending question or
+  action. This is the value `helmo_withdraw_human_return` requires (GP H-2900).
+- **`notes_since_claim` on `helmo_update_ticket`.** When the caller holds the
+  claim and someone else has noted the ticket since, the response carries the
+  newest five of those notes. Otherwise the response is unchanged (GP H-2946).
+- **Workflow administration through `helmo-cli`.** `workflow-install`
+  (versioned with `--after`), `workflow-run-start`, `workflow-attempt-create`,
+  `workflow-requirement-add`, `workflow-manifest-add`, `workflow-outcome`,
+  `workflow-retry`, `workflow-cancel` and the read-only `workflow-show`. The
+  administrator is the environment's `HELMO_ACTOR` acting as a human or
+  orchestrator outside any Rev session. There is no MCP tool, and a store
+  belonging to another installation is refused. See
+  `packages/work/WORKFLOW-ADMIN.md` (GP H-2521).
+- **Pinned context composition.** `rev composition inspect|upgrade|rollback
+  --lock <file>` pins a seat's constitution and skills as layers at exact
+  commits and writes the files the roster reads. Rollback restores only bytes
+  it recorded. `composition/2` pins each layer to its own repository, and
+  `composition/3` can deliver a single file at a fixed path, such as a
+  repository's `AGENTS.md`. Hand edits, uncommitted sources and memory
+  layered as context are refused (GP H-2520, GP H-2536, GP H-2976).
+- **Context tracing.** `rev context-trace <seat> --launch <id> --reached`
+  reports, for each configured source, whether it reached the session, how
+  much of it, at which version and whether it was still present at the last
+  call. `--before` and `--actions` answer the same question for one tool
+  action, including nested Codex actions and across context compaction. The
+  context viewer renders retained Codex tool inputs and recovers Claude
+  transcript messages by native hash. Absence is claimed only from a complete
+  record; otherwise it is reported as unknown (GP H-2518, GP H-2587,
+  GP H-2588, GP H-2595).
+- **Interrupting one launch.** `rev team interrupt <worker> --launch <id>
+  --installation <name>` stops one exact active launch through its owning
+  runner. STOP is kept in place before any signal is sent, and the command
+  succeeds only when the session group is confirmed gone (GP H-2630).
+- **An optional ticket workspace adapter.** A roster worker may name
+  `workspace_runner`, an argv with an absolute executable, to allocate and
+  release a per-ticket workspace. None is enabled by default. Allocation
+  failures are reported by cause (GP H-2619, GP H-2668).
+- **`REV_HELMO_VIEW_REMOTE_URL`** binds the remote Work link shown in health
+  and Runtime data. The generated link remains the fallback (GP H-2577).
+
+### Behavior changes
+
+- Rev `status` no longer reports READY WITHOUT PROGRESS, or opens a stall
   episode, for work queued behind a worker that is running another launch. A
-  free eligible worker still makes it a stall.
-- Reading a ticket with a pending question or action returns
-  `question_fingerprint`, the value `helmo_withdraw_human_return` requires.
-  A restarted or idle Rev loop clears a shared-seat marker whose hold ended.
-- Ticket Hold is retired. New non-null `capacity_hold` writes are refused by
-  Work, MCP and CLI, including old clients and bounded releases. Historical
-  holds retain their reason and readiness effect until explicitly cleared with
-  null under the recorded disposition; priority changes do not clear them.
-  Ordinary and resumed Rev prompts use prerequisites or concrete obstacles.
-  STOPped ended-claim repair now requires an explicit obstacle, preserving its
-  exact process/journal and exclusive-claim safeguards.
-- `helmo_recent_work` surveys the newest completions (or, with
-  `mode: "changed"`, changes of any status) selected by time, grouped by
-  roadmap project with unattached work kept, one short line per ticket: the
-  recorded completion account as `outcome`, else the `title`. Bounded at 100
-  with `matched`, `omitted_older` and a `next_cursor`. The store-wide Rev draw
-  now tells its seat to use it before opening individual tickets (GP H-2710).
+  free eligible worker still makes it a stall (GP H-2905).
+- A restarted or idle loop clears a shared-seat marker whose hold ended
+  (GP H-2900).
+- A process probe the OS denies is reported as unknown rather than absent.
+  Stall records and occupied markers are kept, and no signal is authorized on
+  an unknown owner. `rev redeploy` submits its request with that uncertainty
+  stated (GP H-2532, GP H-2554, GP H-2567).
+- A launch completes only after its process group is observed gone
+  (GP H-2619).
+- Launch prompts let a worker update records directly linked to its
+  assignment within standing grants, while other workers' claims stay
+  protected (GP H-2642). Fresh and resumed prompts direct blocked work to
+  prerequisites and obstacles rather than holds (GP H-2566, GP H-2610).
+- A Codex usage reading now gates until its own windows reset, so an idle
+  Codex fallback is no longer read as unreadable usage (GP H-2972).
+- A named provider whose runtime differs from its name now joins its host
+  record correctly, and the context inventory lists empty polls apart from
+  unjoined runs (GP H-2845, GP H-2702).
+- **Work page.** Upcoming work is shown as an always-visible dependency tree,
+  prerequisites first and one row per ticket, within the restored categories.
+  Ready shows dependency waits. Date-only waits sit in Scheduled, soonest
+  first. The backlog shows routing and can be filtered by lane, with header
+  counts that match (GP H-2602, GP H-2612, GP H-2658, GP H-2660).
+- Served Work and Overview documents read the ticket store once per request.
+  Overview no longer re-parses the event log for first claims. Finding a
+  stream's seat no longer sums the stream's spend, so creates and handoffs no
+  longer slow as a stream grows (GP H-1400, GP H-2505).
 
-## v3.0.0 — company installation, 2026-11-07
+### Fixes
 
-- Work agents can create and link `depends_on` prerequisites; the legacy
-  `blocks` edge, reads and removal keep their direction and behavior.
-- An explicit `obstacle {reason, resume_when, owner?}` records an actual
-  impediment independently of dates, human requests, dependencies and intentional
-  holds. Omit owner to use the assignee. Resolve with `obstacle: null` and a note.
-- `helmo_explain_readiness` and `helmo-cli explain` return bounded prerequisite
-  graphs, actionable ends, underway owners, multiple causes, historical cycles
-  and unknown information. The ordinary ready query remains the authority;
-  explicit legacy direct-claim exceptions are disclosed separately. Queue reads
-  remain compact. CLI also gains `link`, `update --obstacle` and `--capacity-hold`.
-- Stop old writers before adoption. Older Work code ignores obstacles and
-  clears holds on reprioritization; code-only rollback is unsafe. Recover the
-  coherent pre-adoption installation backup instead. Neither UI tab nor the
-  ticket lifecycle vocabulary changes.
+- Clicking Seen on the public Work page now reaches the notice route. A failed
+  request shows the server's status rather than a JSON parse error
+  (GP H-2537).
+
+### Company installation adapters
+
+These are Good Plumb's own supervisor passes. They run only while the
+`intake_preparation` opt-in is set, and other installations are unaffected:
+a refinement-preparation executor that is exclusive with the generic pass, a
+handoff that turns a client building request into one Builder assignment,
+per-project preparation inputs, research handoffs filed under the live
+client-work project, and publication of the intake agent after its result
+(GP H-2046, GP H-2129, GP H-2343, GP H-2394, GP H-2445).
+
+### Development
+
+The test wrapper loads a certified build when one matches the checkout. It
+ends leftover process groups and keeps TMPDIR short enough for tsx's socket.
+A live-floor check reads deployed Work documents. Browser proofs cover lanes
+and dependency rows. An offline direct-API worker experiment is kept, but none
+of it ships (GP H-2505, GP H-1400, GP H-2525). The checkout documents its
+remotes (GP H-2498).
+
+Commit coverage (v2.0.0 through the release source; this cut's own
+metadata commit excluded):
+`56a727c`, `8bc0dee`, `6bbdb24`, `2195c48`, `db803e5`, `6606184`,
+`e552d65`, `37b5194`, `f9f05de`, `38c984f`, `3745ff8`, `cffa010`,
+`bf402a0`, `9f57cbd`, `b153eb2`, `8b8f012`, `5af1d96`, `9e7f967`,
+`08e4e73`, `0d62587`, `599f049`, `62f006b`, `f48f2d3`, `57044b6`,
+`b6dcd9c`, `eff14cd`, `a1ea397`, `91e0755`, `63ee913`, `00480e3`,
+`e289a31`, `d8daf3e`, `3537160`, `b9d6a22`, `2a32d29`, `f98e57c`,
+`293c351`, `4da4ee2`, `33a6918`, `d1c22df`, `a566596`, `c0ba1dd`,
+`70dc3aa`, `bbd24bb`, `56b452b`, `4bde69b`, `4cc67c7`, `c94771a`,
+`a24ec0a`, `8bc948e`, `a78ec69`, `3e2a6aa`, `32a4a5b`, `c4552f1`,
+`694f003`, `53819de`, `27b4f81`, `fa41184`, `0b05088`, `4b1f9c5`,
+`f57c69f`, `c49e7a8`, `2d77af3`, `43288c6`, `475ee9a`, `d09921c`.
 
 ## v2.0.0 — 2026-11-04
 

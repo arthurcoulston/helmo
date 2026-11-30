@@ -29,6 +29,89 @@ three areas. Each area's own install identity and targeting:
   legacy keys and `--installation` assertion.
 - Runtime — `REV_HOME`, `HELMO_INSTALLATION`, the roster, and the service.
 
+## Upgrading from v2.0.0 to v4.0.0
+
+This is the route for an installation on the last published release. It crosses
+the 3.0 and 4.0 boundaries in one step, and **it is one-way**. Read the
+[changelog](CHANGELOG.md) breaking section first. The sections below on 3.0 and
+4.0 explain each boundary on its own.
+
+Before the window:
+
+- **Build the release directory and copy in its declaration.** Check out the
+  `v4.0.0` tag and run `npm ci && npm run prepare:cold && npm run build`. Write
+  `RELEASE.json` naming the tag's commit and copy
+  `helmo/packages/runtime/MIGRATION.json` beside it, as under *Installing a
+  selected release*. It declares `one_way` with `rollback.supported: false`.
+- **List every writer.** That means the supervisor, every Work, Roadmap and
+  Run view, and every MCP server any client holds open, attended sessions
+  included. Each one must be stopped before the first v4 command and
+  restarted on v4 afterwards. Old code ignores obstacles and can still create
+  holds, so a mixed fleet is unsafe.
+- **Check your callers** against the breaking list. A caller that sets a
+  non-null `capacity_hold` will now be refused; it needs `depends_on`,
+  `obstacle` or `not_before` instead. A tool that repairs ended claims must
+  send `obstacle` instead of `hold`. A client that pins the MCP schema's
+  `$schema` or `execution` stamp will see different values.
+
+The window:
+
+1. **Stop everything** from the list above (`rev stop`, the views, the MCP
+   clients). Confirm that no process holds either store open; for example,
+   `lsof` on each store returns nothing.
+2. **Take the coherent backup**: `REV_HOME` whole (roster, controls, `state/`,
+   selection file), and both stores **with their `-wal` and `-shm` sidecars**,
+   all from this one stopped moment (see *Which versions go together*). Hash
+   the copies themselves. Opening a live store, even with `sqlite3 .schema`,
+   checkpoints its WAL and changes the main file's bytes, so a hash of the live
+   file stops matching the copy.
+3. **Repoint every path that names the old release directory.** That includes
+   the roster's `helmo_cli` and `helmo_mcp_server`, any `mcp_extra` file, and
+   MCP client configurations. [ENTRY-POINTS.md](ENTRY-POINTS.md) is the
+   checklist.
+4. **Select the release** with the new release's own Runtime CLI:
+   `rev release upgrade <v4 release dir> --ticket <id>`. It prints the
+   `one_way` declaration and its limit as it selects.
+5. **Start the installation**: `rev release activate` (or restart the service),
+   the views and the MCP clients. The first v4 process that opens a store
+   migrates it. Work gains `tickets.obstacle` and the notice, friction and
+   workflow-administration tables. The Roadmap schema does not change.
+6. **Verify.** `rev release status` names the v4 commit, and `rev status`
+   shows the supervisor running it. Each view answers. Existing tickets read
+   with the same status, dependencies, holds, brief and completion account as
+   before, and a legacy `blocks` edge also reads as `depends_on`. Roadmap
+   projects list as before.
+
+**Going back to v2.0.0 is a restore, not a rollback.** `rev release rollback`
+refuses out of v4 and quotes the declared limit. That refusal is correct:
+v2.0.0 code over v4 data would ignore obstacles and clear holds on
+reprioritization. To return:
+
+1. Stop everything again, exactly as in step 1.
+2. Move the current `REV_HOME` and both store directories aside **whole**.
+   This preserves every post-upgrade write for reconciliation.
+3. Put the backup back: `REV_HOME` (with its selection file naming v2.0.0 and
+   its roster naming v2.0.0 paths) and both stores with their sidecars.
+4. Repoint the MCP client configurations back, then start on v2.0.0.
+
+The documented limit is that **anything written after the backup is not in the
+restored installation.** That covers tickets, notes, obstacles and closures
+recorded on v4. Read them out of the preserved copy and re-file them on v2.0.0
+by hand. Never copy rows between stores by id: the restored store mints new
+ids from its pre-upgrade counter, so it will reuse ids that the preserved copy
+already gave to different tickets.
+
+**What this route was proven on.** A clean scratch v2.0.0 installation
+(release `fe606da`) held a dependency, a held ticket, a closed ticket with a
+brief and a completion account, and a roadmap project. Work, Roadmap and the
+Runtime supervisor with a mock loop started on it. The installation was
+backed up as above and upgraded to the v4 candidate. All three areas started,
+and every record read the same. A new hold was refused, an obstacle was
+accepted, a reprioritized hold stayed in place, and `rev release rollback`
+refused with the declared limit. Restoring the backup brought v2.0.0 back
+with every ticket reading identical to the pre-upgrade reading and the Work
+schema back to v2.0.0's (GP H-2971).
+
 ## Upgrading to v3.0.0
 
 Version 3.0 preserves the direction and data of legacy `blocks` links while

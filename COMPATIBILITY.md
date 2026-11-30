@@ -316,3 +316,38 @@ Before H-2531 (measured 2026-11-05, H-2524, release 5af1d96) the servers were
 legacy-only on `@modelcontextprotocol/sdk` 1.32.2. That line's bug and security
 fixes are promised only until "at least six months after" v2's 2026-07-27
 release, so they may stop from 2027-01-27.
+
+## Review at v4.0.0
+
+Checked against the v4.0.0 candidate source (GP H-2971).
+
+**Still holding:**
+
+- Every stop date above is unchanged and is the date the code enforces.
+  `helmo-view` refuses after 2027-01-01, and `helmo-cli`, `helmo-mcp`,
+  `roadmap-mcp` and the staged legacy launch paths refuse after 2027-04-01.
+  Each still warns on stderr only.
+- `rev`, `gp-rev`, `roadmap-view`, `roadmap-recovery`, every `packages/*/dist/`
+  path, `localhost:4400` with its `#H-n` routes, and record ids are unchanged.
+- No MCP tool was renamed or removed, and no argument key moved. The
+  additions are new tools and new optional arguments.
+- The legacy installation-label keys are still accepted, and the URL
+  listeners and their recovery path are unchanged.
+- The v1 MCP SDK's maintenance window, which may close from 2027-01-27, no
+  longer applies: the stdio servers run on the v2 SDK.
+
+**Departures:**
+
+- **`capacity_hold` keeps its key but accepts only `null`.** A client holding
+  a v2.0.0 tool schema can still send a hold, and the server refuses it.
+  `null` still clears an existing hold. This narrows an accepted argument
+  (VERSIONING.md, "Version 4.0 boundary").
+- **The tool schemas carry different stamps.** `inputSchema.$schema` names
+  JSON Schema 2020-12 instead of draft-07, and `execution.taskSupport` is gone
+  (see the MCP section above). Names, descriptions and keys are otherwise
+  unchanged.
+- **The deprecation notices count releases that have already passed.** The
+  notices shipped in v0.10.0. `helmo-view` says it "keeps working for one
+  more release", and the others say "two more releases". Both counts have
+  elapsed, yet each name keeps working until its date. The dates govern, and
+  the release counts in the notice text are stale.

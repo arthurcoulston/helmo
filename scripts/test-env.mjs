@@ -42,13 +42,21 @@ export function runTmpBase(platform = process.platform) {
   return platform === 'win32' ? tmpdir() : '/tmp';
 }
 
-/** Signal every process in group `pgid`; false once the group is empty. */
-export function signalGroup(pgid, signal) {
+/**
+ * Signal every process in group `pgid`; false once the group is empty.
+ *
+ * The run's group holds only processes this user started, so EPERM cannot
+ * mean a live member we may not touch. macOS returns it for kill(-pgid) while
+ * the group's last members are exiting or not yet reaped. That is a group with
+ * nothing left to signal, so it counts as empty. Throwing there turned a
+ * finished run's red exit into an uncaught exit 1 (GP H-3008).
+ */
+export function signalGroup(pgid, signal, kill = process.kill.bind(process)) {
   try {
-    process.kill(-pgid, signal);
+    kill(-pgid, signal);
     return true;
   } catch (error) {
-    if (error.code === 'ESRCH') return false;
+    if (error.code === 'ESRCH' || error.code === 'EPERM') return false;
     throw error;
   }
 }

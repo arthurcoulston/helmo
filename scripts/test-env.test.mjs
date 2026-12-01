@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { scrubInPlace, testEnv } from './test-env.mjs';
+import { scrubInPlace, signalGroup, testEnv } from './test-env.mjs';
 
 const SELF = fileURLToPath(new URL('./test-env.mjs', import.meta.url));
 const ROOT = dirname(dirname(SELF));
@@ -201,6 +201,19 @@ test('the command wrapper keeps the run\'s temporary files and removes them, red
   } finally {
     rmSync(deep, { recursive: true, force: true });
   }
+});
+
+// macOS answers kill(-pgid) with EPERM while a group's last members are
+// exiting. Under load the wrapper met it mid-poll and died with an uncaught
+// exit 1 in place of the run's own status (GP H-3008).
+test('a group whose last members are exiting reads as empty, not as an error', () => {
+  const thrower = (code) => () => { throw Object.assign(new Error(code), { code }); };
+  assert.equal(signalGroup(1234, 0, thrower('EPERM')), false);
+  assert.equal(signalGroup(1234, 'SIGTERM', thrower('ESRCH')), false);
+  assert.throws(() => signalGroup(1234, 0, thrower('EINVAL')), { code: 'EINVAL' });
+  const seen = [];
+  assert.equal(signalGroup(1234, 'SIGTERM', (pid, sig) => seen.push([pid, sig])), true);
+  assert.deepEqual(seen, [[-1234, 'SIGTERM']]);
 });
 
 test('a process the run leaves behind is ended before its home is removed (H-2505)', () => {

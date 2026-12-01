@@ -227,7 +227,8 @@ metadata commit excluded):
 `70dc3aa`, `bbd24bb`, `56b452b`, `4bde69b`, `4cc67c7`, `c94771a`,
 `a24ec0a`, `8bc948e`, `a78ec69`, `3e2a6aa`, `32a4a5b`, `c4552f1`,
 `694f003`, `53819de`, `27b4f81`, `fa41184`, `0b05088`, `4b1f9c5`,
-`f57c69f`, `c49e7a8`, `2d77af3`, `43288c6`, `475ee9a`, `d09921c`.
+`f57c69f`, `c49e7a8`, `2d77af3`, `43288c6`, `475ee9a`, `d09921c`,
+`25d3aef`, and the public line's `5d4efaa` (merged in `5215b88`).
 
 ## v2.0.0 — 2026-11-04
 

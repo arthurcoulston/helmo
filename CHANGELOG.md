@@ -11,6 +11,37 @@ consolidation imported still carried that release's notes under "Unreleased";
 this is the published wording, which is two entries and one commit reference
 longer.
 
+## v4.0.1 — 2026-12-01
+
+A security patch release. It updates locked dependencies only. Helmo's code,
+store schemas, MCP tools, CLI and configuration are unchanged, and
+`packages/runtime/MIGRATION.json` is the same as v4.0.0's, so moving between
+v4.0.0 and v4.0.1 in either direction is a plain code selection.
+
+### Security
+
+- `hono` 4.13.12 → 4.13.23 and `@hono/node-server` 2.1.3 → 2.1.11. Both
+  reach Helmo through `@modelcontextprotocol/node` (the MCP HTTP transport).
+  This fixes GHSA-46wx-v44x-9hh2, GHSA-4m76-xfj5-7975, GHSA-3gg2-335m-rxc6,
+  GHSA-h7mg-cq63-vhpq, GHSA-4h7h-rv7c-7m2v, GHSA-qv5m-9pm6-hqp3 and
+  GHSA-jpvv-r467-5p4w.
+- `minimatch` 10.2.6 → 11.0.10 (GHSA-g3hv-75wg-m249). Its only dependent is
+  the shell's `shadcn` development tool. `shadcn` moves to 4.23.1 inside its
+  existing `^4.21.3` range, and that version's `ts-morph` 28 asks for
+  minimatch 11. Helmo does not import minimatch itself.
+- `cross-spawn` 7.0.6 → 7.1.2 (GHSA-ghv9-86vm-4v8m).
+- `npm audit` reports no known vulnerabilities in the lockfile.
+
+### Upgrading
+
+Install from the tag (`npm ci`), rebuild, and restart every Helmo process,
+including attended MCP servers. No data step is needed.
+
+#### Commit coverage
+
+This release is one commit on top of v4.0.0: the lockfile update, the version
+bump and this section.
+
 ## v4.0.0 — 2026-12-01
 
 This cut takes a consumer from v2.0.0 to v4.0.0 in one step. It contains the

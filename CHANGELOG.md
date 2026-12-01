@@ -11,6 +11,43 @@ consolidation imported still carried that release's notes under "Unreleased";
 this is the published wording, which is two entries and one commit reference
 longer.
 
+## v4.0.2 — 2026-12-01
+
+A patch release that adds the team overlay template. Helmo's code, store
+schemas, MCP tools, CLI and configuration are unchanged, and
+`packages/runtime/MIGRATION.json` is the same as v4.0.1's, so moving between
+v4.0.1 and v4.0.2 in either direction is a plain code selection.
+
+### Added
+
+- **Team overlay template.** `agents/team/overlay-template.md` now ships
+  beside the team core. This extends v4.0.0's "Portable role cores": the team
+  core leaves bindings open, and the template lists each one an installation
+  must fill. These are role names, the principal, the authority record and its
+  grants, boundaries, home paths, session routing and an optional canary. An
+  installation copies the template, fills each binding from its own records,
+  and pins the result as the overlay layer beside `agents/team/core.md` in its
+  composition lock. The template's `team.core.md` is that file. Grants, holds
+  and boundaries are the installation's own. None of the company
+  installation's overlays ship (GP H-2975, GP H-3011).
+
+### Test tooling
+
+- `scripts/test-env.mjs` treats EPERM from probing an exiting process group as
+  an empty group. macOS returns it while the group's last members are
+  unreaped, and the test wrapper then exited 1 instead of the run's own status.
+  Development and test only (GP H-3008).
+
+### Upgrading
+
+Install from the tag (`npm ci`), rebuild, and restart every Helmo process,
+including attended MCP servers. No data step is needed.
+
+#### Commit coverage
+
+This release is two commits on top of v4.0.1: the test-env fix, and the
+template with the version bump and this section.
+
 ## v4.0.1 — 2026-12-01
 
 A security patch release. It updates locked dependencies only. Helmo's code,

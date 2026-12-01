@@ -150,6 +150,12 @@ boundary"). It does not change the product's development stage.
   failures are reported by cause (GP H-2619, GP H-2668).
 - **`REV_HELMO_VIEW_REMOTE_URL`** binds the remote Work link shown in health
   and Runtime data. The generated link remains the fallback (GP H-2577).
+- **Portable role cores.** `agents/team/core.md` (shared team practice) and
+  `agents/editor/`, `agents/research-lead/` and `agents/researcher/core.md`
+  ship as role text an installation can pin as the core layer of a
+  composition lock, beside its own overlay. They are role text, not a
+  supported role catalog. Pin them at this release's commit and upgrade them
+  with the composition commands (GP H-2967, GP H-2971).
 
 ### Behavior changes
 
@@ -206,7 +212,8 @@ ends leftover process groups and keeps TMPDIR short enough for tsx's socket.
 A live-floor check reads deployed Work documents. Browser proofs cover lanes
 and dependency rows. An offline direct-API worker experiment is kept, but none
 of it ships (GP H-2505, GP H-1400, GP H-2525). The checkout documents its
-remotes (GP H-2498).
+remotes (GP H-2498). The v2.0.1 development opening on the public line is
+merged without its version bump, which this release supersedes.
 
 Commit coverage (v2.0.0 through the release source; this cut's own
 metadata commit excluded):

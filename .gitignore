@@ -1,3 +1,5 @@
 node_modules/
 dist/
 .helmo-candidate
+.DS_Store
+agents/*/workspace/

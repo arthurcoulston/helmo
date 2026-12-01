@@ -11,10 +11,10 @@ consolidation imported still carried that release's notes under "Unreleased";
 this is the published wording, which is two entries and one commit reference
 longer.
 
-## v4.0.0 — release candidate
+## v4.0.0 — 2026-12-01
 
 This cut takes a consumer from v2.0.0 to v4.0.0 in one step. It contains the
-66 commits listed at the end of this section. Version 3.0.0 was a numbered
+commits listed at the end of this section. Version 3.0.0 was a numbered
 boundary on the company installation's own line and was never tagged or
 published. Its changes are here, and the upgrade from v2.0.0 crosses both
 boundaries at once. The major version comes from narrowed and changed writes
@@ -150,12 +150,16 @@ boundary"). It does not change the product's development stage.
   failures are reported by cause (GP H-2619, GP H-2668).
 - **`REV_HELMO_VIEW_REMOTE_URL`** binds the remote Work link shown in health
   and Runtime data. The generated link remains the fallback (GP H-2577).
-- **Portable role cores.** `agents/team/core.md` (shared team practice) and
-  `agents/editor/`, `agents/research-lead/` and `agents/researcher/core.md`
-  ship as role text an installation can pin as the core layer of a
-  composition lock, beside its own overlay. They are role text, not a
-  supported role catalog. Pin them at this release's commit and upgrade them
-  with the composition commands (GP H-2967, GP H-2971).
+- **Portable role cores.** Seven cores ship as role text an installation can
+  pin as the core layer of a composition lock, beside its own overlay:
+  `agents/team/core.md` (shared team practice, 1.0), and
+  `agents/<role>/core.md` for accounting 1.0, builder 1.0, editor 1.1,
+  prime 1.1, research-lead 1.1 and researcher 1.1. One Builder core serves
+  every Builder lane; lanes differ only in their local layers, which do not
+  ship. Each is the text the company installation runs today. They are role
+  text, not a supported role catalog. Pin them at this release's commit and
+  upgrade them with the composition commands (GP H-2967, GP H-2971,
+  GP H-3004).
 
 ### Behavior changes
 
@@ -213,22 +217,29 @@ A live-floor check reads deployed Work documents. Browser proofs cover lanes
 and dependency rows. An offline direct-API worker experiment is kept, but none
 of it ships (GP H-2505, GP H-1400, GP H-2525). The checkout documents its
 remotes (GP H-2498). The v2.0.1 development opening on the public line is
-merged without its version bump, which this release supersedes.
+merged without its version bump, which this release supersedes. `npm test`
+now fails when a tracked file gains an operator home directory, a company
+checkout path or home, or an operator host outside a counted allowlist
+(`scripts/private-anchors.mjs`, GP H-2996). It reads the tree only, not
+commit messages or history.
 
 Commit coverage (v2.0.0 through the release source; this cut's own
 metadata commit excluded):
-`56a727c`, `8bc0dee`, `6bbdb24`, `2195c48`, `db803e5`, `6606184`,
-`e552d65`, `37b5194`, `f9f05de`, `38c984f`, `3745ff8`, `cffa010`,
-`bf402a0`, `9f57cbd`, `b153eb2`, `8b8f012`, `5af1d96`, `9e7f967`,
-`08e4e73`, `0d62587`, `599f049`, `62f006b`, `f48f2d3`, `57044b6`,
-`b6dcd9c`, `eff14cd`, `a1ea397`, `91e0755`, `63ee913`, `00480e3`,
-`e289a31`, `d8daf3e`, `3537160`, `b9d6a22`, `2a32d29`, `f98e57c`,
-`293c351`, `4da4ee2`, `33a6918`, `d1c22df`, `a566596`, `c0ba1dd`,
-`70dc3aa`, `bbd24bb`, `56b452b`, `4bde69b`, `4cc67c7`, `c94771a`,
-`a24ec0a`, `8bc948e`, `a78ec69`, `3e2a6aa`, `32a4a5b`, `c4552f1`,
-`694f003`, `53819de`, `27b4f81`, `fa41184`, `0b05088`, `4b1f9c5`,
-`f57c69f`, `c49e7a8`, `2d77af3`, `43288c6`, `475ee9a`, `d09921c`,
-`25d3aef`, and the public line's `5d4efaa` (merged in `5215b88`).
+`56a727c`, `8bc0dee`, `6bbdb24`, `2195c48`, `db803e5`, `a058aee`,
+`6740fe2`, `ad0faeb`, `e3b2e1f`, `010f2d2`, `835f53d`, `c782980`,
+`eb24bdc`, `b399caf`, `4b989c7`, `e1b0091`, `3d3983e`, `76a170b`,
+`63966a2`, `b42d953`, `ef0f163`, `ffb86f2`, `f2bbf4c`, `ca80b95`,
+`e70c91f`, `edc0f12`, `8363ec5`, `722db7a`, `47d0d99`, `577fa0c`,
+`570dc46`, `66fa271`, `2b42caa`, `c675900`, `2ab913c`, `15618be`,
+`5f47d27`, `d713c3f`, `87bc0b1`, `1c0f0be`, `b940d4a`, `8b6b87d`,
+`2ac60a1`, `d0f64ed`, `f4e0044`, `0417f5a`, `5b80d33`, `27e1606`,
+`2eb4f84`, `42f5bed`, `e897b27`, `6aaa460`, `bc98c94`, `cf212d9`,
+`9ec8441`, `f672849`, `f281b37`, `9710090`, `2f393d6`, `6b48bba`,
+`f9fad6e`, `898c58f`, `db11280`, `e60111a`, `7f4472c`, `4c463a7`,
+`c670d20`, the public line's `5d4efaa` (merged in `5ff2053`), `7c281ca`,
+and the release commit itself, which carries the private-anchor check
+(GP H-2996), brings the role cores to the adopted texts (GP H-3004) and
+records this coverage.
 
 ## v2.0.0 — 2026-11-04
 

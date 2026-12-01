@@ -15,8 +15,8 @@
   "scripts": {
     "prepare:cold": "node scripts/prepare-build.mjs",
     "build": "node scripts/build.mjs",
-    "test:cold": "node scripts/assert-built.mjs && node --test scripts/build.test.mjs scripts/certified-dist.test.mjs scripts/stage-legacy-launch-paths.test.mjs scripts/test-env.test.mjs",
-    "test": "node scripts/assert-built.mjs && node --test scripts/build.test.mjs scripts/certified-dist.test.mjs scripts/stage-legacy-launch-paths.test.mjs scripts/test-env.test.mjs && node scripts/test-env.mjs -- npm run test --workspaces --if-present"
+    "test:cold": "node scripts/assert-built.mjs && node --test scripts/build.test.mjs scripts/certified-dist.test.mjs scripts/stage-legacy-launch-paths.test.mjs scripts/test-env.test.mjs scripts/private-anchors.test.mjs",
+    "test": "node scripts/assert-built.mjs && node --test scripts/build.test.mjs scripts/certified-dist.test.mjs scripts/stage-legacy-launch-paths.test.mjs scripts/test-env.test.mjs scripts/private-anchors.test.mjs && node scripts/test-env.mjs -- npm run test --workspaces --if-present"
   },
   "publish": {
     "cold": {

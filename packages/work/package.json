@@ -1,6 +1,6 @@
 {
   "name": "helmo",
-  "version": "4.0.2",
+  "version": "4.0.3",
   "description": "Agent work record: agents write, humans read and meet.",
   "scripts": {
     "test": "vitest run",
@@ -38,12 +38,12 @@
   },
   "type": "module",
   "dependencies": {
-    "@helmo/core": "4.0.2",
+    "@helmo/core": "4.0.3",
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
     "better-sqlite3": "^13.0.2",
-    "helmo-roadmap": "4.0.2",
+    "helmo-roadmap": "4.0.3",
     "zod": "^4.4.3"
   },
   "devDependencies": {

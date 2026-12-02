@@ -11,6 +11,34 @@ consolidation imported still carried that release's notes under "Unreleased";
 this is the published wording, which is two entries and one commit reference
 longer.
 
+## v4.0.3 — 2026-12-02
+
+A patch release that fixes how Rev handles two loops running in one seat.
+Store schemas, MCP tools, CLI and configuration are unchanged, and
+`packages/runtime/MIGRATION.json` is the same as v4.0.2's, so moving between
+v4.0.2 and v4.0.3 in either direction is a plain code selection.
+
+### Fixed
+
+- **A loop no longer waits forever behind a launch that another loop already
+  finished.** If a loop restarts while another loop's session is still running,
+  it holds its own launches until that session ends. It now also lets go once
+  the other loop has finished that launch and the session has ended. Before
+  this fix, the hold lifted only when the waiting loop finished the launch
+  itself. The seat stayed live, but it never launched anything again
+  (GP H-3023).
+- **A loop's exit no longer erases another loop's `RUNNING` marker.** A loop
+  now clears `RUNNING` on exit only when the marker names its own process.
+  Before this fix, a second loop in the same seat erased the marker when it
+  exited. `status` then reported the seat halted with no pid while its loop
+  was still running (GP H-3023).
+- **A loop started through a relative script path counts as running.** `ps`
+  shows the path exactly as it was typed, but the marker records Node's
+  absolute path. Rev now treats the two as the same command when the typed
+  path is the end of the recorded one and the arguments are the same.
+  Before this fix, Rev took the marker for a dead process and started a
+  second loop in the same seat (GP H-3023).
+
 ## v4.0.2 — 2026-12-01
 
 A patch release that adds the team overlay template. Helmo's code, store

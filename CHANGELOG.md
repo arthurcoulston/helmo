@@ -11,6 +11,26 @@ consolidation imported still carried that release's notes under "Unreleased";
 this is the published wording, which is two entries and one commit reference
 longer.
 
+## v5.0.0 — 2026-12-02
+
+A major release with one change. A Helmo entry point now opens only a store it
+was aimed at. Store schemas, MCP tools, CLI commands and
+`packages/runtime/MIGRATION.json` are the same as v4.0.3's. Before adopting,
+read [INSTALLATIONS.md](INSTALLATIONS.md#upgrading-from-v4-to-v500): any
+launcher that relied on the default home must now name it.
+
+### Changed
+
+- **An entry point that names no installation refuses.** This applies to the
+  Work and Roadmap CLIs, MCP servers, views, the app, the remote surface and
+  Roadmap's migration. With neither a home, a store nor a `HELMO_BINDING` set,
+  they now stop before opening anything. The message names the default store
+  they would have opened and the variable that selects it. Before this change,
+  such a process opened `~/.helmo/helmo.db` or `~/.helmo-roadmap/roadmap.db`
+  and migrated it on open. On Nov 9, `helmo-cli --help` run from an agent
+  shell without a home migrated another installation's Work store that way.
+  `--help` also opened the store. (GP H-3024)
+
 ## v4.0.3 — 2026-12-02
 
 A patch release that fixes how Rev handles two loops running in one seat.

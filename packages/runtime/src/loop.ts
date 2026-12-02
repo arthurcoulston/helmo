@@ -174,7 +174,11 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
   const allChoices = [...l.choices, ...l.fallbacks, ...(g.probe ? [g.probe] : [])];
   markBurnFloor(l.name, allChoices.some((c) => (c.billing ?? 'metered') === 'metered') ? 'metered' : 'subscription');
   const cleanup = () => {
-    sClear(l.name, 'RUNNING', 'PARKED', 'SEAT_HELD');
+    // Clear only our own marker (H-3023): a second process that started over
+    // a misread marker must not, on exit, erase the live one's, leaving the
+    // seat reported halted with its loop still running.
+    if (parseInt(sGet(l.name, 'RUNNING') ?? '', 10) === process.pid) sClear(l.name, 'RUNNING');
+    sClear(l.name, 'PARKED', 'SEAT_HELD');
     if (!sGet(l.name, 'LIMIT')?.split('\n').some((line) => line.startsWith('resume_at='))) sClear(l.name, 'LIMIT');
   };
   process.on('exit', cleanup);
@@ -233,6 +237,22 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       } catch (e) {
         logEvent(l.name, 'launch-quarantine-failed', `${recovered.launch_id} ${String(e).split('\n')[0]!.slice(0, 160)}`);
       }
+    }
+    // A held launch can leave the unsettled set without passing through the
+    // loop above: the live process that owned it settled it itself (H-3023 —
+    // a second loop held launches eight hours on a launch its sibling had
+    // completed). Once settled and its session gone, the hold has nothing left
+    // to wait for. A settled entry whose group still runs keeps its hold.
+    if (!only) return;
+    const pending = new Set(unsettledLaunches(l.name).map((entry) => entry.launch_id));
+    for (const id of only) {
+      if (pending.has(id) || !recoveryHolds.has(id)) continue;
+      const entry = readLaunch(l.name, id);
+      // Probe the group whatever the settled phase says: a dispatched launch
+      // settles before its workspace-group hold is taken (H-685).
+      if (entry && launchSessionRunning(l.name, { ...entry, phase: 'dispatching' }).running) continue;
+      recoveryHolds.delete(id);
+      logEvent(l.name, 'launch-hold-released', `${id} settled ${entry?.phase ?? 'missing'}; nothing left to wait for`);
     }
   };
   recoverLaunches();

@@ -5,7 +5,7 @@ import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 // repeated failure. No agent CLI, no tokens.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, chmodSync, readdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, chmodSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HELMO_CLI as HELM_CLI, HELMO_SERVER, HELMO_STORE } from './helmo.js';
@@ -431,6 +431,40 @@ echo launched >> $REV_HOME/sessions
     expect(events).toMatch(/launch-session-running/);
     expect(events).toMatch(/launch-session-ended/);
     expect(events.indexOf('launch-session-ended')).toBeLessThan(events.lastIndexOf('run-start'));
+  });
+
+  it('a second loop held behind a live sibling launches once the sibling settles and exits, and keeps its marker (H-3023)', async () => {
+    const e = setup(`[loops.twin]
+workstream = "rev-test"
+cwd = "/tmp"
+runtime = "mock"
+mock_cmd = "touch $REV_HOME/model-started; sleep 2; echo launched >> $REV_HOME/sessions"
+`);
+    seedTicket(e, 'Work the surviving twin must still reach');
+    const cwd = join(import.meta.dirname, '..');
+    const first = spawn('npx', ['tsx', REV_CLI, 'run', 'twin', '--count', '1'], { env: e.env, cwd, stdio: 'ignore' });
+    const eventsPath = join(e.home, 'state', 'twin', 'events.log');
+    const runningPath = join(e.home, 'state', 'twin', 'RUNNING');
+    const events = () => (existsSync(eventsPath) ? readFileSync(eventsPath, 'utf8') : '');
+    let second: ReturnType<typeof spawn> | undefined;
+    try {
+      await waitForFile(join(e.home, 'model-started'), 30_000);
+      // The incident: the second starter misread the first's marker as dead.
+      // Model that by removing it, so the second starts beside a live loop.
+      rmSync(runningPath);
+      second = spawn('npx', ['tsx', REV_CLI, 'run', 'twin', '--count', '1'], { env: e.env, cwd, stdio: 'ignore' });
+      await waitUntil(() => events().includes('launch-session-running'), 'the second loop to hold behind the live launch');
+      const secondPid = Number([...events().matchAll(/loop-start\s+pid=(\d+)/g)][1]![1]);
+      // The first finishes its session, settles its own launch and exits.
+      await waitUntil(() => /loop-stop\s+reason=count/.test(events()), 'the first loop to finish');
+      expect(parseInt(readFileSync(runningPath, 'utf8'), 10)).toBe(secondPid);
+      // The second sees the hold has nothing left to wait for and launches.
+      await waitUntil(() => (readFileSync(join(e.home, 'sessions'), 'utf8').match(/launched/g) ?? []).length === 2, 'the second loop to launch', 30_000);
+      expect(events()).toMatch(/launch-hold-released/);
+    } finally {
+      await stop(first);
+      if (second) await stop(second);
+    }
   });
 
   it('keeps the replacement held when recovered ticket attribution fails once', async () => {

@@ -250,7 +250,29 @@ export function markerObservation(running: string | null, inspect: (pid: number)
   if (live === null) return { state: 'unknown', pid };
   // Anchored at the end so the supervisor's 'cli.js run' cannot match a loop's
   // 'cli.js run ward' if its pid is recycled to one.
-  return live === cmd || live.endsWith(` ${cmd}`) ? { state: 'alive', pid } : { state: 'dead', pid: null };
+  return live === cmd || live.endsWith(` ${cmd}`) || relativeInvocation(live, cmd) ? { state: 'alive', pid } : { state: 'dead', pid: null };
+}
+
+// Node resolves its script to an absolute argv[1], but ps reports the command
+// line as typed: `node tools/fleet/gp-rev.mjs run builder` beside a marker
+// reading `/…/tools/fleet/gp-rev.mjs run builder`. Read as dead, that let a
+// second loop start beside a live one (H-3023). Accept the live script when
+// it is a trailing path of the recorded one (optionally reached through ./ or
+// ../) and the arguments are identical. Only slashes before the first space
+// split the script, so the arguments always compare whole.
+function relativeInvocation(live: string, cmd: string): boolean {
+  const firstSpace = cmd.indexOf(' ');
+  const end = firstSpace === -1 ? cmd.length : firstSpace;
+  for (let i = cmd.indexOf('/'); i !== -1 && i < end; i = cmd.indexOf('/', i + 1)) {
+    const tail = cmd.slice(i + 1);
+    if (!tail || tail.startsWith(' ')) continue;
+    if (live === tail || live.endsWith(` ${tail}`) || new RegExp(`(^| )(\\.\\.?/)+${escapeRegExp(tail)}$`).test(live)) return true;
+  }
+  return false;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 export function pidAlive(loop: string, inspect?: (pid: number) => string | null): number | null {

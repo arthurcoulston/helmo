@@ -104,7 +104,7 @@ describe('pidAlive', () => {
   it('reads a loop started by a relative script path as alive (H-3023)', () => {
     // ps shows the command as typed; the marker holds Node's absolute argv[1].
     const p = stray();
-    marker('relative', `${p}\nstarted 2026-12-02T10:02:18.000Z\ncmd /Users/x/team/tools/fleet/gp-rev.mjs run builder\n`);
+    marker('relative', `${p}\nstarted 2026-12-02T10:02:18.000Z\ncmd /opt/x/team/tools/fleet/gp-rev.mjs run builder\n`);
     expect(processObservation('relative', () => 'node tools/fleet/gp-rev.mjs run builder')).toEqual({ state: 'alive', pid: p });
     expect(processObservation('relative', () => 'node ../../tools/fleet/gp-rev.mjs run builder')).toEqual({ state: 'alive', pid: p });
     expect(processObservation('relative', () => 'node ./gp-rev.mjs run builder')).toEqual({ state: 'alive', pid: p });

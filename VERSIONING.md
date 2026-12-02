@@ -109,3 +109,13 @@ place of its old hold request. These narrow accepted writes and require a major
 version. Mixed older writers could reintroduce holds, so stop and restart them
 against the candidate. Recovery retains the coherent one-way installation
 restore contract; no historical records are mass-cleared during migration.
+
+Version 5.0 is a major compatibility cut in configuration. Every entry point
+that opens a store (CLI, MCP servers, views, the app, the remote surface and
+Roadmap's migration) now refuses, opening nothing, when no installation is
+named: neither `HELMO_HOME`/`HELMO_DB` (or `ROADMAP_HOME`/`ROADMAP_DB`) nor a
+`HELMO_BINDING` deed. Before it, such a process silently opened and migrated
+`~/.helmo` or `~/.helmo-roadmap`, which on a machine with more than one
+installation can be someone else's store (GP H-3024). Narrowing what an
+unset environment is accepted to mean is breaking, so it takes a major version.
+Store schemas, MCP tools, CLI commands and `MIGRATION.json` are unchanged.

@@ -43,6 +43,16 @@ describe('fail-closed installation binding', () => {
     expect(resolved).toMatchObject({ label: 'fixture-a', home: f.home, db: f.store });
   });
 
+  it('refuses an entry point that names no installation instead of falling back to the default store (GP H-3024)', () => {
+    const f = fixture();
+    for (const env of [{}, { HELMO_HOME: ' ', HELMO_DB: '' }, { REV_LABEL: 'dev.rev.gp' }, { HELMO_INSTALLATION: 'dev.rev' }]) {
+      expect(() => requireResolvedInstallation(config, env, throwReport)).toThrow(/No installation was named: HELMO_HOME and HELMO_DB are unset.*Nothing was opened, created or migrated/);
+    }
+    expect(requireResolvedInstallation(config, { HELMO_HOME: f.home }).db).toBe(f.store);
+    expect(requireResolvedInstallation(config, { HELMO_DB: f.store }).db).toBe(f.store);
+    expect(requireResolvedInstallation(config, { HELMO_BINDING: f.binding, INSTALLATION_RELEASE: join(f.root, 'release.json') }).db).toBe(f.store);
+  });
+
   it('refuses incomplete bindings', () => {
     const f = fixture(); writeFileSync(f.binding, JSON.stringify({ version: 1, id: 'fixture-a', installation: 'fixture-a' }));
     expect(() => requireResolvedInstallation(config, { HELMO_BINDING: f.binding, HELMO_INSTALLATION: 'fixture-a', HELMO_HOME: f.home }, throwReport)).toThrow(/incomplete or unsupported/);

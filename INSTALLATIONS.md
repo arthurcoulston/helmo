@@ -141,13 +141,16 @@ and dependency exceptions, and explanations name that distinction.
 
 ## One installation needs nothing here
 
-The single-installation path is unchanged, and it is still the primary one. A
-bare `~/.rev`, `~/.helmo` and `~/.helmo-roadmap`, with no release selected and
-no new variable set, keeps working exactly as it did: the agent-led install in
+The single-installation path is still the primary one. Its stores stay at
+`~/.helmo` and `~/.helmo-roadmap`, and since v5.0.0 every entry point names
+them: `HELMO_HOME=~/.helmo` and `ROADMAP_HOME=~/.helmo-roadmap` (or the `_DB`
+keys) wherever a launcher starts one. A process that names none refuses rather
+than taking the default, which on a shared machine may be another
+installation's. With that set and no release selected, it keeps working: the agent-led install in
 [AGENT-INSTALL.md](AGENT-INSTALL.md) remains the way to stand a first
 installation up, and everything in the rest of this file is opt-in.
 
-Nothing below changes a default. If you run one installation and are happy
+Nothing below changes another default. If you run one installation and are happy
 running the code your checkouts hold, you are done — read on when you want a
 second installation, a pinned version, or a removal you can trust.
 
@@ -904,3 +907,21 @@ Stop old writers before selection and restart MCP servers against the new
 release; older code could still create holds. The existing one-way coherent
 backup/restore contract remains in force. Migration does not dispose existing
 holds; the installation owner records each disposition separately.
+
+## Upgrading from v4 to v5.0.0
+
+v5.0.0 changes no store and no tool. It changes one default: an entry point
+that is not told which installation it serves refuses instead of opening
+`~/.helmo/helmo.db` or `~/.helmo-roadmap/roadmap.db`. The refusal names the
+store it would have opened and the variable to set, and nothing is opened,
+created or migrated.
+
+Before selecting v5.0.0, give every launcher of the installation a name for its
+stores. That covers MCP registrations, views and the app, service plists,
+scripts, the runtime roster's `helmo_db`, and the environment a supervisor
+hands its sessions. An installation that lives at the defaults sets
+`HELMO_HOME=~/.helmo` and `ROADMAP_HOME=~/.helmo-roadmap`, written out as
+absolute paths where the launcher does not expand `~`. One that already
+launches through a `HELMO_BINDING` deed, or already sets a home or store
+everywhere, needs nothing. A launcher you missed fails closed with that message
+and is fixed the same way. Rollback to v4 is a plain code selection.

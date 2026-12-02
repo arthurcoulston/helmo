@@ -107,12 +107,12 @@ TOML/JSON equivalent of):
     "helmo": {
       "command": "node",
       "args": ["<helmo-path>/packages/work/dist/server.js"],
-      "env": { "HELMO_ACTOR": "{\"name\":\"<agent-name>\",\"kind\":\"agent\",\"model\":\"<model-id>\",\"version\":\"<version>\"}" }
+      "env": { "HELMO_HOME": "<home>/.helmo", "HELMO_ACTOR": "{\"name\":\"<agent-name>\",\"kind\":\"agent\",\"model\":\"<model-id>\",\"version\":\"<version>\"}" }
     },
     "roadmap": {
       "command": "node",
       "args": ["<helmo-path>/packages/roadmap/dist/server.js"],
-      "env": { "HELMO_ACTOR": "{\"name\":\"<agent-name>\",\"kind\":\"agent\",\"model\":\"<model-id>\",\"version\":\"<version>\"}" }
+      "env": { "ROADMAP_HOME": "<home>/.helmo-roadmap", "HELMO_ACTOR": "{\"name\":\"<agent-name>\",\"kind\":\"agent\",\"model\":\"<model-id>\",\"version\":\"<version>\"}" }
     }
   }
 }
@@ -142,14 +142,16 @@ Both are read-only and bound to 127.0.0.1.
 
 ```bash
 cd <helmo-path>
-nohup node packages/work/dist/view.js    > /tmp/helmo-view.log   2>&1 &   # :4400
-nohup node packages/roadmap/dist/view.js > /tmp/roadmap-view.log 2>&1 &   # :4410
+HELMO_HOME=~/.helmo           nohup node packages/work/dist/view.js    > /tmp/helmo-view.log   2>&1 &   # :4400
+ROADMAP_HOME=~/.helmo-roadmap nohup node packages/roadmap/dist/view.js > /tmp/roadmap-view.log 2>&1 &   # :4410
 ```
 
 Override port and host with `HELMO_VIEW_PORT` / `HELMO_VIEW_HOST` and
-`ROADMAP_VIEW_PORT` / `ROADMAP_VIEW_HOST`, and the database with `HELMO_DB` /
-`ROADMAP_DB` — the database overrides are for isolated testing, never to give a
-project its own store. Verify each responds:
+`ROADMAP_VIEW_PORT` / `ROADMAP_VIEW_HOST`. Every entry point must be told which
+installation it serves — `HELMO_HOME` or `HELMO_DB` for Work, `ROADMAP_HOME` or
+`ROADMAP_DB` for Roadmap, or a `HELMO_BINDING` deed — and refuses, opening
+nothing, when none is set (v5.0.0). Never point one at a different project's
+store. Verify each responds:
 
 ```bash
 curl -s localhost:4400 | grep -q Helmo
@@ -314,9 +316,12 @@ it.
 
 - Every MCP registration and roster path points at `dist/` — after changing any
   `src/`, run `npm run build` at the root or agents get the stale server.
-- One global store per area is deliberate (`~/.helmo/helmo.db`,
-  `~/.helmo-roadmap/roadmap.db`). `HELMO_DB` / `ROADMAP_DB` are for isolated
-  testing; tests use temporary stores and must never point at a live database.
+- One store per area per installation is deliberate (`~/.helmo/helmo.db`,
+  `~/.helmo-roadmap/roadmap.db` for a first one), and every entry point is told
+  which by `HELMO_HOME`/`HELMO_DB`, `ROADMAP_HOME`/`ROADMAP_DB` or a binding: an
+  unnamed start refuses rather than opening the default, which on a shared
+  machine may belong to another installation. Tests use temporary stores and
+  must never point at a live database.
 - Instance data — the roster, constitutions, loop state — lives in `~/.rev/`.
   Nothing operator-specific ever enters this repository.
 - The generated design modules (`src/estate-tokens.generated.ts`,

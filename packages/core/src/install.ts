@@ -31,6 +31,13 @@ export function resolveInstallation(c: InstallationConfig, env: NodeJS.ProcessEn
 export function requireResolvedInstallation(c: InstallationConfig, env: NodeJS.ProcessEnv = process.env, report: (message: string) => never = plainExit, requested?: string): Installation {
   try {
     const effective = bindingEnvironment(c, env); const i = resolveInstallation(c, effective);
+    // An entry point opens only a store it was aimed at (GP H-3024). With no
+    // home or store named, the default lands on whichever installation owns
+    // ~/.helmo on this machine, and opening a store migrates it: that is how
+    // a newer build migrated another installation's store from a shell that
+    // simply had not named one. resolveInstallation keeps its default so that
+    // a reading, and this refusal, can still say where it would have gone.
+    if (!effective[c.homeKey]?.trim() && !effective[c.dbKey]?.trim()) throw new InstallationError(unnamed(c, i));
     const problem = mismatch(c, i, requested); if (problem) throw new InstallationError(problem);
     requireInstallationBinding(c, i, effective); return i;
   }
@@ -114,6 +121,7 @@ export function requestedInstallation(argv: readonly string[]): string | undefin
 export function formatInstallationLine(i: Installation, runningLine: () => string, identity?: { stored: string | null; clear: boolean }): string { const target = identity && !identity.clear ? ` — target UNCLEAR: process ${i.label}, store ${identity.stored}` : ''; return `install: ${i.label} (${i.home}) — db: ${i.db}${i.release ? ` — release: ${i.release}` : ''}${target} — ${runningLine()}`; }
 export function installationFields<T>(i: Installation, running: () => T, identity?: { stored: string | null; clear: boolean }) { return { label: i.label, home: i.home, db: i.db, source: i.source, ...(i.release ? { release: i.release } : {}), ...(identity && !identity.clear ? { target: 'UNCLEAR', stored_name: identity.stored ?? undefined } : {}), running: running() }; }
 function mismatch(c: InstallationConfig, i: Installation, requested?: string): string | null { if (requested === undefined) return null; const want = requested.trim(); if (!want) return '--installation was given no value (name the installation, or drop the flag).'; if (namesResolvedInstallation(c, i, want)) return null; return `--installation named '${want}', but this process resolves installation '${i.label}' (home ${i.home}, store ${i.db}) from the environment. Nothing was opened or written. --installation asserts the target and cannot move it: point ${c.homeKey} or ${c.dbKey} at the installation you meant.`; }
+function unnamed(c: InstallationConfig, i: Installation): string { return `No installation was named: ${c.homeKey} and ${c.dbKey} are unset and no HELMO_BINDING supplies them. Nothing was opened, created or migrated. Helmo does not fall back to the default store ${i.db}, because on a shared machine it may belong to another installation. Set ${c.homeKey}=${i.home} to use that one deliberately, or point ${c.homeKey} or ${c.dbKey} at the installation you meant.`; }
 function derivedLabel(c: InstallationConfig, home: string): string { const suffix = labelSuffix(c, basename(home)); if (dirname(home) === accountHome() && c.homePattern.test(basename(home))) return suffix ? `${c.derivedPrefix}.${suffix}` : c.derivedPrefix; const descriptive = suffix || labelSuffix(c, basename(dirname(home))); return `${c.derivedPrefix}.${descriptive ? `${descriptive}.` : ''}${createHash('sha256').update(home).digest('hex').slice(0, 8)}`; }
 function labelSuffix(c: InstallationConfig, name: string): string { return name.replace(c.stripPattern, '').replace(/^[-_.]+/, '').replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-+|-+$/g, ''); }
 function accountHome(): string { try { return resolve(userInfo().homedir); } catch { return resolve(homedir()); } }

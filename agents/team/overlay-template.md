@@ -24,6 +24,9 @@ them.
    recognizes it has crossed one. Name any mechanical check.
 5. **Home paths.** Say where profiles, memory, governing documents, project
    records and shared documents live, and which tool searches memory.
+   Name by path the governing purpose and the organization map: the prime core
+   reads both whole at the start of every run, and a prime seat whose overlay
+   names neither cannot begin.
 6. **Routing.** Say how each kind of session (loop, summon, desk, work on the
    team itself) starts, and what it must load before product work, craft work
    or work for the people served.

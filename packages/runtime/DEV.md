@@ -1462,9 +1462,13 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   session rollouts are unaffected); anything a run needs beyond the MCP table
   arrives as `-c` overrides from `[providers.<name>.config]` in the roster
   (reasoning effort, future custom endpoints via `model_providers`). Project
-  hooks remain in scope, and Rev passes `--dangerously-bypass-hook-trust`
-  because an unattended loop cannot answer Codex's interactive trust prompt;
-  the estate reviews those hook definitions in git. MCP
+  and user hooks are both out of scope: `--ignore-user-config` drops the user
+  layer, and project-local hooks are then refused as untrusted because project
+  trust is derived from the merged config. A fleet run's hooks must be stated
+  as explicit `-c hooks` overrides — `--dangerously-bypass-hook-trust` only
+  bypasses the prompt for hooks that do load. The flag also drops user
+  restrictions such as `[features] js_repl = false`, so fleet runs receive
+  Codex's exec JS tool. MCP
   tools need `default_tools_approval_mode = "auto"` AND the
   approvals/sandbox bypass or every call hard-fails under `approval_policy =
   never`; exit 0 without a `turn.completed` event is a real failure

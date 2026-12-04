@@ -679,12 +679,16 @@ const CODEX_LIMIT = /rate.?limit|too many requests|quota|usage.?limit|\b429\b|\b
  *  reasoning-effort, notify, and plugin settings in ~/.codex/config.toml all
  *  stay out, while auth.json and session rollouts are unaffected (verified on
  *  codex-cli 0.150.1; an earlier belief that this flag broke -c MCP servers
- *  was a misread — that failure was a malformed HELMO_ACTOR). Repository hooks
- *  are still loaded; unattended fleet runs explicitly trust their reviewed
- *  definitions instead of waiting on an interactive trust prompt. Everything a
- *  fleet run needs arrives as explicit -c overrides: the MCP table, then the
- *  provider's [providers.<name>.config] entries — reasoning effort today,
- *  custom endpoints (model_providers) when a provider needs one. */
+ *  was a misread — that failure was a malformed HELMO_ACTOR). Project and user
+ *  hooks are both out of scope: the flag drops the user layer, and project-local
+ *  hooks are then refused as untrusted because project trust is derived from the
+ *  merged config. A fleet run's hooks must arrive as explicit `-c hooks`
+ *  overrides; `--dangerously-bypass-hook-trust` only bypasses the prompt for
+ *  hooks that do load. The flag also drops user restrictions such as
+ *  `[features] js_repl = false`, so fleet runs receive Codex's exec JS tool.
+ *  Everything a fleet run needs arrives as explicit -c overrides: the MCP table,
+ *  then the provider's [providers.<name>.config] entries — reasoning effort
+ *  today, custom endpoints (model_providers) when a provider needs one. */
 export function codexArgs(model: string, mcpArg: string, config?: Record<string, unknown>): string[] {
   return [
     'exec', '--json', '--skip-git-repo-check', '--ignore-user-config',

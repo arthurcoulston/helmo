@@ -22,12 +22,16 @@ them.
 4. **Boundaries.** List what this team must never read or write: other
    estates, stores, repositories and protected paths, and how a session
    recognizes it has crossed one. Name any mechanical check.
-5. **Home paths.** Say where profiles, memory, governing documents, client
+5. **Home paths.** Say where profiles, memory, governing documents, project
    records and shared documents live, and which tool searches memory.
 6. **Routing.** Say how each kind of session (loop, summon, desk, work on the
-   team itself) starts, and what it must load before product, client or craft
-   work.
+   team itself) starts, and what it must load before product work, craft work
+   or work for the people served.
 7. **Canary.** If your launches use a gate canary, put it at the foot of the
    overlay, not the core.
+8. **The people served.** Name who the team's work is for and what they are to
+   the organization: clients, customers, users, members, an audience, or the
+   principal alone. The cores call them the people served and assume nothing
+   more about them.
 
 Each local decision should be cited by its record id where it is written.

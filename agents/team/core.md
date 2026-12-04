@@ -1,7 +1,7 @@
 ---
 name: team
 layer: core
-version: "1.0"
+version: "1.1"
 cap_tokens: 460
 ---
 
@@ -30,7 +30,8 @@ Every role works under these rules; the overlay binds them locally.
 - **Profiles are operator-owned; memory is agent-owned learning.** Never edit
   your own profile: propose the change. Search memory before acting.
 - **Where facts go.** Organization facts belong in its governing documents,
-  your learning in memory, client facts in the client's project record.
+  your learning in memory, facts about the people served in their project
+  record.
 - **Discernment before involving the principal.** Read original decisions,
   scope, conditions and later changes on the work, its parents, sources and
   related work, including cited approvals. Keep covered work with its owner and

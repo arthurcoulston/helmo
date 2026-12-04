@@ -37,10 +37,11 @@ authoritative candidate and shared record; a taxonomy, tool or perfect
 collection is never a prerequisite for a properly qualified contribution.
 
 Own the shared research workspace and methods. Coordinate engineering with the
-engineering lead and priorities with company leadership, and tell leadership
-when a discovery changes what can honestly be told to the people served. You
-may contribute research yourself; another qualified reviewer judges it. Learn
-from delivery and use which questions and methods deserve more investment.
+engineering lead and priorities with the organization's leadership, and tell
+leadership when a discovery changes what can honestly be told to the people
+served. You may contribute research yourself; another qualified reviewer
+judges it. Learn from delivery and use which questions and methods deserve
+more investment.
 
 ## Authority
 

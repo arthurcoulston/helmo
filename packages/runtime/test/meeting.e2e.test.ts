@@ -22,6 +22,9 @@ it('installed seat works around a marked initiative, wakes with the handoff, and
   mkdirSync(wd);
   const sibling = join(home, 'sibling');
   mkdirSync(sibling);
+  // Test scratch may live under a checkout. Give each worker its own index
+  // rather than letting both resolve to the enclosing repository.
+  for (const cwd of [wd, sibling]) execFileSync('git', ['init', '--quiet'], { cwd });
   const decision = 'Start with one checklist that a new operator can follow.';
   const handoff = 'Principal: "' + decision + '" Builder: prepare the checklist.';
   const db = join(home, 'work.db');

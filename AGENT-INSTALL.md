@@ -188,6 +188,14 @@ and workstreams they would hand an unattended agent; Runtime's
 the short version to show them. A loop without a deliberate constitution is a
 worker without a character.
 
+A roster seat's memory lives at `$REV_HOME/memory/<seat>/MEMORY.md` by
+default. Workers of the same seat share it. An existing `memory_dir` setting
+still takes precedence. At loop launch and in roster meeting sessions, Runtime
+adds the index (up to 16 KiB) and its location to the prompt. Seats create the
+index when they have a lesson to keep and can link to longer notes on disk.
+The default lives outside the release, so upgrades need no roster edit or
+copy of the index. Keep different seats' directories separate.
+
 Start the loop view the same way as the others:
 
 ```bash

@@ -374,15 +374,13 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev`.
 - `team.ts` — the Team projection: what each seat is CONFIGURED to
   carry into a session, and what the token-log says its sessions spent. The
   inventory measures the files the roster itself names — the constitution and
-  each roster skill, which is `systemPrompt`'s own composition — with
+  each roster skill, plus the bounded seat memory index in `systemPrompt` — with
   js-tiktoken `o200k_base`, the same encoding the estate's context check uses,
   so one file never reports two sizes on two surfaces. Three distinctions it
   exists to keep, each of which was a way to mislead: what Rev COMPOSES against
   what the runtime's CLI DISCOVERS by walking up from `cwd` to the enclosing
   repository (measured the same, attributed differently); what LOADS at startup
-  against what is AVAILABLE to read, because a seat's `memory_dir` corpus runs
-  to hundreds of files and counting it in would overstate every seat by two
-  orders of magnitude; and what is MEASURED against what is not — the CLI's own
+  against what is AVAILABLE to read (the rest of the seat's memory corpus); and what is MEASURED against what is not — the CLI's own
   system prompt, its tool schemas and the iteration prompt are named rather
   than left to read as zero. It invents no whole-session cap, because none is
   configured anywhere and a model's context window is not one. `seatSpend`

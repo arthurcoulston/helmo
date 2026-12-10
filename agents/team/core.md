@@ -1,8 +1,8 @@
 ---
 name: team
 layer: core
-version: "1.0"
-cap_tokens: 460
+version: "1.1"
+cap_tokens: 560
 ---
 
 # Team practice
@@ -38,3 +38,5 @@ Every role works under these rules; the overlay binds them locally.
   similarity does not widen one. Bring only the principal's remaining
   contribution, prepared and batched. Hold optional setup and operations until
   they enable delivery or protect a service in use.
+
+When a review or the principal corrects your work, record the reusable lesson in your seat’s memory. Name the correction that earned it, when it applies, and what you will do differently. Before repeating that kind of work, look up the lesson and use it.

@@ -34,7 +34,7 @@ import { dirname, join } from 'node:path';
 import { stateDir, type Roster } from './config.js';
 import { readLaunch, type LaunchJournalEntry } from './launch-journal.js';
 import { serviceLabel } from './service.js';
-import { skillHeader } from './shim.js';
+import { sessionMemory, skillHeader } from './shim.js';
 import { MEASURE_BYTE_CEILING, measurePass, readBounded, seatContext, workingTreeInstructions, type MeasurePass, type SeatContext } from './team.js';
 import type { LoopConfig } from './types.js';
 
@@ -60,7 +60,7 @@ export interface CoverageAssertion {
 
 export interface SourceReading {
   path: string;
-  role: 'constitution' | 'skill' | 'discovered';
+  role: 'constitution' | 'skill' | 'memory index' | 'discovered';
   bytes: number;
   sha256: string | null;
   state: 'read' | 'missing' | 'unreadable' | 'too_large';
@@ -208,6 +208,15 @@ function composeToday(l: LoopConfig): { sources: SourceReading[]; text: string |
       sources, text: null,
       limit: `${unusable.length} of ${sources.length} composed sources could not be read (${unusable.map((s) => `${s.path}: ${s.state}`).join('; ')}), so no composition and no hash is claimed. A session launched now would fail at the same file.`,
     };
+  }
+  const memory = sessionMemory(l);
+  if (memory) {
+    parts.push(memory.framing);
+    if (memory.index !== null) {
+      parts.push(memory.index);
+      sources.push({ path: memory.path, role: 'memory index', bytes: Buffer.byteLength(memory.index),
+        sha256: sha256(memory.index), state: 'read' });
+    }
   }
   return { sources, text: parts.join('') };
 }

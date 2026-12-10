@@ -1,5 +1,19 @@
 # Changelog
 
+## v5.6.0 — 2026-12-10
+
+- Ordinary loops and roster meetings include the seat's own memory index
+  without a roster edit. Workers for the same seat share it, and different
+  seats have separate directories. An existing directory override still
+  takes precedence.
+- Seat memory stays in the Runtime home across upgrades. The shipped team
+  instructions tell seats to record reusable corrections and apply them
+  when similar work comes up again.
+
+Work and Roadmap schemas and the Runtime migration declaration are unchanged
+from v5.5.0. Use the [installation upgrade procedure](INSTALLATIONS.md) and
+keep the existing Runtime home.
+
 ## v5.5.0 — 2026-12-10
 
 - Back up a stopped Work store, including committed WAL records, and restore

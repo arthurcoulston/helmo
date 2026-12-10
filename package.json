@@ -1,7 +1,7 @@
 {
   "name": "helmo-workspace",
   "private": true,
-  "version": "5.5.0",
+  "version": "5.6.0",
   "description": "Helmo workspace: work record, roadmap, runtime, and their shared core.",
   "workspaces": [
     "packages/app",

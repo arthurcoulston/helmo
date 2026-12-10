@@ -8,11 +8,12 @@ import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync, rmSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beginTicketWorkspace, completeTicketWorkspace, workspaceFailureDiagnostic, type TicketWorkspace } from './ticket-workspace.js';
-import { tokenLogPath } from './config.js';
+import { revHome, tokenLogPath } from './config.js';
 import { claudeApiConfig, claudeApiSettings, usesClaudeApi } from './claude-api.js';
 import { reserveApiRun, settleApiRun } from './api-allocation.js';
 import { recordCodexUsage } from './usage.js';
-import { loopActor } from './helm.js';
+import { seatMemoryContext } from './seat-memory.js';
+import { loopActor, seatName } from './helm.js';
 import { authorshipEnv, authorshipPolicy, memoryEnv, memoryPolicy } from './execution-policy.js';
 import { instructionDeliveryReport } from './required-context.js';
 import { GlobalConfig, LoopConfig, ModelPrice, RunChoice, Runtime, SessionResult } from './types.js';
@@ -425,12 +426,18 @@ const unrunnable = (res: { error?: Error; status: number | null; stderr?: string
 export const skillHeader = (path: string): string => `\n\n--- Skill: ${path} ---\n\n`;
 
 // The system prompt a session carries: the constitution, then each roster
-// skill whole (H-247) — a loop that touches Drive carries file-stewardship
-// the way a desk session loads it. One file because the CLI takes one path.
+// skill whole, then the seat's bounded memory index. The rest of the corpus
+// stays on disk for the session to look up when relevant.
 export function systemPrompt(l: LoopConfig): string {
   const parts = [readFileSync(l.constitution, 'utf8')];
   for (const s of l.skills ?? []) parts.push(`${skillHeader(s)}${readFileSync(s, 'utf8')}`);
+  const memory = sessionMemory(l);
+  if (memory) parts.push(memory.framing, memory.index ?? '');
   return parts.join('');
+}
+
+export function sessionMemory(l: LoopConfig) {
+  return seatMemoryContext(l.memory_dir, revHome(), seatName(l));
 }
 
 /** Everything Rev decides about a session before a CLI is invoked, as data.
@@ -509,7 +516,7 @@ async function runClaude(g: GlobalConfig, l: LoopConfig, prompt: string, model: 
     const redact = (s: string): string => (key ? s.split(key).join('[REDACTED]') : s).replace(/sk-ant-[A-Za-z0-9_-]+/g, '[REDACTED]');
     const mcpConfig = writeMcpConfig(g, l, scratch, model, generation);
     let systemFile = l.constitution;
-    if (l.skills?.length) {
+    if (l.skills?.length || l.memory_dir) {
       systemFile = join(scratch, 'system.md');
       writeFileSync(systemFile, systemPrompt(l));
     }

@@ -1419,7 +1419,7 @@ export function configuredServersFor(seat: string, roster: Roster): string[] {
 export function namedSourcesFor(seat: string, roster: Roster): NamedSource[] {
   const l = roster.loops[seat];
   if (!l) return [];
-  let paths: { path: string; role: 'constitution' | 'skill' | 'discovered' }[] = [];
+  let paths: { path: string; role: 'constitution' | 'skill' | 'memory index' | 'discovered' }[] = [];
   try {
     const sources = currentSources(l);
     paths = [...sources.composed, ...sources.discovered].filter((s) => s.state === 'read').map((s) => ({ path: s.path, role: s.role }));

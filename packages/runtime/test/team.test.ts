@@ -191,7 +191,7 @@ describe('seatContext', () => {
     expect(c.composed.profile?.tokens).toBeGreaterThan(40_000);
   });
 
-  it('inventories the memory corpus as available, and keeps it out of the startup total', async () => {
+  it('counts the memory index in startup, but keeps lesson files out of the total', async () => {
     writeFileSync(join(tree, 'PROFILE.md'), 'the seat');
     const memory = join(tree, 'memory');
     mkdirSync(memory);
@@ -202,6 +202,7 @@ describe('seatContext', () => {
     expect(c.memory.configured).toBe(true);
     expect(c.memory.files).toBe(41);
     expect(c.memory.index?.name).toBe('MEMORY.md');
+    expect(c.composed.tokens).toBe(c.composed.profile!.tokens + c.composed.framing.tokens + c.memory.index!.tokens);
     // The corpus dwarfs the startup reading; counting it in would be the defect.
     expect(c.memory.tokens).toBeGreaterThan(c.startup_tokens * 10);
     expect(c.startup_tokens).toBe(c.composed.tokens + c.discovered.tokens);

@@ -7,7 +7,7 @@ import { controlTargets, loadRoster } from '../src/config.js';
 import { launchClaimArgs } from '../src/helm.js';
 import { systemPrompt } from '../src/shim.js';
 
-describe('roster skills (H-247)', () => {
+describe('roster skills', () => {
   it('loads skill paths and appends each whole after the constitution', () => {
     const home = mkdtempSync(join(tmpdir(), 'rev-cfg-'));
     const cons = join(home, 'PROFILE.md');
@@ -23,8 +23,13 @@ describe('roster skills (H-247)', () => {
     const r = loadRoster();
     expect(r.loops['a']!.skills).toEqual([skill]);
     expect(r.loops['b']!.skills).toBeUndefined();
-    expect(systemPrompt(r.loops['a']!)).toBe(`# Profile\n\n\n--- Skill: ${skill} ---\n\n# Skill body\n`);
-    expect(systemPrompt(r.loops['b']!)).toBe('# Profile\n');
+    const a = systemPrompt(r.loops['a']!);
+    const b = systemPrompt(r.loops['b']!);
+    expect(a.startsWith(`# Profile\n\n\n--- Skill: ${skill} ---\n\n# Skill body\n\n\n--- Seat memory ---`)).toBe(true);
+    expect(b.startsWith('# Profile\n\n\n--- Seat memory ---')).toBe(true);
+    expect(b).not.toContain('# Skill body');
+    expect(a).toContain(JSON.stringify(join(home, 'memory', 'a', 'MEMORY.md')));
+    expect(b).toContain(JSON.stringify(join(home, 'memory', 'b', 'MEMORY.md')));
   });
 });
 

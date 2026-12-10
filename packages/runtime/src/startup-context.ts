@@ -47,7 +47,7 @@ import { claudeHome, codexHome, readClaudeHostRecord, readCodexHostRecord, readS
 import { readLaunch, type LaunchJournalEntry } from './launch-journal.js';
 import { loaded } from './build.js';
 import { serviceLabel } from './service.js';
-import { mcpServers, skillHeader } from './shim.js';
+import { mcpServers, sessionMemory, skillHeader } from './shim.js';
 import { contract, instructionIO, recordContract, type DeliveryRoute, type RecordedContract } from './required-context.js';
 import { MEASURE_BYTE_CEILING, readBounded } from './team.js';
 import type { GlobalConfig, LoopConfig } from './types.js';
@@ -206,7 +206,7 @@ const UNKNOWNS = [
   'provider-internal context: whatever the model is given beyond the request this installation composed',
 ];
 
-const ROUTE_CLAUDE = 'The constitution and each roster skill are composed into one file passed as `--append-system-prompt-file`; the iteration prompt goes as `-p`; the MCP table is a temp file under `--strict-mcp-config`. The temp directory is deleted when the run ends, which is why the bytes are retained here.';
+const ROUTE_CLAUDE = 'The constitution, roster skills and seat memory context are composed into one file passed as `--append-system-prompt-file`; the iteration prompt goes as `-p`; the MCP table is a temp file under `--strict-mcp-config`. The temp directory is deleted when the run ends, which is why the bytes are retained here.';
 const ROUTE_CODEX = 'The same composition and the iteration prompt are joined by `--- Iteration prompt ---` and written to the CLI\'s stdin.';
 
 export const adapterRoute = (runtime: string): string =>
@@ -568,6 +568,20 @@ export function buildReceipt(
     else parts.push(`${skillHeader(skill)}${read.text}`);
   }
 
+  const memory = opts.runtime === 'mock' ? undefined : sessionMemory(l);
+  if (memory) {
+    const text = memory.framing + (memory.index ?? '');
+    parts.push(text);
+    sources.push({
+      order: order++, path: memory.path, role: 'memory index', claim: 'supplied',
+      channel: '--append-system-prompt-file', state: 'read',
+      inclusion_reason: memory.index === null
+        ? 'Seat memory guidance only. No index text was supplied.'
+        : 'Seat memory guidance followed by the bounded index.',
+      content: keep(text, 'read'),
+    });
+  }
+
   // The files the CLI finds walking up from the working directory. Recorded
   // because a change in one of them changes what a session receives (H-3575),
   // and marked `discovered` because this installation neither orders them, nor
@@ -772,7 +786,7 @@ export function reconstructComposed(receipt: StartupReceipt, now = new Date()): 
   for (const source of receipt.sources.filter((s) => s.claim === 'supplied')) {
     const read = readRetained(source.content, receipt.recorded_at, now);
     if (!read.ok) return { ok: false, detail: `${source.path}: ${read.detail}` };
-    parts.push(source.role === 'constitution' ? read.text : `${skillHeader(source.path)}${read.text}`);
+    parts.push(source.role === 'skill' ? `${skillHeader(source.path)}${read.text}` : read.text);
   }
   const text = parts.join('');
   if (sha256(text) !== receipt.composed.sha256) {

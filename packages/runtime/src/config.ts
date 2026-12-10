@@ -4,6 +4,7 @@ import { readFileSync, existsSync, mkdirSync, realpathSync, statSync } from 'nod
 import { homedir } from 'node:os';
 import { join, isAbsolute, dirname, basename, resolve, sep } from 'node:path';
 import { parse } from 'smol-toml';
+import { defaultMemoryDir } from './seat-memory.js';
 import { claudeApiConfig } from './claude-api.js';
 import { BillingMode, GlobalConfig, LoopConfig, ModelPrice, ProviderConfig, RunChoice, Runtime } from './types.js';
 
@@ -221,9 +222,10 @@ export function loadRoster(): Roster {
         throw new Error(`Loop '${name}' in roster.toml is missing '${key}'.`);
       }
     }
+    const seat = String(l['seat'] ?? name);
     loops[name] = {
       name,
-      seat: String(l['seat'] ?? name),
+      seat,
       peer_sessions: [],
       project: l['project'] === undefined ? undefined : String(l['project']),
       tickets: l['tickets'] === undefined ? undefined : parseTickets(name, l['tickets']),
@@ -242,7 +244,7 @@ export function loadRoster(): Roster {
       idle_floor_s: Number(l['idle_floor_s'] ?? 0),
       mcp_extra: l['mcp_extra'] ? resolveHome(String(l['mcp_extra'])) : undefined,
       skills: Array.isArray(l['skills']) ? (l['skills'] as unknown[]).map((s) => resolveHome(String(s))) : undefined,
-      memory_dir: l['memory_dir'] ? resolveHome(String(l['memory_dir'])) : undefined,
+      memory_dir: l['memory_dir'] ? resolveHome(String(l['memory_dir'])) : defaultMemoryDir(revHome(), seat),
       workspace_runner: l['workspace_runner'] === undefined ? undefined : parseWorkspaceRunner(l['workspace_runner']),
       mock_cmd: l['mock_cmd'] ? String(l['mock_cmd']) : undefined,
       burn_usd_per_hour: l['burn_usd_per_hour'] === undefined ? undefined : Number(l['burn_usd_per_hour']),

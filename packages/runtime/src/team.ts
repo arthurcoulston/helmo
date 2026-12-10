@@ -4,7 +4,7 @@
 // Both halves read records that already exist. The context inventory measures
 // the files the roster itself names — the constitution the shim writes to
 // `--append-system-prompt-file` and each roster skill appended after it
-// (`systemPrompt` in shim.ts is the same composition) — so this is an account
+// plus the seat's memory index (`systemPrompt` in shim.ts is the same composition) — so this is an account
 // of configuration, never of a live session's observed window. The spend half
 // windows the append-only token-log, the same file `burn.ts` reads for the
 // breaker.
@@ -14,9 +14,8 @@
 //   - COMPOSED vs DISCOVERED. Rev writes the constitution and the skills; the
 //     CLI finds the working tree's own instruction files for itself. Measured
 //     the same way, attributed differently.
-//   - AVAILABLE vs LOADED. A seat's memory corpus is read on demand, a file at
-//     a time. Counting it as startup context would overstate every seat by an
-//     order of magnitude.
+//   - AVAILABLE vs LOADED. Only the index enters startup context. A seat's
+//     other memory files are read on demand, a file at a time.
 //   - MEASURED vs UNMEASURED. The CLI's own system prompt, its tool schemas
 //     and the iteration prompt are real tokens nobody here can count. They are
 //     named in `unmeasured` rather than left to read as zero.
@@ -31,7 +30,7 @@ import { contract, enforce, namedReader, type InstructionIO, type RequiredContex
 import type { ContractEvidence } from './contract-receipt.js';
 import { authorshipPolicy, capabilityPolicy, gitConfigReader, memoryPolicy, type AuthorshipPolicy, type CapabilityPolicy, type GitConfigReader, type LoopCapabilityReader, type MemoryPolicy, type SettingsReader } from './execution-policy.js';
 import { seatId } from './helm.js';
-import { skillHeader } from './shim.js';
+import { sessionMemory, skillHeader } from './shim.js';
 import type { LoopConfig } from './types.js';
 
 /** The tokenizer, named wherever a token figure is shown. Not Anthropic's own
@@ -371,7 +370,15 @@ export interface ComposedFraming {
  *  is the tokenizer load, and that is reported in the note rather than thrown.
  *  It spends no document budget: a few dozen bytes against a 2,000,000-unit
  *  allowance is not a spend worth accounting for. */
-async function measureFraming(skills: string[]): Promise<ComposedFraming> {
+async function measureFraming(skills: string[], memory?: ReturnType<typeof sessionMemory>): Promise<ComposedFraming> {
+  if (memory) {
+    try {
+      const tokens = (await tokenizer()).encode(skills.map(skillHeader).join('') + memory.framing, [], []).length;
+      return { tokens, note: 'Skill and seat-memory headings and guidance. Counted in the composed total.' };
+    } catch {
+      return { tokens: 0, note: `${TOKENIZER} could not measure the skill and seat-memory framing.` };
+    }
+  }
   if (!skills.length) {
     return { tokens: 0, note: 'No skills are appended for this seat, so Rev writes no headers between them.' };
   }
@@ -386,13 +393,13 @@ async function measureFraming(skills: string[]): Promise<ComposedFraming> {
 
 export interface SeatContext {
   /** What Rev writes into the session's system prompt: the profile, each roster
-   *  skill, and the framing it writes between them. Every piece is measured on
+   *  skill, the seat memory index, and the framing it writes between them. Every piece is measured on
    *  its own, so the total can sit a token or two off encoding the whole prompt
    *  in one pass — but nothing in the prompt is left out of it. */
   composed: { profile: MeasuredFile | null; skills: MeasuredFile[]; framing: ComposedFraming; tokens: number };
   /** What the runtime's CLI finds in the working tree. Measured, not composed. */
   discovered: { files: MeasuredFile[]; tokens: number; note: string };
-  /** Read a file at a time during a session. Never part of the startup total. */
+  /** Only the index, when included, contributes to the startup total. */
   memory: { configured: boolean; index: MeasuredFile | null; files: number; tokens: number; note: string };
   /** composed + discovered. The startup reading, and the only total shown. */
   startup_tokens: number;
@@ -436,7 +443,7 @@ async function memoryInventory(l: LoopConfig, pass: MeasurePass): Promise<SeatCo
   return {
     configured: true, index, files: names.length,
     tokens: Math.round(bytes / 4),
-    note: `${names.length} files available to read during a session, not loaded at startup. Size estimated from bytes, not tokenized.`,
+    note: `${names.length} memory files. Only the bounded MEMORY.md index is included at startup. Corpus size estimated from bytes, not tokenized.`,
   };
 }
 
@@ -444,8 +451,11 @@ export async function seatContext(l: LoopConfig, pass: MeasurePass = measurePass
   const profile = l.constitution ? await measure(l.constitution, pass) : null;
   const skills = await Promise.all((l.skills ?? []).map((p) => measure(p, pass)));
   const discoveredFiles = await Promise.all(workingTreeInstructions(l.cwd, l.runtime).map((p) => measure(p, pass)));
-  const framing = await measureFraming(l.skills ?? []);
-  const composedTokens = (profile?.tokens ?? 0) + skills.reduce((s, f) => s + f.tokens, 0) + framing.tokens;
+  const memory = sessionMemory(l);
+  const inventory = await memoryInventory(l, pass);
+  const framing = await measureFraming(l.skills ?? [], memory);
+  const composedTokens = (profile?.tokens ?? 0) + skills.reduce((s, f) => s + f.tokens, 0) + framing.tokens
+    + (memory?.index != null ? (await tokenizer().then(t => t.encode(memory.index!, [], []).length).catch(() => 0)) : 0);
   const discoveredTokens = discoveredFiles.reduce((s, f) => s + f.tokens, 0);
   return {
     composed: { profile, skills, framing, tokens: composedTokens },
@@ -454,7 +464,7 @@ export async function seatContext(l: LoopConfig, pass: MeasurePass = measurePass
       tokens: discoveredTokens,
       note: `Found by the ${l.runtime} CLI in ${l.cwd} and above it, up to the enclosing repository. Rev does not compose these.`,
     },
-    memory: await memoryInventory(l, pass),
+    memory: inventory,
     startup_tokens: composedTokens + discoveredTokens,
     session_cap: null,
     unmeasured: UNMEASURED,

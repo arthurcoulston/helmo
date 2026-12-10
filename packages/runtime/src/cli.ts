@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { defaultMemoryDir } from './seat-memory.js';
 import { requestInterrupt, waitInterrupt } from './worker-interrupt.js';
 import { contextActions } from './context-query.js';
 // rev — run and control loops. Control verbs are sentinel writes; anything
@@ -6,7 +7,7 @@ import { contextActions } from './context-query.js';
 import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { join, resolve as resolvePath } from 'node:path';
 import { buildLine, compare, parseMarker, runningLine, snapshot } from './build.js';
-import { controlTargets, loadRoster, resolveRef, stateDir } from './config.js';
+import { controlTargets, loadRoster, resolveRef, revHome, stateDir } from './config.js';
 import { sessionSpec } from './shim.js';
 import { instructionDeliveryReport } from './required-context.js';
 import { LoopConfig } from './types.js';
@@ -1367,6 +1368,7 @@ switch (cmd) {
       name,
       cwd,
       constitution,
+      memory_dir: base?.memory_dir ?? defaultMemoryDir(revHome(), name),
       runtime,
       model,
       version: flag('version') ?? base?.version ?? '0.1',

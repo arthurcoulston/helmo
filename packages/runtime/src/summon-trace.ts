@@ -3,17 +3,17 @@
  *
  *  Every other trace in this runtime joins a host record to a launch THIS
  *  installation made: the launch journal's `provider_session_id` is the key,
- *  and without it there is no reading. A summon has no launch — the operator
+ *  and without it there is no reading. A summon has no launch — the principal
  *  opens the session himself and the estate is never told — so the join had to
  *  come from somewhere else or the capability would exclude every sitting he
  *  has with a crew member.
  *
- *  It comes from the record. A summon's opening words are the operator's own
+ *  It comes from the record. A summon's opening words are the principal's own
  *  ("summon mason"), and the summoned role reproduces its profile's canary in
  *  what it says back. Those are two different claims about two different
- *  moments and this module keeps them apart: one is what the operator
+ *  moments and this module keeps them apart: one is what the principal
  *  SUPPLIED, the other is what the session CONFIRMED. So a summon needs to
- *  record nothing new, and costs the operator nothing at the moment he starts
+ *  record nothing new, and costs the principal nothing at the moment they start
  *  one — which is the point, because `skills/summon.md` deliberately keeps
  *  that moment free of tool calls.
  *
@@ -70,7 +70,7 @@ export interface SummonRole {
   why: string;
 }
 
-/** `summon` is reserved for what the operator asked for in his own words.
+/** `summon` is reserved for what the principal asked for in their own words.
  *
  *  `spoke_as_role` is the weaker reading and it earned its own name by being
  *  run: of 37 such sittings here, some are summons he phrased without a role
@@ -94,7 +94,7 @@ export interface SummonAssociation {
   /** Whether the summoned role reproduced its own canary in something it SAID.
    *  `unknown` only where the record was too large to read whole. */
   protocol: 'performed' | 'absent' | 'unknown';
-  /** The operator's own opening words, bounded. */
+  /** The principal's own opening words, bounded. */
   opener: string | null;
   why: string;
 }
@@ -132,12 +132,12 @@ export function summonRoster(loops: Record<string, LoopConfig>): SummonRole[] {
   for (const [role, loop] of Object.entries(loops).sort(([a], [b]) => a.localeCompare(b))) {
     const path = loop.constitution;
     if (!existsSync(path)) {
-      roster.push({ role, canary: null, why: `The roster names ${path} as ${role}'s constitution and it is not there, so this role can only be recognised by the operator's own words.` });
+      roster.push({ role, canary: null, why: `The roster names ${path} as ${role}'s constitution and it is not there, so this role can only be recognised by the principal's own words.` });
       continue;
     }
     let text: string;
     try { text = readFileSync(path, 'utf8'); } catch (e) {
-      roster.push({ role, canary: null, why: `${path} could not be read (${String(e)}), so ${role} can only be recognised by the operator's own words.` });
+      roster.push({ role, canary: null, why: `${path} could not be read (${String(e)}), so ${role} can only be recognised by the principal's own words.` });
       continue;
     }
     const last = text.split('\n').map((l) => l.trim()).filter(Boolean).pop() ?? '';
@@ -184,7 +184,7 @@ function readUpTo(path: string, bytes: number): { text: string; truncated: boole
 
 interface Opener { text: string; at: string | null; cwd: string | null }
 
-/** The first thing the operator said, from the head of a record. */
+/** The first thing the principal said, from the head of a record. */
 export function firstUserText(head: string): Opener | null {
   for (const line of head.split('\n')) {
     // The prefilter is on the VALUE alone, not on `"type":"user"`: the host
@@ -211,7 +211,7 @@ export function firstUserText(head: string): Opener | null {
   return null;
 }
 
-/** The role the operator named, or null. Deliberately narrow: the verb, then a
+/** The role the principal named, or null. Deliberately narrow: the verb, then a
  *  rostered name. An invitation with no role name and is not
  *  read as one — the canary is what answers for those (9 of them here), and
  *  that is a weaker claim carrying its own label. */
@@ -247,7 +247,7 @@ export function canaryReproduced(text: string, roster: SummonRole[]): string | n
 
 /** The host record directories a summon could be in: those of sessions that
  *  ran inside a directory the roster points at, or under one. Summons happen
- *  where the profiles are — the operator opens a session in the repository and
+ *  where the profiles are — the principal opens a session in the repository and
  *  names a role — and scanning the whole host store instead would read every
  *  unrelated project's transcripts to answer a question about this one. */
 export function summonRoots(loops: Record<string, LoopConfig>): string[] {
@@ -255,7 +255,7 @@ export function summonRoots(loops: Record<string, LoopConfig>): string[] {
   const roots = new Set<string>();
   for (const cwd of cwds) {
     roots.add(cwd);
-    // The repository root as well as the seat's own directory: the operator's
+    // The repository root as well as the seat's own directory: the principal's
     // sittings are opened at the top of the repo, not in an agent's workspace.
     const parts = cwd.split('/');
     for (let i = parts.length - 1; i > 1; i--) {
@@ -366,7 +366,7 @@ export function summonAssociations(opts: {
       if ('why' in head) { scan.unreadable.push({ path, why: head.why }); continue; }
       const opener = firstUserText(head.text);
       if (!opener) {
-        // A record with nothing the operator said is not a sitting: a session
+        // A record with nothing the principal said is not a sitting: a session
         // that never reached a first message, or a head too small to hold it.
         scan.other_sessions++;
         continue;
@@ -391,7 +391,7 @@ export function summonAssociations(opts: {
         if (named === null) { scan.other_sessions++; continue; }
         scan.unreadable.push({ path, why: whole.why });
         protocol = 'unknown';
-        why = `The operator opened this session with "${opener.text.slice(0, 60)}", and the record could not be read whole to see whether ${named} reproduced its canary.`;
+        why = `The principal opened this session with "${opener.text.slice(0, 60)}", and the record could not be read whole to see whether ${named} reproduced its canary.`;
       } else {
         const said = canaryReproduced(whole.text, roster);
         if (named === null) {
@@ -399,14 +399,14 @@ export function summonAssociations(opts: {
           role = said;
           basis = 'canary_reproduced';
           protocol = 'performed';
-          why = `Nothing in the operator's opening words named a role, and this session reproduced ${said}'s canary in what it said. That is the weaker claim and it is not called a summon: a session launched under ${said}'s own cwd by something other than this installation arrives with that profile and reproduces the canary too, and so does one working ON the profile. What is observable here is that the session SPOKE as ${said}; why it did is not in the record.`;
+          why = `Nothing in the principal's opening words named a role, and this session reproduced ${said}'s canary in what it said. That is the weaker claim and it is not called a summon: a session launched under ${said}'s own cwd by something other than this installation arrives with that profile and reproduces the canary too, and so does one working ON the profile. What is observable here is that the session SPOKE as ${said}; why it did is not in the record.`;
         } else {
           protocol = whole.truncated ? 'unknown' : said === named ? 'performed' : 'absent';
           why = protocol === 'performed'
-            ? `The operator named ${named} in his opening words, and the session reproduced ${named}'s canary in what it said.`
+            ? `The principal named ${named} in their opening words, and the session reproduced ${named}'s canary in what it said.`
             : protocol === 'absent'
-              ? `The operator named ${named} in his opening words. Nothing this session SAID carried ${named}'s canary${said ? ` (it carried ${said}'s)` : ''}, so the summon protocol was not completed — which is a fact about the sitting, not a reason to call it something else.`
-              : `The operator named ${named} in his opening words, and the record is larger than the ${CANARY_BYTE_CEILING.toLocaleString('en-US')} bytes read, so whether the canary was reproduced is unknown rather than absent.`;
+              ? `The principal named ${named} in their opening words. Nothing this session SAID carried ${named}'s canary${said ? ` (it carried ${said}'s)` : ''}, so the summon protocol was not completed — which is a fact about the sitting, not a reason to call it something else.`
+              : `The principal named ${named} in their opening words, and the record is larger than the ${CANARY_BYTE_CEILING.toLocaleString('en-US')} bytes read, so whether the canary was reproduced is unknown rather than absent.`;
         }
       }
 
@@ -451,7 +451,7 @@ export function renderSummonScan(scan: SummonScan, limit = 20): string {
   out.push(`NAMED SUMMONS — ${named.length} sittings in ${named.reduce((n, a) => n + a.records.length, 0)} records`);
   out.push(`  scanned ${scan.scanned} records under ${scan.roots.length} root${scan.roots.length === 1 ? '' : 's'}${scan.since ? ` whose file could be newer than ${scan.since}` : ''}: ${scan.launched_runs} this installation launched (${scan.launched_by_prompt} of them identified by the iteration prompt, with no journal entry left), ${scan.other_sessions} neither, ${scan.unreadable.length} unreadable`);
   const absent = named.filter((a) => a.protocol === 'absent').length;
-  out.push(`  ${named.length} the operator named${absent ? `, ${absent} of them without the canary the protocol asks for` : ''}; ${inferred.length} more sittings spoke as a role with nothing recording why`);
+  out.push(`  ${named.length} the principal named${absent ? `, ${absent} of them without the canary the protocol asks for` : ''}; ${inferred.length} more sittings spoke as a role with nothing recording why`);
   if (scan.since) out.push(`  the window is each sitting's OWN opening, not its file's date: ${scan.excluded_by_window} sitting${scan.excluded_by_window === 1 ? '' : 's'} opened before ${scan.since} and are not counted above`);
   out.push('');
   for (const a of named.slice(0, limit)) {
@@ -464,7 +464,7 @@ export function renderSummonScan(scan: SummonScan, limit = 20): string {
   if (named.length > limit) out.push(`… ${named.length - limit} older summons not shown; --limit takes a number.`);
   if (inferred.length) {
     out.push('');
-    out.push(`SPOKE AS A ROLE, CAUSE UNRECORDED — ${inferred.length} sittings. A summon the operator phrased without naming a role, or a session something other than this installation launched under a seat's own directory. One observable cannot tell those apart:`);
+    out.push(`SPOKE AS A ROLE, CAUSE UNRECORDED — ${inferred.length} sittings. A summon the principal phrased without naming a role, or a session something other than this installation launched under a seat's own directory. One observable cannot tell those apart:`);
     for (const a of inferred.slice(0, Math.min(limit, 8))) {
       out.push(`  ${a.opened_at ?? '(no timestamp)'}  ${a.role}  "${visibleControls(a.opener?.slice(0, 60) ?? '')}"  ${visibleControls(a.cwd ?? '')}`);
     }
@@ -477,7 +477,7 @@ export function renderSummonScan(scan: SummonScan, limit = 20): string {
   }
   const noCanary = scan.roster.filter((r) => r.canary === null);
   if (noCanary.length) {
-    out.push('ROLES WITH NO CANARY — recognisable only by the operator\'s own words:');
+    out.push('ROLES WITH NO CANARY — recognisable only by the principal\'s own words:');
     for (const r of noCanary) out.push(`  ${r.role}: ${r.why}`);
     out.push('');
   }

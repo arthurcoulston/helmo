@@ -777,30 +777,30 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       ? claimedWorkPrompt({ ticket: claimedTicket, worker: seatId(l), seat: seatName(l), cwd: l.cwd,
           resumed: resumedClaim, workflowBound: !!(admission.admissionId || admission.workflowAttemptId) })
       : l.workstream === '*'
-        // GP H-2710 (the operator on H-2686): a bounded, time-ordered survey replaces
+        // A bounded, time-ordered survey replaces
         // the open-ended "survey fresh activity", which list_tickets could only
         // answer by priority and age.
-        ? `Use your Helmo tools to read your open and in-progress assignments, then ready and live work across all workstreams. Use helmo_recent_work, the compact survey, to scan a bounded set of recent completions (mode "completed") and changes (mode "changed"), grouped by roadmap initiative, including unattached work. Open a ticket's brief, evidence or history with helmo_get_ticket when its result, exception or relevance to a company outcome warrants it. Identify the outcome, accountable owner and next useful action. If nothing has materially changed and nothing is workable, end the session WITHOUT filing a ticket or writing a note: producing nothing is the idle signal this loop reads, and a no-change sweep record is itself fresh motion that wakes you again (H-545). Otherwise work within your remit to a natural stopping point, `
-        : `Use your Helm tools: first list tickets assigned to you, then ready work in workstream '${l.workstream}'. A ticket reserved for you is yours to work whatever its workstream. If nothing in EITHER list is workable — both are empty, or every ticket is blocked, time-gated, or already sitting with the human — end the session WITHOUT filing a ticket or writing a note: producing nothing is the idle signal this loop reads, and recording the no-change finding re-certifies you as busy and buys another full-price pass, evidence attached or not (H-545, H-740). The one exception is a question only the human can answer that is not already pending — return that once, then stop. Otherwise work ONE ticket to a natural stopping point, `;
+        ? `Use your Helmo tools to read your open and in-progress assignments, then ready and live work across all workstreams. Use helmo_recent_work, the compact survey, to scan a bounded set of recent completions (mode "completed") and changes (mode "changed"), grouped by roadmap initiative, including unattached work. Open a ticket's brief, evidence or history with helmo_get_ticket when its result, exception or relevance to a company outcome warrants it. Identify the outcome, accountable owner and next useful action. If nothing has materially changed and nothing is workable, end the session WITHOUT filing a ticket or writing a note: producing nothing is the idle signal this loop reads, and a no-change sweep record is itself fresh motion that wakes you again. Otherwise work within your remit to a natural stopping point, `
+        : `Use your Helm tools: first list tickets assigned to you, then ready work in workstream '${l.workstream}'. A ticket reserved for you is yours to work whatever its workstream. If nothing in EITHER list is workable — both are empty, or every ticket is blocked, time-gated, or already sitting with the principal — end the session WITHOUT filing a ticket or writing a note: producing nothing is the idle signal this loop reads, and recording the no-change finding re-certifies you as busy and buys another full-price pass, evidence attached or not. The one exception is a question only the principal can answer that is not already pending — return that once, then stop. Otherwise work ONE ticket to a natural stopping point, `;
     // Outcome ownership spans iterations: a split is for
     // independently useful deliverables, and a parent closed as a plan dropped
     // the delivery it was opened for.
     const split =
       `Split a ticket only into independently useful deliverables, never to fit an iteration: each child carries its own outcome, and the parent stays open with its owner until its scope is delivered or deliberately changed. `;
     const disposition =
-      `Never leave ready work as found: act on it — link its real blocker and that blocker's owner, hand it to the seat that can act, set a start date tied to a real event, or cancel with reason. Ask the human only for a decision or act reserved to them that is not already decided. ` +
+      `Never leave ready work as found: act on it — link its real blocker and that blocker's owner, hand it to the seat that can act, set a start date tied to a real event, or cancel with reason. Ask the principal only for a decision or act reserved to them that is not already decided. ` +
       (l.workstream === '*'
         ? `For this store-wide sweep, a note that changes nothing on the ticket is not a disposition. `
         : `For a scoped seat, prevent that unchanged ticket waking it again. `);
     // Deploying a fix the crew has already committed and tested is the crew's
-    // call, not a question for the operator (the operator, H-1046) — and the bar the
-    // draw sets for returning to the human is exactly where a loop decides to
+    // call, not a question for the principal — and the bar the
+    // draw sets for returning to the principal is exactly where a loop decides to
     // ask. One clause, at the point of the decision (doctrine agent-context §9).
     // $REV_CLI is the only form named: it is this supervisor's own CLI and
     // home. A `rev` on PATH can be another installation's alias carrying its
     // own REV_HOME, so offering it first redeployed the wrong fleet (H-646).
     const deploy =
-      `A change you land that needs the Rev fleet restarted to take effect is yours to deploy, never a question for the human: run 'node $REV_CLI redeploy --ticket <id> --reason "<why>"' and it lands after your iteration ends. Never a bare 'rev': on a shared machine it may be another installation's fleet. `;
+      `A change you land that needs the Rev fleet restarted to take effect is yours to deploy, never a question for the principal: run 'node $REV_CLI redeploy --ticket <id> --reason "<why>"' and it lands after your iteration ends. Never a bare 'rev': on a shared machine it may be another installation's fleet. `;
     const prompt =
       // The opening clause is a constant because summon-trace.ts reads it back
       // out of the host record to tell a launched run from a summon (H-3724).
@@ -943,7 +943,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     // (H-687): the claim is kept, and the worker's next launch resumes it
     // from its record under a fenced generation. Quarantine would refuse
     // that resume. Authority that fails revalidation is quarantined either
-    // way, and Helmo then returns the held ticket to the human.
+    // way, and Helmo then returns the held ticket to the principal.
     if (journaledLaunchId && authorityLaunchId && admission.admissionId && !res.workspace_group_pending) {
       try {
         launchRevalidate(g, admission.admissionId, authorityLaunchId);
@@ -1233,7 +1233,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
           console.log(`rev: '${l.name}' BLOCKED — escalated as Helm ticket ${id}.`);
           logEvent(l.name, 'escalated', `ticket=${id}`);
         } catch (e) {
-          console.error(`rev: '${l.name}' BLOCKED — AND the escalation to Helm failed (${String(e).slice(0, 200)}). The operator must find this in the dashboard/status.`);
+          console.error(`rev: '${l.name}' BLOCKED — AND the escalation to Helm failed (${String(e).slice(0, 200)}). The principal must find this in the dashboard/status.`);
           logEvent(l.name, 'escalate-failed', String(e).slice(0, 200));
         }
         finishIteration();

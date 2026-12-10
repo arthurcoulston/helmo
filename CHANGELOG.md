@@ -1,5 +1,21 @@
 # Changelog
 
+## v5.7.0 — 2026-12-10
+
+New and upgrading installations receive updated team, Prime, and Builder
+guidance. It explains the principal's role, when to act on recorded
+authority, how to write for the reader, what to hand off after planning, and
+how to prove an upgrade on an existing installation.
+
+CLI help and MCP descriptions use “principal” for the person directing the
+team. Existing commands, tool names, argument keys, and record fields such
+as `helmo_return_to_human`, `--needs-human`, and `awaiting_human` are unchanged.
+
+Use the [installation upgrade procedure](INSTALLATIONS.md). Keep the
+existing Runtime home, composition lock, and local overlay. Refresh the
+composition from the new release. Work and Roadmap schemas and the Runtime
+migration declaration are unchanged from v5.6.0.
+
 ## v5.6.0 — 2026-12-10
 
 - Ordinary loops and roster meetings include the seat's own memory index

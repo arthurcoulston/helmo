@@ -1871,15 +1871,15 @@ mock_cmd = '${CAPTURE_PROMPT}'
     expect(prompt).toContain('producing nothing is the idle signal this loop reads');
     // Named because a scoped seat's queue stalls in ways a store-wide sweep's
     // "nothing has changed" does not describe.
-    expect(prompt).toContain('blocked, time-gated, or already sitting with the human');
+    expect(prompt).toContain('blocked, time-gated, or already sitting with the principal');
     // Triage duty still outranks idling: the carve-out must survive rewording.
-    expect(prompt).toContain('question only the human can answer');
+    expect(prompt).toContain('question only the principal can answer');
     // Outcome ownership across iterations: no iteration-sized
     // split, no parent closed as a plan, and the human is not a co-equal sink.
     expect(prompt).toContain('Split a ticket only into independently useful deliverables, never to fit an iteration');
     expect(prompt).toContain('the parent stays open with its owner until its scope is delivered');
     expect(prompt).toContain('Never leave ready work as found');
-    expect(prompt).toContain('Ask the human only for a decision or act reserved to them that is not already decided');
+    expect(prompt).toContain('Ask the principal only for a decision or act reserved to them that is not already decided');
     expect(prompt).toContain('prevent that unchanged ticket waking it again');
   });
 
@@ -1915,7 +1915,7 @@ mock_cmd = 'echo no-disposition'
     const standing = coordination()[0]!;
     const body = (helm(e, ['get', standing.id]) as { body: string; status: string; needs_human: boolean }).body;
     expect(body).toContain('route each ticket to an executable team owner');
-    expect(body).toContain('Do not create a human question unless that inspection establishes a decision or act reserved to the human');
+    expect(body).toContain('Do not create a question for the principal unless that inspection establishes a decision or act reserved to the principal');
     expect(helm(e, ['get', standing.id])).toMatchObject({ status: 'open', needs_human: false });
     expect(routingNotes()).toBe(1);
     const events = readFileSync(join(e.home, 'state', 'decline-loop', 'events.log'), 'utf8');

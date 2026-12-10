@@ -114,7 +114,7 @@ export function buildServer(
         `Add a project to the roadmap — the record of work WORTH doing, the layer above Helmo's tickets of work BEING done. Getting an idea in costs nothing: a title, ideally a sentence of body. Everything else (claims, citations, shaping) accretes later; that is the design, not an omission. Bad ideas belong here too — recording an idea and ranking it low is the process succeeding.\n\n` +
         `A project is a thing that ships ("Helmo v2.0", "Run a hackathon"), not a domain that never ends (that is a Helmo workstream) and not code-shaped by default. New projects enter 'parked' unless you pass status 'shaping' because active work on the description is starting now. Projects are never claimed or executed directly — when one is declared go, a builder breaks it into Helmo tickets and the work happens there.`,
       inputSchema: strict({
-        title: z.string().describe('One line, plain human terms'),
+        title: z.string().describe('One line, plain language'),
         body: z.string().optional().describe('A sentence is enough to start; the first sweep assesses fit from it'),
         status: z.enum(['parked', 'shaping']).optional(),
         actor: actorSchema,
@@ -154,8 +154,8 @@ export function buildServer(
     'roadmap_list_projects',
     {
       description:
-        `The roadmap in derived rank order. Rank is never set by hand: facts (Active, Planned, shaped, blocked, raw or Paused) set the tier; judgments (cited objective rank, latest value claim, effort) order within it; every row carries a one-line explanation of its position. Monitoring, Completed and Canceled projects are excluded unless you filter for them by status; the response's ship_next array is the current work phase — every project the human has declared go on, Planned (nothing underway) and Active alike — and a growing array is a problem to surface, not a neutral fact.\n\n` +
-        `The response also carries the charter projection (objectives by the human's rank, and bets) so fit can be assessed without a second call. A project marked "advances nothing stated" is a signal worth reading, not an error — some work is maintenance; the visibility is the point.`,
+        `The roadmap in derived rank order. Rank is never set by hand: facts (Active, Planned, shaped, blocked, raw or Paused) set the tier; judgments (cited objective rank, latest value claim, effort) order within it; every row carries a one-line explanation of its position. Monitoring, Completed and Canceled projects are excluded unless you filter for them by status; the response's ship_next array is the current work phase — every project the principal has declared go on, Planned (nothing underway) and Active alike — and a growing array is a problem to surface, not a neutral fact.\n\n` +
+        `The response also carries the charter projection (objectives by the principal's rank, and bets) so fit can be assessed without a second call. A project marked "advances nothing stated" is a signal worth reading, not an error — some work is maintenance; the visibility is the point.`,
       inputSchema: strict({
         status: z.enum(STATUSES).optional().describe('Filter to one status, read in today\'s vocabulary — a row still stored with a pre-R-46 word matches the status it always meant. Shipped, completed and canceled rows are only visible this way'),
         limit: z.number().int().optional(),
@@ -197,8 +197,8 @@ export function buildServer(
     'roadmap_update_project',
     {
       description:
-        `Record a change to a project: shaping the description, moving it through the seven statuses (Proposed · Planned · Active · Monitoring · Completed · Paused · Canceled), pausing it with an exit condition, hiding a finished record. Every call requires a 'note' — one or two lines, human terms; notes are the story the human reads.\n\n` +
-        `One status answers one question. 'Proposed' is an idea on the list; how refined it is, is readiness (raw idea / shaped), set by a readiness review (roadmap_record_readiness_verdict) and NOT by a status write. 'Planned' is the human's recorded go and is NEVER set here (roadmap_set_ship_next records it). 'Active' means work is in flight, and is reachable only from a recorded go — nothing ships that the human never declared go on. 'Monitoring' means newly delivered: feedback, bug fixes, loose ends; reachable only from Active or from within the shipped family. 'Completed' records that the outcome is verified and the maintenance is a standing human decision — move a project there only when that decision has been stated. 'Paused' is a delivery deliberately on hold; record unpark_condition ("revisit when Helmo has one external user") so a sweep can retest the condition instead of the pause rotting silently. 'Canceled' is terminal and permanent — ran its course, or killed before shipping; a revived idea is a new project with a 'relates' link.\n\n` +
+        `Record a change to a project: shaping the description, moving it through the seven statuses (Proposed · Planned · Active · Monitoring · Completed · Paused · Canceled), pausing it with an exit condition, hiding a finished record. Every call requires a 'note' — one or two lines, plain language; notes are the story the principal reads.\n\n` +
+        `One status answers one question. 'Proposed' is an idea on the list; how refined it is, is readiness (raw idea / shaped), set by a readiness review (roadmap_record_readiness_verdict) and NOT by a status write. 'Planned' is the principal's recorded go and is NEVER set here (roadmap_set_ship_next records it). 'Active' means work is in flight, and is reachable only from a recorded go — nothing ships that the principal never declared go on. 'Monitoring' means newly delivered: feedback, bug fixes, loose ends; reachable only from Active or from within the shipped family. 'Completed' records that the outcome is verified and the maintenance is a standing decision by the principal — move a project there only when that decision has been stated. 'Paused' is a delivery deliberately on hold; record unpark_condition ("revisit when Helmo has one external user") so a sweep can retest the condition instead of the pause rotting silently. 'Canceled' is terminal and permanent — ran its course, or killed before shipping; a revived idea is a new project with a 'relates' link.\n\n` +
         `Whether a project is in trouble is 'health', a separate judgment with its own reason (roadmap_record_health): a Paused delivery can be Off track and a Monitoring one At risk. 'archived' hides a finished row from the surfaces — it is the one field a Canceled project still accepts, and only a Completed or Canceled row can be hidden.\n\n` +
         `Every one of those rules is decided against the project as it is when the write lands, and a project has more than one writer. If this update depends on what you read first — you reshaped the body you just read, you judged that description ready, you are reversing a status — pass 'if_revision' with the 'revision' that read gave you: the write is then refused, with nothing stored, if anyone moved the project in between, instead of silently landing on top of their change. Omit it for a write that turns on nothing you read. The response carries the new revision either way.`,
       inputSchema: strict({
@@ -259,7 +259,7 @@ export function buildServer(
     {
       description:
         `Record a review of a project's commitment-readiness. Read the project first and pass its readiness revision: verdicts on identical state form one append-only set, each reviewer's latest verdict is their own correction, and any FAIL governs. A mixed set is contested. A passing set makes the project's readiness 'shaped' — the field, not its status; a failed or contested set leaves it 'raw idea'. Any non-verdict project change makes the old revision stale, and a refused write stores nothing.\n\n` +
-        `The description's last shaper cannot review their own work — the rule exists so the human never commits on text only its author read. Where the human has ALREADY given the go himself, that protection has nothing left to protect, and the shaper may record their own verdict by passing 'operator_direction': who decided, where that decision is recorded, and their own words. The verdict is then stored and shown as operator-directed, never as the independent review it was not, and the go event carries the same basis. Do not pass it to stand in for a review nobody asked for, and never to attribute a decision the human did not state.`,
+        `The description's last shaper cannot review their own work — the rule exists so the principal never commits on text only its author read. Where the principal has already given the go, that protection has nothing left to protect, and the shaper may record their own verdict by passing 'operator_direction': who decided, where that decision is recorded, and their own words. The verdict is then stored and shown as directed by the principal, never as the independent review it was not, and the go event carries the same basis. Do not pass it to stand in for a review nobody asked for, and never to attribute a decision the principal did not state.`,
       inputSchema: strict({
         project_id: z.string(),
         reviewed_revision: z.number().int().positive().describe('The readiness_revision from roadmap_get_project'),
@@ -267,12 +267,12 @@ export function buildServer(
         note: z.string().describe('Why it is ready, or the concrete issue that remains'),
         operator_direction: z
           .object({
-            decided_by: z.string().describe('The human who gave the go'),
+            decided_by: z.string().describe('The principal who gave the go'),
             source: z.string().describe('Where that direction is recorded — a ticket ref, a meeting note'),
             quote: z.string().describe("Their own words, so a reader judges the direction rather than your account of it"),
           })
           .optional()
-          .describe('Only for recording your OWN verdict on a description you shaped, under a go the human has already given'),
+          .describe('Only for recording your OWN verdict on a description you shaped, under a go the principal has already given'),
         actor: actorSchema,
       }),
     },
@@ -311,7 +311,7 @@ export function buildServer(
     'roadmap_cite',
     {
       description:
-        `Tie a project to a charter objective with a checkable one-line claim of HOW it advances it ("advances OBJ-3, because …"). This is what rescues value from decoration: the human can disagree with the mapping rather than with a number. A project cites zero or more objectives; citing nothing is a visible signal, not an error. action 'remove' drops a citation that no longer holds.`,
+        `Tie a project to a charter objective with a checkable one-line claim of HOW it advances it ("advances OBJ-3, because …"). This is what rescues value from decoration: the principal can disagree with the mapping rather than with a number. A project cites zero or more objectives; citing nothing is a visible signal, not an error. action 'remove' drops a citation that no longer holds.`,
       inputSchema: strict({
         project_id: z.string(),
         objective_id: z.string(),
@@ -358,12 +358,12 @@ export function buildServer(
     'roadmap_set_ship_next',
     {
       description:
-        `Record the human's go-ahead, moving a shaped project to Planned — the work phase, authorized and not yet started. This is ALWAYS the human's call: the tool exists for an agent to record a decision the human stated explicitly, with decided_by naming them and reason carrying their one-line why. Never call it on your own judgment, however ready a project looks. Only a Proposed project whose readiness is 'shaped' can be declared; the project moves to Active when work is actually in flight (roadmap_update_project).\n\n` +
-        `Several projects may hold the work phase at once, but with resistance: the response carries the resulting count of Planned and Active projects, and a growing work phase is a problem to surface to the human, not a neutral fact — the standing aim is getting projects OFF it (to Monitoring) when they are close. The go is disclosure — the human's current shipping order, readable here — not tasking: seeing it does not authorize starting the work. Building begins when the project is broken into Helmo tickets and those enter the ready queue like any other work.`,
+        `Record the principal's go-ahead, moving a shaped project to Planned — the work phase, authorized and not yet started. This is ALWAYS the principal's call: the tool exists for an agent to record a decision the principal stated explicitly, with decided_by naming them and reason carrying their one-line why. Never call it on your own judgment, however ready a project looks. Only a Proposed project whose readiness is 'shaped' can be declared; the project moves to Active when work is actually in flight (roadmap_update_project).\n\n` +
+        `Several projects may hold the work phase at once, but with resistance: the response carries the resulting count of Planned and Active projects, and a growing work phase is a problem to surface to the principal, not a neutral fact — the standing aim is getting projects OFF it (to Monitoring) when they are close. The go is disclosure — the principal's current shipping order, readable here — not tasking: seeing it does not authorize starting the work. Building begins when the project is broken into Helmo tickets and those enter the ready queue like any other work.`,
       inputSchema: strict({
         project_id: z.string(),
-        decided_by: z.string().describe('The human who made the call'),
-        reason: z.string().describe("The human's one-line why, so the fleet reads a decision, not a flag"),
+        decided_by: z.string().describe('The principal who made the call'),
+        reason: z.string().describe("The principal's one-line why, so the fleet reads a decision, not a flag"),
         actor: actorSchema,
       }),
     },
@@ -373,7 +373,7 @@ export function buildServer(
         // Crowding is the only thing worth saying back: until H-1126 this also
         // told the caller to update Helmo's standing notice, which no longer exists.
         const crowded = ship_next_count >= 3
-          ? `the work phase now holds ${ship_next_count} projects — a growing work phase is a problem. Tell the human, and look for the ones close enough to move to Monitoring.`
+          ? `the work phase now holds ${ship_next_count} projects — a growing work phase is a problem. Tell the principal, and look for the ones close enough to move to Monitoring.`
           : null;
         return ok({ project: compact(project), ship_next_count, ...(crowded ? { note: crowded } : {}) });
       } catch (e) {
@@ -407,15 +407,15 @@ export function buildServer(
     'roadmap_set_charter_item',
     {
       description:
-        `Upsert one item of the charter projection. The charter is the one thing the human writes and agents only read — it lives in the human's own document, and this records a PROJECTION of it: derive items from that source at the human's direction, never author them. 'source' points back to the authoritative document and derived_at marks when, so drift is visible; when the source changes, re-derive.\n\n` +
-        `shape 'objective': statement, horizon near|long|standing, rank (1 = top — the human ranks a dozen objectives once; project rank inherits from this). shape 'bet': statement, stake, falsifier — bets justify projects that advance no objective but cheaply test a written-down belief. Pass id (OBJ-n / BET-n) to update an existing item; omit it to mint one. Gates and stances are recognized shapes for v2 — do not force them into objectives.`,
+        `Upsert one item of the charter projection. The charter is the one thing the principal writes and agents only read — it lives in the principal's own document, and this records a PROJECTION of it: derive items from that source at the principal's direction, never author them. 'source' points back to the authoritative document and derived_at marks when, so drift is visible; when the source changes, re-derive.\n\n` +
+        `shape 'objective': statement, horizon near|long|standing, rank (1 = top — the principal ranks a dozen objectives once; project rank inherits from this). shape 'bet': statement, stake, falsifier — bets justify projects that advance no objective but cheaply test a written-down belief. Pass id (OBJ-n / BET-n) to update an existing item; omit it to mint one. Gates and stances are recognized shapes for v2 — do not force them into objectives.`,
       inputSchema: strict({
         shape: z.enum(['objective', 'bet']),
         id: charterIdSchema.optional().describe('Update an existing item; omit to create'),
         statement: z.string().describe('Short and quotable — citations point at this'),
         source: z.string().describe('Pointer to the authoritative document this was derived from'),
         horizon: z.enum(HORIZONS).optional().describe('objectives'),
-        rank: z.number().int().min(1).optional().describe("objectives: the human's ordering, 1 = top"),
+        rank: z.number().int().min(1).optional().describe("objectives: the principal's ordering, 1 = top"),
         stake: z.string().optional().describe('bets: what rides on this being true'),
         falsifier: z.string().optional().describe('bets: what would show it false'),
         actor: actorSchema,

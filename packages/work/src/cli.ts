@@ -740,19 +740,19 @@ try {
   hygiene                                                      (deterministic record checks, read-only)
   friction       [--all] [--group K] [[--cursor N] [--limit N] | --issue-draft]
                  (read the JSON inbox or print a whole local Markdown draft for review; sends nothing)
-  notices        [--all] [--ticket H-n] [--cursor N] [--limit N]  (the operator's informational notices: those not yet acknowledged, or all with their acknowledgments)
-  notice-raise   --ticket H-n --text T [--idempotency-key K]   (tell the operator something he should know; changes nothing on the ticket)
-  notice-ack     --notice N-n [--relay-by WHO --relay-where WHERE]  (record that the operator has SEEN it — never approval; a human as himself, an attended agent only as a named relay, never a Rev loop)
+  notices        [--all] [--ticket H-n] [--cursor N] [--limit N]  (the principal's informational notices: those not yet acknowledged, or all with their acknowledgments)
+  notice-raise   --ticket H-n --text T [--idempotency-key K]   (tell the principal something they should know; changes nothing on the ticket)
+  notice-ack     --notice N-n [--relay-by WHO --relay-where WHERE]  (record that the principal has seen it — never approval; the principal on their own behalf, an attended agent only as a named relay, never a Rev loop)
   hygiene-dispose --check C --ticket H-n --reason R  (stop re-reporting a finding: any check on a TERMINAL ticket, or spend_anomaly on live work, where it holds until the cost grows by half again)
   incident-record --ticket H-n [--stage investigating|mitigated|resolved] [--owner A] [--detected-by agent|automated_check|human [--detected-at ISO]] [--affected S] [--happening-now true|false] [--cause C [--cause-confidence known|suspected|unknown]] [--containment S] [--fix S] [--recovery-ref REF] [--recurrence-ref REF] [--acknowledge] [--remaining '{"account":..,"owner":..}']
   test-result-record --suite NAME --failed N --total N --ref REF  (record one explicitly invoked validation run for History)
                  (one lifecycle event on a type:incident ticket. Opens at investigating with every unnamed field Unknown; mitigated needs containment; resolved needs cause, fix, recovery proof and an owner on every remaining item)
   workstream     --name W                                      (budget, seat, spend-to-date; read-only)
   rename-workstream --from X --to Y --note N   (relabel every ticket incl. closed; one evented rename)
-  workstream-set --name W [--budget-usd X] [--seat A | --seat '']   (operator steering; actor kind human/orchestrator only; seat = agent unassigned filings are reserved to)
-  create         --title T --body B --workstream W --type TY [--priority P] [--status S] [--assignee A] [--workflow-attempt ID] [--dep H-n --dep-type TY] [--schedule 'every 30m' | '0 0 * * *'] [--not-before 2099-04-01] [--lane L] [--project P] [--needs-human 'what the sitting needs, in one line' [--sitting-with A]]
+  workstream-set --name W [--budget-usd X] [--seat A | --seat '']   (principal steering; actor kind human/orchestrator only; seat = agent unassigned filings are reserved to)
+  create         --title T --body B --workstream W --type TY [--priority P] [--status S] [--assignee A] [--workflow-attempt ID] [--dep H-n --dep-type TY] [--schedule 'every 30m' | '0 0 * * *'] [--not-before 2099-04-01] [--lane L] [--project P] [--needs-human 'what the principal needs to do, in one line' [--sitting-with A]]
   update         --ticket H-n --note N [--status S] [--completion-category C --completion-summary S] [--evidence-kind K --evidence-ref R [--evidence-role result|supporting|review]] [--body-append T | --body-old OLD --body-new NEW] [--confidence C] [--blast-radius B] [--tokens N] [--cost-usd X] [--handoff-to A] [--not-before 2099-04-01 | ''] [--lane L | ''] [--takeover] [--uncertainty-note U]
-                 [--brief '{"objective":..,"obligations":[..],"acceptance":[..],"state":..,"blockers":[..]}' | --brief null] [--needs-human 'one line' [--sitting-with A] | --no-needs-human]
+                 [--brief '{"objective":..,"obligations":[..],"acceptance":[..],"state":..,"blockers":[..]}' | --brief null] [--needs-human 'what the principal needs to do' [--sitting-with A] | --no-needs-human]
                  [--obstacle '{"reason":..,"resume_when":..,"owner":..}' | --obstacle null] [--capacity-hold '{"kind":"pause","reason":..,"provenance":..,"reconsider_when":..}' | --capacity-hold null]
                  --brief is the authoritative current record, written whole or not at all: every field is capped on write and refused rather than truncated, so it is always served whole
                  --status done needs --completion-category and --completion-summary: what the work produced, in your own words

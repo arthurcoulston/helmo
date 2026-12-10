@@ -211,7 +211,7 @@ const COMMAND_HELP: Record<string, string> = {
   'startup-context': `usage: ${commandName} startup-context [seat] [--launch <id>] [--ticket <id>] [--limit <n>]\n   or: ${commandName} startup-context --diff <launch> --b <launch> [--a-seat <seat>] [--b-seat <seat>]\n   or: ${commandName} startup-context --prune [--apply]`,
   'session-spec': `usage: ${commandName} session-spec <seat> --session <actor stamp> [--provider claude] [--tier high] [--model M] [--cwd P] [--constitution P] [--version V]`,
   team: `usage: ${commandName} team <stop|resume> <loop|role|all> [--worker]; team interrupt <exact worker> --launch <exact launch> --installation <name>`,
-  intake: `usage: ${commandName} intake result goodplumb@<40-hex-commit> (requires intake_preparation_prompt_root)`,
+  intake: `usage: ${commandName} intake result <repo>@<40-hex-commit> (requires intake_preparation_prompt_root)`,
 };
 
 if (cmd === '--help' || cmd === '-h') {
@@ -1428,7 +1428,7 @@ switch (cmd) {
   context-coverage [seat]  is the account of what each seat loads still true? per path, with repairs
   composition <verb>       inspect|upgrade|rollback --lock <file> — a seat's context as pinned, explained layers
   context-trace <seat>     what one session's context was, per model invocation, from the host's own ledger
-                           --at <call> | --changes | --find <text> read it as an operator: parts and their origins
+                           --at <call> | --changes | --find <text> read the context and where each part came from
   context-inventory [seat] what every run in a window was given, and in how many of them — with the runs
                            it could not read carried as bounds rather than dropped
   summons                  which host records are named summons, on what basis, and what cannot be seen

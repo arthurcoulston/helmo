@@ -123,8 +123,8 @@ describe('mistaken human returns through the MCP boundary (H-391)', () => {
     const fingerprint = questionFingerprint(asked.question!);
     const client = await connect(store);
     const returnTool = (await client.listTools()).tools.find((t) => t.name === 'helmo_return_to_human')!;
-    expect(returnTool.description).toContain("A tool refusing to operate on a resource proves that tool's scope, not that only the human can produce the outcome.");
-    expect(returnTool.description).toContain('This never widens contribution authority into main-branch merge or publication, sovereign writes, or a scanner exception.');
+    expect(returnTool.description).toContain("A tool refusing to operate on a resource proves that tool's scope, not that only the principal can produce the outcome.");
+    expect(returnTool.description).toContain('This never widens contribution authority into main-branch merge or publication, writes outside your authority, or a scanner exception.');
     const tool = (await client.listTools()).tools.find((t) => t.name === 'helmo_withdraw_human_return')!;
     expect(Object.keys(tool.inputSchema['properties'] as object).sort()).toEqual([
       'actor', 'question_fingerprint', 'reason', 'recovery_owner', 'ticket_id',
@@ -171,12 +171,12 @@ describe('the human-return description teaches reserved asks only', () => {
   it('frames the ask as reserved, uses a reserved example, and names team-owned recovery as no question', async () => {
     const client = await connect(new Store(':memory:'));
     const description = (await client.listTools()).tools.find((t) => t.name === 'helmo_return_to_human')!.description!;
-    expect(description).toContain('it is reserved for what only the human can supply');
+    expect(description).toContain('it is reserved for what only the principal can supply');
     // The standing-alone example is a client price commitment nothing on the record authorizes.
     expect(description).toContain('question: "Send the renewal at $520?"');
     // The team's own lint rule now sits under the no-question heading, with the recovery spelled out.
     expect(description).toMatch(/NOT A QUESTION: the staging deploy is red because of a lint rule the team added last week\. That method is the team's own — fix or remove the rule/);
-    expect(description).toContain('Repeated passes with no progress are likewise a routing problem for the team, not a decision for the human.');
+    expect(description).toContain('Repeated passes with no progress are likewise a routing problem for the team, not a decision for the principal.');
   });
 });
 

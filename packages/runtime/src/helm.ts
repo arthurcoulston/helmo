@@ -458,7 +458,7 @@ export function launchClaim(g: GlobalConfig, l: LoopConfig, id: string): LaunchC
       // move, and Helmo's fence would refuse it anyway.
       const ours = res.claimed === true && typeof res.ticket_id === 'string' && res.launch_id === id && res.scope?.session === seatId(l);
       let released = false;
-      if (ours) { try { released = releaseClaim(g, l, res.ticket_id!, id, `Helmo's receipt did not match this worker's scope`); } catch { /* left for the operator; the launch is still denied */ } }
+      if (ours) { try { released = releaseClaim(g, l, res.ticket_id!, id, `Helmo's receipt did not match this worker's scope`); } catch { /* left for the principal; the launch is still denied */ } }
       return { act: 'deny', how: 'mismatch', reason: `Helmo's claim receipt for ${id} did not match this worker${ours ? (released ? `; released ${res.ticket_id}` : `; ${res.ticket_id} could not be released`) : ''}`, ticketId: res.ticket_id ?? null };
     }
     return {
@@ -830,11 +830,11 @@ export function completeAnsweredResume(g: GlobalConfig, ticketId: string, runnin
     'update', '--ticket', ticketId,
     '--note', agent
       ? 'Rev applied the peer investigator disposition; the supervisor restarted the loop and confirmed it stayed running.'
-      : 'Rev applied the human resume answer; the supervisor restarted the loop and confirmed it stayed running.',
+      : 'Rev applied the principal’s answer to resume; the supervisor restarted the loop and confirmed it stayed running.',
     '--status', 'done', '--confidence', 'routine',
     // Closing ordinary work states what it produced (R-44). Rev's own words,
     // not a template: what this close actually achieved is that a loop which
-    // had downed tools is turning again, and that is what the operator reads
+    // had downed tools is turning again, and that is what the principal reads
     // in the day's results.
     '--completion-category', 'operations',
     '--completion-summary', agent
@@ -969,11 +969,11 @@ export function recordAgentResumeFailure(g: GlobalConfig, l: LoopConfig, ticketI
 
 const silentDeclineTitle = (l: LoopConfig) => `Loop '${l.name}' silently declined ready work three times`;
 
-/** Repeated unchanged work is a team routing problem, not a human question.
+/** Repeated unchanged work is a team routing problem, not a question for the principal.
  *  Rev records one coordination ticket per loop in the escalation workstream,
  *  where the coordinating seat draws it, and notes the routing on each source
  *  ticket. It never returns, marks needs_human or
- *  alerts the operator here: a loop declining a ticket establishes nothing a
+ *  alerts the principal here: a loop declining a ticket establishes nothing a
  *  human alone can supply. Only the coordinator's inspection may find a
  *  genuinely reserved decision, and it asks through the ordinary tools then.
  *  Containment is Rev's own: routed tickets stop buying resync passes
@@ -985,13 +985,13 @@ export function escalateSilentDeclines(g: GlobalConfig, l: LoopConfig, ids: stri
     standing = rows.tickets.find((t) => t.title === silentDeclineTitle(l))?.id ?? null;
     if (standing) break;
   }
-  const brief = `Classify each blocker, preserve any real dependency or hold, and route each ticket to an executable team owner: link the real prerequisite and its owner, hand it to the seat that can act, set a start date tied to a real event, or cancel it with reason. Do not create a human question unless that inspection establishes a decision or act reserved to the human that is not already decided.`;
+  const brief = `Classify each blocker, preserve any real dependency or hold, and route each ticket to an executable team owner: link the real prerequisite and its owner, hand it to the seat that can act, set a start date tied to a real event, or cancel it with reason. Do not create a question for the principal unless that inspection establishes a decision or act reserved to the principal that is not already decided.`;
   if (!standing) {
     standing = (run(g, ['create', '--title', silentDeclineTitle(l), '--body', `Rev observed three consecutive passes in which loop '${l.name}' left these ready tickets unchanged: ${ids.join(', ')}. ${brief} The seat continues running and Rev no longer spends idle resync passes on these tickets until they change.`, '--workstream', g.escalation_workstream, '--type', 'ops', '--priority', '1'], revActor()) as { id: string }).id;
   } else {
     run(g, ['update', '--ticket', standing, '--note', `Loop '${l.name}' has now also left ${ids.join(', ')} ready and unchanged for three consecutive passes; route these the same way.`], revActor());
   }
-  for (const id of ids) run(g, ['update', '--ticket', id, '--note', `Rev routed disposition of this unchanged ticket through team coordination after three passes by loop '${l.name}'; coordination ${standing}. No human dependency was inferred.`], revActor());
+  for (const id of ids) run(g, ['update', '--ticket', id, '--note', `Rev routed disposition of this unchanged ticket through team coordination after three passes by loop '${l.name}'; coordination ${standing}. No dependency on the principal was inferred.`], revActor());
   return standing;
 }
 

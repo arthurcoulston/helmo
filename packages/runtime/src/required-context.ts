@@ -259,7 +259,7 @@ const ROUTE_NOTE: Record<EntryRoute, string> = {
   roster: 'A [loops.<agent>] entry declares what arrives. A required body it omits refuses the launch (rc 78, apparatus) naming the line that fixes it, rather than starting a half-instructed session.',
   ad_hoc: 'rev session-spec --cwd --constitution describes the session itself, so there is no declaration to correct: the launcher composes each required body it resolves, and refuses only one it cannot read.',
   summon: 'Helmo does not serve the summon route. The installation owns any composition and delivery checks for that route.',
-  desk: 'Helmo does not serve a desk session: the operator starts the host CLI directly in a working directory, so nothing here composes a required body, refuses a launch that omits one, or records what arrived. That route is governed by the repo\'s own AGENTS.md routing and its summon skill, and this runtime neither enforces nor observes them.',
+  desk: 'Helmo does not serve a desk session: the principal starts the host CLI directly in a working directory, so nothing here composes a required body, refuses a launch that omits one, or records what arrived. That route is governed by the repo\'s own AGENTS.md routing and its summon skill, and this runtime neither enforces nor observes them.',
 };
 
 const ROUTE_RULE: Record<EntryRoute, RouteRule['rule']> = { roster: 'refuse', ad_hoc: 'compose', summon: 'unsupported', desk: 'unsupported' };

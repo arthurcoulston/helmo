@@ -174,3 +174,21 @@ test('every area names the one issue tracker', () => {
   }
   assert.equal(trackers.size, 1, `one tracker, got ${[...trackers].join(', ')}`);
 });
+
+test('the installed role guide and overlay route to the shipped meeting procedures', () => {
+  const root = new URL('../', import.meta.url);
+  const guide = readFileSync(new URL('AGENT-INSTALL.md', root), 'utf8');
+  const overlay = readFileSync(new URL('agents/team/overlay-template.md', root), 'utf8');
+  const meeting = new URL('agents/meeting/README.md', root);
+  assert.ok(guide.includes('(agents/meeting/README.md)'));
+  assert.ok(overlay.includes('(../meeting/README.md)'));
+  const routes = readFileSync(meeting, 'utf8');
+  for (const [command, file, tool] of [
+    ['.meet', 'start.md', 'helmo_meeting_start'],
+    ['.wrap', 'close.md', 'helmo_meeting_close'],
+  ]) {
+    const row = routes.split('\n').find((line) => line.includes(command));
+    assert.ok(row?.includes('(' + file + ')'), command);
+    assert.ok(readFileSync(new URL(file, meeting), 'utf8').includes(tool), file);
+  }
+});

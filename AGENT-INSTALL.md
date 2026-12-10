@@ -206,6 +206,15 @@ Leave its host alone unless the human asks: the view has no authentication, so
 widening it past 127.0.0.1 serves every loop's home path, spend and event trace
 to anyone who can reach the port.
 
+### Attended meetings with the default roles
+
+The release includes [meeting commands](agents/meeting/README.md) next to the
+role cores. Use `.meet` to plan with a seat and `.wrap` to record the decision
+and hand off execution. Use the guide to bind the commands in your team
+overlay, or ask the seat to open the installed file by path. On upgrade,
+resolve the paths in the newly selected release and keep your overlay and
+aliases. Existing queue meetings are unchanged.
+
 ## 6. Verify end to end
 
 **Work** — connect exactly as a registered agent does:
@@ -272,7 +281,9 @@ it.
 >   each rank explaining itself in one line.
 > - **Loops** (read-only): http://localhost:4500 — every loop's state, pace,
 >   spend and recent trace.
-> - **Start a meeting**: in any agent session with Helmo connected, say
+> - **Plan with a role**: use `.meet` and `.wrap` from the
+>   [installed meeting commands](agents/meeting/README.md).
+> - **Work through the awaiting-you queue**: in any agent session with Helmo connected, say
 >   **"Summon helmo orchestrator"** and have the agent load
 >   `<helmo-path>/packages/work/HELMO-ORCHESTRATOR.md`. It walks you through
 >   every ticket awaiting your decision and records your answers. Meetings end

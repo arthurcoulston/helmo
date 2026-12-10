@@ -22,7 +22,8 @@ it('installed seat works around a marked initiative, wakes with the handoff, and
   mkdirSync(wd);
   const sibling = join(home, 'sibling');
   mkdirSync(sibling);
-  const handoff = 'Proceed with the smaller verified checklist.';
+  const decision = 'Start with one checklist that a new operator can follow.';
+  const handoff = 'Principal: "' + decision + '" Builder: prepare the checklist.';
   const db = join(home, 'work.db');
   const env = { ...process.env, HELMO_DB: db, ROADMAP_DB: join(home, 'roadmap.db'), REV_HOME: home };
   const shell = (target: string, args: string[], who = principal) =>
@@ -77,7 +78,7 @@ mock_cmd = '''
 T=$(printf '%s' "$REV_PROMPT" | grep -oE '(claimed|resumed) ticket H-[0-9]+' | grep -oE 'H-[0-9]+')
 printf '%s' "$REV_PROMPT" > "$REV_HOME/prompt-$T"
 if [ "$T" = "$(cat "$REV_HOME/handoff-ticket")" ]; then
-  grep -F -- "${handoff}" "$REV_HOME/prompt-$T" >/dev/null || exit 2
+  grep -F -- "${decision}" "$REV_HOME/prompt-$T" >/dev/null || exit 2
 fi
 node "${work}" update --ticket "$T" --note "Fixture did the work" --status done --completion-category maintenance --completion-summary "Fixture finished" --evidence-kind other --evidence-ref fixture
 '''
@@ -114,9 +115,15 @@ mock_cmd = "true"
     expect((await call(planning, 'roadmap_get_project', { project_id: first })).result).toEqual(before);
     console.log('Open meeting: unrelated ticket finished; marked ticket and Roadmap revision unchanged.');
 
+    // The meeting saves the decision and routes the work before releasing it.
+    expect((await call(planning, 'helmo_update_ticket', {
+      ticket_id: held, handoff_to: desk.name, body_append: handoff, note: 'Record the meeting decision and owner',
+    })).error).toBeUndefined();
+    expect(readTicket(held)).toMatchObject({ assignee: desk.name, status: 'open' });
+    expect(readTicket(held).body).toContain(handoff);
     expect((await call(planning, 'helmo_meeting_close', { meeting_id: firstMark.id, handoff })).result.handoff).toBe(handoff);
     await wait(() => readTicket(held).status === 'done' && idle());
-    expect(readFileSync(join(home, 'prompt-' + held), 'utf8')).toContain(handoff);
+    expect(readFileSync(join(home, 'prompt-' + held), 'utf8')).toContain(JSON.stringify(handoff));
     expect((await call(agent, 'roadmap_update_project', mutation)).result.title).toBe('Should not land');
     console.log('Closed meeting: same idle loop woke, used the handoff in its assignment, and finished the released ticket.');
 

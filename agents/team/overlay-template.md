@@ -27,7 +27,11 @@ them.
 6. **Routing.** Say how each kind of session (loop, summon, desk, work on the
    team itself) starts, and what it must load before product, client or craft
    work.
-7. **Canary.** If your launches use a gate canary, put it at the foot of the
+7. **Meeting commands.** If the team uses attended meetings, point its chat
+   routes at the [shipped Start and Close instructions](../meeting/README.md).
+   Bind the release path, seat aliases, Work connection and attended session
+   stamp. Keep the procedure in the release, not in the overlay.
+8. **Canary.** If your launches use a gate canary, put it at the foot of the
    overlay, not the core.
 
 Each local decision should be cited by its record id where it is written.

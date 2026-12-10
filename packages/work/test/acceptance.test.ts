@@ -4,7 +4,7 @@ import { Store } from '../src/store.js';
 import { Actor } from '../src/types.js';
 
 const builder: Actor = { name: 'mason', kind: 'agent', model: 'gpt-5.6-sol', version: 'codex-cli 0.153.2', session: 'rev:mason' };
-const proof: Actor = { name: 'proof', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4', session: 'rev:proof' };
+const proof: Actor = { name: 'sample-reviewer-a', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4', session: 'rev:sample-reviewer-a' };
 const sha = (digit: string) => `helmo@${digit.repeat(40)}`;
 
 function ticket(s: Store, type = 'build') {
@@ -124,11 +124,9 @@ describe('explicit product acceptance', () => {
     }).state).toBe('accepted');
   });
 
-  // VERDICT-SET-CONTRACT.md §2 (R-39 A1, H-2432). Before this, the governing
-  // verdict was .at(-1): on H-94 a PASS landed 557 ms after a FAIL and erased
-  // it from the release path.
+  // A later pass by a different reviewer must not erase a standing failure.
   describe('the verdict set', () => {
-    const ward: Actor = { name: 'ward', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4', session: 'rev:ward' };
+    const reviewerB: Actor = { name: 'sample-reviewer-b', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4', session: 'rev:sample-reviewer-b' };
 
     function verdict(s: Store, id: string, actor: Actor, v: 'pass' | 'fail', ref = sha('a')) {
       return s.recordAcceptanceVerdict(actor, { ticket_id: id, refs: [ref], verdict: v, note: `Reviewed: ${v}.` });
@@ -139,17 +137,17 @@ describe('explicit product acceptance', () => {
       const t = ticket(s);
       complete(s, t.id);
       verdict(s, t.id, proof, 'fail');
-      const after = verdict(s, t.id, ward, 'pass');
+      const after = verdict(s, t.id, reviewerB, 'pass');
       expect(after).toMatchObject({ state: 'failed', reason: 'contested' });
       expect(after.verdict).toMatchObject({ actor: proof, verdict: 'fail' });
-      expect(after.verdicts.map((v) => [v.actor.name, v.verdict])).toEqual([['proof', 'fail'], ['ward', 'pass']]);
+      expect(after.verdicts.map((v) => [v.actor.name, v.verdict])).toEqual([['sample-reviewer-a', 'fail'], ['sample-reviewer-b', 'pass']]);
     });
 
     it('reports the same disagreement the same way whichever order it arrives in', () => {
       const s = new Store(':memory:');
       const t = ticket(s);
       complete(s, t.id);
-      verdict(s, t.id, ward, 'pass');
+      verdict(s, t.id, reviewerB, 'pass');
       expect(verdict(s, t.id, proof, 'fail')).toMatchObject({ state: 'failed', reason: 'contested' });
     });
 
@@ -158,7 +156,7 @@ describe('explicit product acceptance', () => {
       const t = ticket(s);
       complete(s, t.id);
       verdict(s, t.id, proof, 'fail');
-      expect(verdict(s, t.id, ward, 'fail')).toMatchObject({ state: 'failed', reason: 'review_failed' });
+      expect(verdict(s, t.id, reviewerB, 'fail')).toMatchObject({ state: 'failed', reason: 'review_failed' });
     });
 
     it('lets a reviewer correct their own verdict without anyone overwriting anyone else', () => {
@@ -178,7 +176,7 @@ describe('explicit product acceptance', () => {
       const t = ticket(s);
       complete(s, t.id);
       verdict(s, t.id, proof, 'fail');
-      expect(verdict(s, t.id, ward, 'pass').state).toBe('failed');
+      expect(verdict(s, t.id, reviewerB, 'pass').state).toBe('failed');
       complete(s, t.id, sha('b'));
       expect(s.productAcceptance(t.id)).toMatchObject({ state: 'pending', reason: 'stale_verdict', verdicts: [] });
       expect(verdict(s, t.id, proof, 'pass', sha('b'))).toMatchObject({ state: 'accepted', verdicts: [{ refs: [sha('b')] }] });
@@ -196,7 +194,7 @@ describe('explicit product acceptance', () => {
       const t = ticket(s);
       complete(s, t.id);
       verdict(s, t.id, proof, 'pass');
-      expect(() => verdict(s, t.id, ward, 'fail')).not.toThrow();
+      expect(() => verdict(s, t.id, reviewerB, 'fail')).not.toThrow();
       expect(s.getEvents(t.id).filter((e) => e.event_type === 'acceptance_verdict')).toHaveLength(2);
     });
 
@@ -235,15 +233,10 @@ describe('explicit product acceptance', () => {
   });
 });
 
-// H-3012. The same gate asked from the other end. Crew's publication gate
-// holds a commit whose verdict is still outstanding, and it had no read for
-// "which completions name this commit" — so it enumerated every live ticket,
-// every ticket the outgoing messages name, and one dep hop out of those, and
-// was still blind to the case it was written for: H-3002 held the PENDING
-// acceptance of three outgoing commits while sitting `done`, named in none of
-// their messages.
+// A completion can hold a commit even when its ticket is already done and
+// its ID is absent from the commit message.
 describe('acceptance holds asked by commit', () => {
-  const reviewer: Actor = { name: 'ward', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4', session: 'rev:ward' };
+  const reviewer: Actor = { name: 'sample-reviewer-b', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4', session: 'rev:sample-reviewer-b' };
 
   function offer(s: Store, refs: string[], author = builder.name) {
     const t = ticket(s);
@@ -333,7 +326,7 @@ describe('acceptance holds asked by commit', () => {
     ticket(s); // a live ticket with no completion at all
     offer(s, [sha('a')]);
 
-    expect(s.unresolvedCompletions({ repo: 'crew' })).toEqual([]);
+    expect(s.unresolvedCompletions({ repo: 'sample' })).toEqual([]);
     expect(s.unresolvedCompletions({ refs: [sha('f')] })).toEqual([]);
   });
 
@@ -348,16 +341,10 @@ describe('acceptance holds asked by commit', () => {
   });
 });
 
-// H-3031. The other end of the same read. `unresolvedCompletions` returns only
-// `pending` and `failed`, so an accepted review and a commit nobody ever
-// offered are one empty answer — and crew's publication gate, reading that
-// silence as "nothing is holding this", left four commits publishable to a
-// PUBLIC remote by any seat's push for seven minutes: from a technical PASS
-// resolving the only completion naming them until a security clearance was
-// first filed (H-3029). The pass is what opened the gate; nothing rode out
-// through it. These tests are the two situations told apart.
+// The holds query alone cannot distinguish accepted from never offered.
+// Coverage identifies the completions and standing verdicts for each ref.
 describe('acceptance coverage: who has judged a commit', () => {
-  const ward: Actor = { name: 'ward', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4', session: 'rev:ward' };
+  const reviewerB: Actor = { name: 'sample-reviewer-b', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4', session: 'rev:sample-reviewer-b' };
 
   function offer(s: Store, refs: string[], author = builder.name) {
     const t = ticket(s);
@@ -390,7 +377,7 @@ describe('acceptance coverage: who has judged a commit', () => {
         state: 'accepted',
         reason: 'independently_accepted',
         completion_seq: expect.any(Number),
-        reviewers: [{ name: 'proof', verdict: 'pass', seq: expect.any(Number) }],
+        reviewers: [{ name: 'sample-reviewer-a', verdict: 'pass', seq: expect.any(Number) }],
       }],
       superseded: [],
     });
@@ -402,15 +389,14 @@ describe('acceptance coverage: who has judged a commit', () => {
     const id = offer(s, [sha('b')], 'someone-else');
     s.recordAcceptanceVerdict(proof, { ticket_id: id, refs: [sha('b')], verdict: 'fail', note: 'The guard cannot fire.' });
     pass(s, id, [sha('b')], proof); // the same reviewer, changing their mind
-    s.recordAcceptanceVerdict(ward, { ticket_id: id, refs: [sha('b')], verdict: 'fail', note: 'A secret rides in the history.' });
+    s.recordAcceptanceVerdict(reviewerB, { ticket_id: id, refs: [sha('b')], verdict: 'fail', note: 'A secret rides in the history.' });
 
     const [row] = s.acceptanceCoverage([sha('b')]);
     expect(row.completions[0]!.reviewers).toEqual([
-      { name: 'proof', verdict: 'pass', seq: expect.any(Number) },
-      { name: 'ward', verdict: 'fail', seq: expect.any(Number) },
+      { name: 'sample-reviewer-a', verdict: 'pass', seq: expect.any(Number) },
+      { name: 'sample-reviewer-b', verdict: 'fail', seq: expect.any(Number) },
     ]);
-    // §2.2 governs here exactly as it does in the per-ticket read: proof's
-    // earlier FAIL is not a third row, and ward's standing FAIL is the state.
+    // Only the latest verdict per reviewer is included. A standing failure still governs.
     expect(row.completions[0]!.state).toBe('failed');
     expect(s.productAcceptance(id).reason).toBe('contested');
   });
@@ -460,16 +446,16 @@ describe('acceptance coverage: who has judged a commit', () => {
 });
 
 describe("the owner's own assurance, where the independent review was retired", () => {
-  const ward: Actor = { name: 'ward', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4', session: 'rev:ward' };
+  const reviewerB: Actor = { name: 'sample-reviewer-b', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4', session: 'rev:sample-reviewer-b' };
   const assurance = {
     checks: [
-      'Full helmo suite, 58 files / 1213 passed / exit 0, on exactly these refs.',
+      'Sample suite passed on the recorded candidate.',
       'scan.mjs clean on the complete outgoing range; no cleared baseline applied.',
     ],
     direction: {
-      decided_by: 'Arthur Coulston',
-      source: 'H-3895@dev.rev',
-      quote: 'Removing the supervision has worked great in GP.',
+      decided_by: 'Operator Example',
+      source: 'H-42@example.work',
+      quote: 'The independent review requirement is retired for this sample release.',
     },
   };
 
@@ -526,12 +512,12 @@ describe("the owner's own assurance, where the independent review was retired", 
     const s = new Store(':memory:');
     const failed = ticket(s);
     assure(s, failed.id, [sha('a')]);
-    s.recordAcceptanceVerdict(ward, { ticket_id: failed.id, refs: [sha('a')], verdict: 'fail', note: 'A secret is reachable from this range.' });
+    s.recordAcceptanceVerdict(reviewerB, { ticket_id: failed.id, refs: [sha('a')], verdict: 'fail', note: 'A secret is reachable from this range.' });
     expect(s.productAcceptance(failed.id)).toMatchObject({ state: 'failed', reason: 'review_failed' });
 
     const passed = ticket(s);
     assure(s, passed.id, [sha('b')]);
-    s.recordAcceptanceVerdict(ward, { ticket_id: passed.id, refs: [sha('b')], verdict: 'pass', note: 'Reviewed and cleared.' });
+    s.recordAcceptanceVerdict(reviewerB, { ticket_id: passed.id, refs: [sha('b')], verdict: 'pass', note: 'Reviewed and cleared.' });
     // Independent review is strictly better than an assurance, and says so.
     expect(s.productAcceptance(passed.id)).toMatchObject({ state: 'accepted', reason: 'independently_accepted' });
   });
@@ -555,7 +541,7 @@ describe("the owner's own assurance, where the independent review was retired", 
     const actor: Actor = builder;
     const events = [
       { seq: 1, ts: '2026-11-04T00:00:00.000Z', ticket_id: 'H-1', event_type: 'product_completed', actor, payload: { artifacts: [{ ref: sha('a'), author: 'mason' }], note: 'Offered.', owner_assurance: assurance } },
-      { seq: 2, ts: '2026-11-04T00:01:00.000Z', ticket_id: 'H-1', event_type: 'acceptance_verdict', actor: ward, payload: { refs: [sha('b')], verdict: 'fail', note: 'Named the wrong range.' } },
+      { seq: 2, ts: '2026-11-04T00:01:00.000Z', ticket_id: 'H-1', event_type: 'acceptance_verdict', actor: reviewerB, payload: { refs: [sha('b')], verdict: 'fail', note: 'Named the wrong range.' } },
     ] as unknown as Parameters<typeof projectAcceptance>[0];
 
     expect(projectAcceptance(events)).toMatchObject({ state: 'pending', reason: 'stale_verdict' });

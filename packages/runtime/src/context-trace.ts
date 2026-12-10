@@ -6,7 +6,7 @@
 // moment it was handed over. Neither can say what reached the model on the
 // fortieth call of a session: what had been added since launch, what the host
 // had dropped, and how big any of it was. That is the gap R-55 is for, and the
-// audit behind context-coverage (crew:projects/r50/CONTEXT-COVERAGE.md, H-2952)
+// audit behind context-coverage (the installation-side tooling, H-2952)
 // recorded it as "No record" on every path. That was too pessimistic. Both host
 // CLIs retain a per-invocation ledger, and both record compaction; this module
 // reads them, and reports the parts they do NOT hold as its own findings rather

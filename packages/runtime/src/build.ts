@@ -2,8 +2,7 @@
 //
 // H-2442 gave the artifact provenance: `npm run build` stamps dist/BUILD.json
 // with the commit it compiled. That answers "what is on disk". It does not
-// answer the question the Human and agent visibility row of
-// crew:projects/estate/specs/h2435-independent-installs.md actually asks,
+// say which build a running process loaded,
 // because the two come apart the moment anybody rebuilds:
 //
 //   H-2432, 2026-09-30. dist/store.js was built at 06:40 UTC. The process

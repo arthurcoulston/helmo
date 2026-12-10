@@ -1,26 +1,18 @@
-// Good Plumb's refinement preparation executor adapter (H-2129, company-only carry). Each published directive
-// version records a refinement preparation job, and the product's own executor
-// script (booking/scripts/execute-refinement-preparation.mjs) does one job per
-// run: claim, pull, build, commit to main, publish the voice agent, report the
-// binding. This pass only schedules it: a dedicated worktree of the product
-// checkout, detached at fresh origin/main with booking/ dependencies installed,
-// and one script run at a time. Mechanical by design, like the commit pass, so
-// no session is spent per version. The shared checkout's working tree is never
-// touched.
+// Schedule one configured executor run in a dedicated worktree at origin/main.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { atomicJson } from './intake-preparation.js';
 
-const SCRIPT = 'booking/scripts/execute-refinement-preparation.mjs';
-const LOCKFILE = 'booking/package-lock.json';
+import { checkoutPath } from './checkout-path.js';
 const RESULTS = new Set(['idle', 'bound', 'failed', 'superseded']);
 /** After an idle claim, the next one waits this long; any other outcome is followed at once. */
 export const IDLE_INTERVAL_MS = 120_000;
 
 export interface RefinementPreparationOptions {
   origin: string; checkout: string;
+  script: string; dependencyDir?: string;
   /** The dedicated worktree, created on first use. */
   worktree: string;
   /** Holds the installed lockfile hash and the last pass's time, so a restart keeps both. */
@@ -56,7 +48,7 @@ function readState(file: string): State {
   try { return JSON.parse(readFileSync(file, 'utf8')) as State; } catch { return {}; }
 }
 
-/** The worktree at fresh origin/main, clean, with booking/ installed for its lockfile. */
+/** The worktree at fresh origin/main, clean, with any configured dependencies installed. */
 async function ready(options: RefinementPreparationOptions, state: State): Promise<State> {
   const { checkout, worktree } = options;
   const gitTimeout = 120_000;
@@ -69,10 +61,12 @@ async function ready(options: RefinementPreparationOptions, state: State): Promi
   // The worktree is this pass's alone: a crashed run's files are discarded, never committed.
   await must('git', ['-C', worktree, 'checkout', '--quiet', '--force', '--detach', 'refs/remotes/origin/main'], worktree, gitTimeout, 'git checkout');
   await must('git', ['-C', worktree, 'clean', '--quiet', '-fd'], worktree, gitTimeout, 'git clean');
-  const lockSha256 = createHash('sha256').update(readFileSync(join(worktree, LOCKFILE))).digest('hex');
-  if (lockSha256 !== state.lockSha256 || !existsSync(join(worktree, 'booking', 'node_modules'))) {
+  if (!options.dependencyDir) return state;
+  const dependencyDir = join(worktree, options.dependencyDir);
+  const lockSha256 = createHash('sha256').update(readFileSync(join(dependencyDir, 'package-lock.json'))).digest('hex');
+  if (lockSha256 !== state.lockSha256 || !existsSync(join(dependencyDir, 'node_modules'))) {
     const npm = join(dirname(process.execPath), 'npm');
-    await must(existsSync(npm) ? npm : 'npm', ['ci', '--no-audit', '--no-fund', '--silent'], join(worktree, 'booking'), 900_000, 'npm ci');
+    await must(existsSync(npm) ? npm : 'npm', ['ci', '--no-audit', '--no-fund', '--silent'], dependencyDir, 900_000, 'npm ci');
     state = { ...state, lockSha256 };
     atomicJson(options.stateFile, state);
   }
@@ -110,8 +104,11 @@ export function refinementPreparationPass(options: RefinementPreparationOptions)
   running = (async () => {
     let state = readState(options.stateFile);
     if (state.nextAt && now() < state.nextAt) return { result: 'skipped' as const };
+    if (!checkoutPath(options.script) || (options.dependencyDir !== undefined && !checkoutPath(options.dependencyDir))) {
+      throw new Error('Invalid external refinement executor paths');
+    }
     state = await ready(options, state);
-    const out = await run(process.execPath, [SCRIPT, '--origin', options.origin], options.worktree, options.timeoutMs ?? 900_000);
+    const out = await run(process.execPath, [join(options.worktree, options.script), '--origin', options.origin], options.worktree, options.timeoutMs ?? 900_000);
     const line = out.code === 0 ? parseLine(out.stdout) : null;
     // A crash or an unreadable line retries on a later pass; the lease is still the executor's.
     const result = (line?.result ?? 'failed') as PreparationPassResult;

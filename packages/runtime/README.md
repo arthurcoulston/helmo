@@ -96,7 +96,7 @@ the loop stays down until `rev resume`, and the running supervisor then picks it
 one poll. Stopping the machine is a drain: SIGTERM defers past the in-flight session, so
 agents always finish their close-out.
 
-Good Plumb installations can opt that supervisor poll into the narrow intake
+Installations with the intake integration can opt that supervisor poll into the narrow intake
 preparation pull boundary with `intake_preparation_origin` and an absolute
 `intake_preparation_checkout` in `[global]`. Rev reads the HMAC capability only
 from the macOS Keychain service `plumb-intake-executor-secret`; never put it in
@@ -115,8 +115,20 @@ under `research_handoff_workstream` (default `goodplumb`), carrying identifiers
 only, and the installation-qualified ticket ref is reported back. A local
 ledger means a lost report re-reports the same ticket and never files twice.
 With no seat named, neither handoff runs.
-Omitting either setting disables the integration and preserves ordinary Rev
-behaviour.
+Omitting the origin or checkout disables these pulls. The installation supplies
+the intake publisher documented for its own checkout. Set
+`intake_preparation_prompt_root` to the checkout-relative directory holding
+`<org>/<project>.md` before using `intake result`.
+
+Refinement preparation needs an explicit adapter. To use the external
+executor, set `refinement_executor_script` to a checkout-relative Node script
+and, if it needs `npm ci`, set `refinement_executor_dependency_dir` to its
+checkout-relative package directory. The command still receives `--origin`
+and returns the same one-line result protocol. To use the isolated preparation
+mode instead, configure `refinement_preparation_layout` alongside its source,
+pin, work root, and scan/sync scripts. The layout names the checkout-relative
+`promptRoot`, `adminModule`, `feedbackModule`, `promptModule`, `agentModule`, and
+`publicationModule`. No module or executor paths are selected by default.
 
 ## Development
 

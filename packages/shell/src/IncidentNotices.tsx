@@ -1,4 +1,4 @@
-/* What Arthur has been told about every incident (R-44, H-3216).
+/* Incident notifications derived from the record.
 
    The notice is DERIVED from the incident record, so recording an incident is
    what notifies him: there is no second act an agent could forget, and no
@@ -14,9 +14,7 @@
    Two renderings, because the alarm and the record are different jobs:
 
    - The BAND, at the top of Overview. Three lines at most, and nothing at all
-     when there is nothing to say, so Arthur's four ratified Overview readings
-     keep the page they were ratified on (H-3092) on an ordinary day. An
-     incident is the one thing that may push them down.
+     when there is nothing to say. Only an incident adds space above the widgets.
    - The TABLE, on Incidents, which is the whole board: what he was told, when,
      and what changed.
 

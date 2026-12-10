@@ -55,6 +55,7 @@ refinement_preparation_base_ref = "${'a'.repeat(40)}"
 refinement_preparation_work_root = "${join(home, 'artifacts')}"
 refinement_preparation_sync_script = "${join(home, 'sync.mjs')}"
 refinement_preparation_scan_script = "${join(home, 'scan.mjs')}"
+refinement_preparation_layout = { promptRoot = "generated", adminModule = "adapter/admin.mjs", feedbackModule = "adapter/feedback.mjs", promptModule = "adapter/prompt.mjs", agentModule = "adapter/agent.mjs", publicationModule = "adapter/publish.mjs" }
 ${empty ? '' : `[loops.stopped]\nworkstream = "fixture"\ncwd = "${home}"\nruntime = "mock"\nmock_cmd = "false"`}`);
   const start = () => {
     let out = '';
@@ -122,7 +123,7 @@ describe('supervisor refinement opt-in lifecycle', () => {
     const f = fixture(true, false, 500), state = join(f.dir, 'refinement-preparation.json');
     const a = { gitRef: 'c'.repeat(40), promptHash: 'd'.repeat(64) };
     writeFileSync(state, JSON.stringify({ target: { origin: 'http://localhost:9876', executorId: 'goodplumb-rev', executorVersion: '1' },
-      envelope: { identity: 'job-1', orgId: 'org_a', projectId: 'project_a', orgSlug: 'test-org', projectSlug: 'test-project', meetingId: 'booking:2026-10-13T20:00:00.000Z', directiveVersionId: 'version_a', contentHash: 'a'.repeat(64), feedbackSha256: 'b'.repeat(64), attemptId: 'attempt-1', attemptCount: 1, leaseExpiresAt: '2026-10-13T21:00:00.000Z', providerPublicationDecisionRef: 'H-1523@dev.helmo.gp' },
+      envelope: { identity: 'job-1', orgId: 'org_a', projectId: 'project_a', orgSlug: 'test-org', projectSlug: 'test-project', meetingId: 'booking:2030-01-01T20:00:00.000Z', directiveVersionId: 'version_a', contentHash: 'a'.repeat(64), feedbackSha256: 'b'.repeat(64), attemptId: 'attempt-1', attemptCount: 1, leaseExpiresAt: '2030-01-01T21:00:00.000Z', providerPublicationDecisionRef: 'H-7@dev.helmo.gp' },
       artifact: a, receipt: { ...a, agentId: 'agent_refinement_000000001' }, verified: true, refusals: 0 }));
     const p = f.start();
     try {

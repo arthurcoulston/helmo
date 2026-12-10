@@ -55,7 +55,7 @@ function generate(cli) {
 
 /* The preset is an opaque code, so the generated files alone cannot say which
    one produced them. This asks the CLI, inside the project it just generated,
-   and holds it to the code Arthur chose resolving exactly — a fallback means
+   and holds it to the pinned code resolving exactly — a fallback means
    the registry answered with something adjacent instead. */
 function presetDrift(resolved) {
   const drift = [];

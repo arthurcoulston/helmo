@@ -1,4 +1,4 @@
-// Good Plumb's refinement commit executor. The Worker publishes a
+// The refinement commit executor. The Worker publishes a
 // drafted directive revision only under a commit proven to hold its exact
 // words, and holds no Git write credential itself, so this pass puts
 // the words on the job's own branch, pushes it and returns the Git objects.

@@ -8,13 +8,10 @@ import { Store } from '../src/store.js';
 import { Actor } from '../src/types.js';
 import { CLI_ENTRY } from './support/cli.js';
 
-// H-1782 / H-1783. `flag()` read a flag's value as "the argv slot after the
-// flag's name", so a flag written bare returned undefined — indistinguishable
-// from never passed. Rev wrote `--needs-human` bare, the marker silently never
-// landed, and the failure looked exactly like success for a whole day.
+// A flag that requires a value must not treat an omitted value as absent input.
 
 const orch: Actor = { name: 'helmo-orchestrator', kind: 'orchestrator', model: 'claude-fable-5', version: '0.1' };
-const writer: Actor = { name: 'builder-loop', kind: 'agent', model: 'claude-opus-5', version: 'claude-code-2.1.221' };
+const writer: Actor = { name: 'builder-loop', kind: 'agent', model: 'fixture-model', version: 'fixture-version' };
 
 let dir: string;
 let dbPath: string;
@@ -88,15 +85,13 @@ describe('get carries the ticket\'s links', () => {
   });
 });
 
-describe('a flag that takes a value must be given one (H-1783)', () => {
+describe('a flag that takes a value must be given one', () => {
   it('refuses the bare flag at the end of argv, by name, and writes nothing', () => {
     const r = cli('update', '--ticket', ticket, '--note', 'quarantined: no answer in 24h', '--needs-human');
 
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('--needs-human was given no value');
-    // The harm in H-1782 was not the missing marker alone: the rest of the
-    // write landed, so the call looked like it had worked. A refused call
-    // leaves the ticket exactly as it was.
+    // Refusing a missing value must leave the entire record unchanged.
     expect(read().needs_human).toBeFalsy();
     expect(read().status).toBe('open');
   });
@@ -118,17 +113,17 @@ describe('a flag that takes a value must be given one (H-1783)', () => {
 
   it('still reads an ordinary value written after the flag', () => {
     // Marking a sitting and claiming are separate writes by the store's own
-    // rule, so this is the marker on its own — the write H-1782 lost.
-    const r = cli('update', '--ticket', ticket, '--note', 'this one needs Arthur', '--needs-human', 'Two clicks in the Cloudflare dashboard');
+    // rule, so this is the marker on its own — the write on its own.
+    const r = cli('update', '--ticket', ticket, '--note', 'this one needs the operator', '--needs-human', 'Confirm the example setting');
 
     expect(r.status, r.stderr).toBe(0);
     const t = read();
     expect(t.needs_human).toBe(true);
-    expect(t.sitting).toBe('Two clicks in the Cloudflare dashboard');
+    expect(t.sitting).toBe('Confirm the example setting');
   });
 });
 
-describe('a flag that takes no value must not be given one (H-1783)', () => {
+describe('a flag that takes no value must not be given one', () => {
   it('refuses --takeover=true rather than ignoring it', () => {
     const r = cli('update', '--ticket', ticket, '--note', 'taking it over', '--status', 'in_progress', '--takeover=true');
 
@@ -143,7 +138,7 @@ describe('explicit human request commands (R-42 I13)', () => {
       'action', '--ticket', ticket,
       '--situation', 'The preview is ready and only the registrar remains.',
       '--action', 'Five minutes in the registrar: bind the domain.',
-      '--why-human', 'The account belongs to Arthur and the agent has no credential.',
+      '--why-human', 'The account belongs to the operator and the agent has no credential.',
     );
     expect(requested.status, requested.stderr).toBe(0);
     expect(read()).toMatchObject({ status: 'awaiting_human', question: null, action: { kind: 'action' } });
@@ -157,26 +152,26 @@ describe('explicit human request commands (R-42 I13)', () => {
     const marked = cli(
       'update', '--ticket', ticket, '--note', 'This needs interpretation together.',
       '--needs-human', 'Twenty minutes comparing the migration paths and choosing which risk to carry.',
-      '--sitting-with', 'mason',
+      '--sitting-with', 'sample-worker',
     );
     expect(marked.status, marked.stderr).toBe(0);
-    expect(read()).toMatchObject({ needs_human: true, sitting_with: 'mason' });
+    expect(read()).toMatchObject({ needs_human: true, sitting_with: 'sample-worker' });
   });
 });
 
 describe('the bounded release-handoff command', () => {
   it('records the handoff and sitting atomically from one JSON record', () => {
     const proof: Actor = { name: 'proof', kind: 'agent', model: 'gpt-6', version: '1' };
-    const ward: Actor = { name: 'ward', kind: 'agent', model: 'gpt-6', version: '1' };
+    const clearanceReviewer: Actor = { name: 'sample-reviewer', kind: 'agent', model: 'gpt-6', version: '1' };
     const s = new Store(dbPath);
     const clearance = s.createTicket(orch, {
-      title: 'Clear the release', body: 'Independent security clearance.', workstream: 'security', type: 'review', assignee: 'ward',
+      title: 'Clear the release', body: 'Independent security clearance.', workstream: 'security', type: 'review', assignee: 'sample-reviewer',
     });
-    const ref = `crew@${'a'.repeat(40)}`;
+    const ref = `sample-repo@${'a'.repeat(40)}`;
     s.recordProductCompletion(writer, { ticket_id: ticket, artifacts: [{ ref, author: writer.name }], note: 'candidate' });
     const technical = s.recordAcceptanceVerdict(proof, { ticket_id: ticket, refs: [ref], verdict: 'pass', note: 'passes' });
     s.recordProductCompletion(writer, { ticket_id: clearance.id, artifacts: [{ ref, author: writer.name }], note: 'candidate' });
-    const security = s.recordAcceptanceVerdict(ward, { ticket_id: clearance.id, refs: [ref], verdict: 'pass', note: 'clear' });
+    const security = s.recordAcceptanceVerdict(clearanceReviewer, { ticket_id: clearance.id, refs: [ref], verdict: 'pass', note: 'clear' });
     s.close();
 
     const record = {
@@ -184,24 +179,20 @@ describe('the bounded release-handoff command', () => {
       technical_ticket: ticket, technical_completion_seq: technical.completion!.seq,
       technical_verdict_seq: technical.verdict!.seq, technical_reviewer: proof.name,
       clearance_ticket: clearance.id, clearance_completion_seq: security.completion!.seq,
-      clearance_verdict_seq: security.verdict!.seq, clearance_reviewer: ward.name,
+      clearance_verdict_seq: security.verdict!.seq, clearance_reviewer: clearanceReviewer.name,
       gate_receipt: { path: '/tmp/gate.json', sha256: 'c'.repeat(64) },
       publisher_receipt: { path: '/tmp/publish.json', sha256: 'd'.repeat(64) },
       decision: 'Ten minutes deciding whether to carry the named material release risk.',
-      why_human: 'material_risk_exception: A material risk exception is reserved to Arthur.', sitting_with: 'mason',
+      why_human: 'material_risk_exception: A material risk exception is reserved to the operator.', sitting_with: 'sample-worker',
     };
     const r = cli('release-handoff', '--ticket', ticket, '--record', JSON.stringify(record));
     expect(r.status, r.stderr).toBe(0);
-    expect(read()).toMatchObject({ needs_human: true, sitting_with: 'mason', release_handoff: { current: true } });
+    expect(read()).toMatchObject({ needs_human: true, sitting_with: 'sample-worker', release_handoff: { current: true } });
   });
 });
 
-// H-1830. A verdict is the write that lets reviewed work through, and Helmo's
-// actor is caller-supplied on a store file the user can write. Ward's daily
-// sweep replays every verdict recorded in ward's name so a forged PASS is seen
-// within a day — and it must do that without opening helmo.db itself (H-936),
-// which is what this command is for.
-describe('the verdicts replay (H-1830)', () => {
+// Verify that the CLI can replay verdicts by reviewer without direct store access.
+describe('the verdicts replay', () => {
   function reviewed(
     s: Store,
     { workstream, reviewer, verdict, note, sha }:
@@ -215,7 +206,7 @@ describe('the verdicts replay (H-1830)', () => {
       status: 'in_progress',
       assignee: writer.name,
     });
-    const ref = `crew@${sha.repeat(40)}`;
+    const ref = `sample-repo@${sha.repeat(40)}`;
     s.recordProductCompletion(writer, {
       ticket_id: t.id,
       artifacts: [{ ref, author: writer.name }],
@@ -225,8 +216,8 @@ describe('the verdicts replay (H-1830)', () => {
     return t.id;
   }
 
-  const ward: Actor = { name: 'ward', kind: 'agent', model: 'claude-fable-5-1', version: '0.5', session: 'rev:ward' };
-  const proof: Actor = { name: 'proof', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4' };
+  const clearanceReviewer: Actor = { name: 'sample-reviewer', kind: 'agent', model: 'fixture-model', version: '0.5', session: 'rev:sample-reviewer' };
+  const proof: Actor = { name: 'proof', kind: 'agent', model: 'fixture-model', version: 'rev 0.4' };
 
   let securityTicket: string;
   let devTicket: string;
@@ -234,7 +225,7 @@ describe('the verdicts replay (H-1830)', () => {
 
   beforeEach(() => {
     const s = new Store(dbPath);
-    securityTicket = reviewed(s, { workstream: 'security', reviewer: ward, verdict: 'pass', note: 'The runner refuses an unpinned target.', sha: 'a' });
+    securityTicket = reviewed(s, { workstream: 'security', reviewer: clearanceReviewer, verdict: 'pass', note: 'The runner refuses an unpinned target.', sha: 'a' });
     devTicket = reviewed(s, { workstream: 'helmo-dev', reviewer: proof, verdict: 'fail', note: 'The negative control never went red.', sha: 'b' });
     maxSeq = s.maxSeq();
     s.close();
@@ -250,8 +241,8 @@ describe('the verdicts replay (H-1830)', () => {
     expect(out.verdicts[0]).toMatchObject({
       ticket_id: securityTicket,
       workstream: 'security',
-      actor: { name: 'ward', kind: 'agent', session: 'rev:ward' },
-      refs: [`crew@${'a'.repeat(40)}`],
+      actor: { name: 'sample-reviewer', kind: 'agent', session: 'rev:sample-reviewer' },
+      refs: [`sample-repo@${'a'.repeat(40)}`],
       verdict: 'pass',
       note: 'The runner refuses an unpinned target.',
     });
@@ -262,13 +253,13 @@ describe('the verdicts replay (H-1830)', () => {
   });
 
   it('narrows to one reviewer and to one workstream', () => {
-    const byWard = JSON.parse(cli('verdicts', '--since-seq', '0', '--actor', 'ward').stdout) as { verdicts: { ticket_id: string }[] };
-    expect(byWard.verdicts.map((v) => v.ticket_id)).toEqual([securityTicket]);
+    const clearanceReviewer = JSON.parse(cli('verdicts', '--since-seq', '0', '--actor', 'sample-reviewer').stdout) as { verdicts: { ticket_id: string }[] };
+    expect(clearanceReviewer.verdicts.map((v) => v.ticket_id)).toEqual([securityTicket]);
 
     const inDev = JSON.parse(cli('verdicts', '--since-seq', '0', '--workstream', 'helmo-dev').stdout) as { verdicts: { ticket_id: string }[] };
     expect(inDev.verdicts.map((v) => v.ticket_id)).toEqual([devTicket]);
 
-    const both = JSON.parse(cli('verdicts', '--since-seq', '0', '--actor', 'ward', '--workstream', 'helmo-dev').stdout) as { verdicts: unknown[] };
+    const both = JSON.parse(cli('verdicts', '--since-seq', '0', '--actor', 'sample-reviewer', '--workstream', 'helmo-dev').stdout) as { verdicts: unknown[] };
     expect(both.verdicts).toEqual([]);
   });
 
@@ -284,7 +275,7 @@ describe('the verdicts replay (H-1830)', () => {
 
   it('truncates a long note to a scannable line, like answers', () => {
     const s = new Store(dbPath);
-    reviewed(s, { workstream: 'security', reviewer: ward, verdict: 'pass', note: 'x'.repeat(500), sha: 'c' });
+    reviewed(s, { workstream: 'security', reviewer: clearanceReviewer, verdict: 'pass', note: 'x'.repeat(500), sha: 'c' });
     s.close();
 
     const out = JSON.parse(cli('verdicts', '--since-seq', String(maxSeq)).stdout) as { verdicts: { note: string }[] };
@@ -310,18 +301,14 @@ describe('the verdicts replay (H-1830)', () => {
     // Every other command reads --actor as the writer's identity. Here it is a
     // reviewer's name, so habit would produce a silent empty replay — which is
     // indistinguishable from "no forged verdicts today".
-    const r = cli('verdicts', '--since-seq', '0', `--actor=${JSON.stringify(ward)}`);
+    const r = cli('verdicts', '--since-seq', '0', `--actor=${JSON.stringify(clearanceReviewer)}`);
 
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("takes a reviewer's NAME");
   });
 });
 
-// R-39 Q9, the other half of the same silence. `flag()` returns undefined for a
-// flag nobody declared, and undefined is what "not passed" looks like — so
-// `create --project R-41` filed an untagged ticket and `update --assinee mason`
-// reserved nobody, both exiting 0. The MCP surface refuses the same class with
-// a strict input schema; these hold the CLI to the identical rule.
+// An unsupported flag must be rejected before any other field is written.
 describe('a flag the command has no field for (R-39 Q9)', () => {
   function snapshot() {
     const s = new Store(dbPath);
@@ -341,7 +328,7 @@ describe('a flag the command has no field for (R-39 Q9)', () => {
     expect(snapshot()).toBe(before);
   });
 
-  it('files a ticket under the project --project names (H-2124: Rev files intake preparation this way)', () => {
+  it('files a ticket under the project --project names', () => {
     const r = cli('create', '--title', 'Prepare the claimed meeting intake', '--body', 'Goal: prepare. Current state: claimed.',
       '--workstream', 'helmo-dev', '--type', 'build', '--project', 'R-37');
     expect(r.status).toBe(0);
@@ -353,7 +340,7 @@ describe('a flag the command has no field for (R-39 Q9)', () => {
 
   it('refuses a misspelled flag by name and leaves the ticket untouched', () => {
     const before = snapshot();
-    const r = cli('update', '--ticket', ticket, '--note', 'handing this on', '--assinee', 'mason');
+    const r = cli('update', '--ticket', ticket, '--note', 'handing this on', '--assinee', 'sample-worker');
 
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('--assinee');
@@ -385,7 +372,7 @@ describe('a flag the command has no field for (R-39 Q9)', () => {
   });
 
   it('refuses an unknown flag on a read command as well, so a filter that does not exist cannot look like no filter', () => {
-    const r = cli('list', '--project', 'R-41');
+    const r = cli('list', '--project', 'R-123');
 
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('--project');
@@ -419,15 +406,15 @@ describe('a flag the command has no field for (R-39 Q9)', () => {
     ok('update', '--ticket', ticket, '--note', 'every update flag at once', '--status', 'in_progress',
       '--evidence-kind', 'commit', '--evidence-ref', 'helmo@' + 'a'.repeat(40), '--evidence-role', 'result', '--confidence', 'spot_check',
       '--uncertainty-note', 'where the doubt is', '--blast-radius', 'records', '--tokens', '10', '--cost-usd', '0.01',
-      '--handoff-to', 'mason', '--not-before', '', '--takeover');
+      '--handoff-to', 'sample-worker', '--not-before', '', '--takeover');
     ok('create', '--title', 'Every create flag at once', '--body', 'Goal: exercise the table. Current state: none.',
-      '--workstream', 'helmo-dev', '--type', 'build', '--priority', '2', '--status', 'open', '--assignee', 'mason',
-      '--dep', ticket, '--dep-type', 'relates', '--not-before', '2026-12-01', '--needs-human', 'Two clicks in a dashboard');
+      '--workstream', 'helmo-dev', '--type', 'build', '--priority', '2', '--status', 'open', '--assignee', 'sample-worker',
+      '--dep', ticket, '--dep-type', 'relates', '--not-before', '2099-04-01', '--needs-human', 'Two clicks in a dashboard');
     ok('return', '--ticket', ticket, '--situation', 'Where this stands.', '--question', 'Which way?',
       '--recommendation', 'This way.', '--if-unanswered', 'It waits.');
     ok('hygiene-dispose', '--check', 'spend_anomaly', '--ticket', ticket, '--reason', 'accounted for');
     ok('rename-workstream', '--from', 'helmo-dev', '--to', 'helmo-dev', '--note', 'no-op rename');
-    ok('workstream-set', '--name', 'helmo-dev', '--budget-usd', '1', '--seat', 'mason');
+    ok('workstream-set', '--name', 'helmo-dev', '--budget-usd', '1', '--seat', 'sample-worker');
     ok('purge-orphan', '--ticket', ticket, '--confirm');
     ok('product-complete', '--ticket', ticket, '--artifacts', '[]', '--note', 'n');
     ok('acceptance-verdict', '--ticket', ticket, '--refs', '[]', '--verdict', 'pass', '--note', 'n');
@@ -438,12 +425,7 @@ describe('a flag the command has no field for (R-39 Q9)', () => {
       '--workstream', 'helmo-dev', '--type', 'ops', '--schedule', 'every 1d');
   });
 
-  // H-3934. The table and the refusal above are only half the contract: a flag
-  // the table admits but the usage text never names is a feature nobody outside
-  // this file can find. Measured when this was written, the help was silent
-  // about 18 of them across four commands and about `delivery-scope` entirely —
-  // `get` declared NONE of its eleven, so the body paging and the elided-value
-  // route this release exists for were undiscoverable from the CLI's own help.
+  // Every supported flag should be discoverable in the installed CLI help.
   it('names in its own usage text every flag the table lets a command take', { timeout: 60_000 }, () => {
     // The real help, from the real binary, rather than the source string: a
     // usage block that is unreachable at runtime documents nothing.
@@ -474,13 +456,9 @@ describe('a flag the command has no field for (R-39 Q9)', () => {
   });
 });
 
-// H-574. The atomic claim arrived by replacing `launch-admit`'s body, which
-// made the gate demand the WORKER's identity on a call the harness makes with
-// its own. Rev's reply to that refusal is 'unavailable' — a deny for every
-// workflow-bound candidate — so adopting the store would have stopped gated
-// launches across the estate. The claim is a separate command; these two tests
-// are the installed caller and the new one, exercised through argv.
-describe('launch-admit stays the harness call it was (H-574)', () => {
+// The harness admits a launch under its own identity. The supervised
+// worker uses the distinct atomic-claim command. Test both through argv.
+describe('launch-admit stays the harness call it was', () => {
   const rev: Actor = { name: 'rev', kind: 'agent', model: 'rev-harness', version: '0.2.0' };
   const worker: Actor = { ...writer, session: 'rev:builder-loop' };
 
@@ -495,7 +473,7 @@ describe('launch-admit stays the harness call it was (H-574)', () => {
 
   it('admits for the harness actor without a session, and leaves the ticket open', () => {
     const r = as(rev, 'launch-admit', '--workstream', 'helmo-dev', '--assignee', 'builder-loop',
-      '--launch-id', 'rev:builder-loop:4242:1:1700000000000');
+      '--launch-id', 'fixture-launch:4242:1:1700000000000');
 
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);
@@ -505,26 +483,26 @@ describe('launch-admit stays the harness call it was (H-574)', () => {
 
   it('claims for the worker itself, and refuses the harness actor', () => {
     const claimed = as(worker, 'launch-claim', '--workstream', 'helmo-dev', '--assignee', 'builder-loop',
-      '--launch-id', 'rev:builder-loop:4242:2:1700000000001');
+      '--launch-id', 'fixture-launch:4242:2:1700000000001');
     expect(claimed.status).toBe(0);
     expect(JSON.parse(claimed.stdout)).toMatchObject({ claimed: true, ticket_id: ticket });
     expect(read().status).toBe('in_progress');
 
     const refused = as(rev, 'launch-claim', '--workstream', 'helmo-dev', '--assignee', 'builder-loop',
-      '--launch-id', 'rev:builder-loop:4242:3:1700000000002');
+      '--launch-id', 'fixture-launch:4242:3:1700000000002');
     expect(refused.status).toBe(1);
     expect(JSON.parse(refused.stderr).error).toMatch(/launch-claim must be written by the exact accountable agent/);
   });
 
-  it('passes --tickets through as an exact allowlist (H-671)', () => {
+  it('passes --tickets through as an exact allowlist', () => {
     const elsewhere = as(worker, 'launch-claim', '--workstream', 'helmo-dev', '--assignee', 'builder-loop',
-      '--launch-id', 'rev:builder-loop:4242:4:1700000000003', '--tickets', 'H-999,H-998');
+      '--launch-id', 'fixture-launch:4242:4:1700000000003', '--tickets', 'H-999,H-998');
     expect(elsewhere.stderr).toBe('');
-    expect(JSON.parse(elsewhere.stdout)).toMatchObject({ admitted: false, launch_id: 'rev:builder-loop:4242:4:1700000000003' });
+    expect(JSON.parse(elsewhere.stdout)).toMatchObject({ admitted: false, launch_id: 'fixture-launch:4242:4:1700000000003' });
     expect(read().status).toBe('open');
 
     const listed = as(worker, 'launch-claim', '--workstream', 'helmo-dev', '--assignee', 'builder-loop',
-      '--launch-id', 'rev:builder-loop:4242:5:1700000000004', '--tickets', `H-999,${ticket}`);
+      '--launch-id', 'fixture-launch:4242:5:1700000000004', '--tickets', `H-999,${ticket}`);
     expect(JSON.parse(listed.stdout)).toMatchObject({ claimed: true, ticket_id: ticket, scope: { tickets: ['H-999', ticket].sort() } });
   });
 });
@@ -543,7 +521,7 @@ describe('attended CLI work', () => {
 describe('an evidence item states what it is for (R-42 I5)', () => {
   it('writes the role through --evidence-role and leaves it unset without it', () => {
     const roled = cli('update', '--ticket', ticket, '--note', 'The contract is the result.',
-      '--evidence-kind', 'file', '--evidence-ref', 'crew:projects/r39/RESULT-ROLE-CONTRACT.md', '--evidence-role', 'result');
+      '--evidence-kind', 'file', '--evidence-ref', 'sample-repo:docs/result.md', '--evidence-role', 'result');
     expect(roled.status, roled.stdout + roled.stderr).toBe(0);
     const unroled = cli('update', '--ticket', ticket, '--note', 'And the run that produced it.',
       '--evidence-kind', 'url', '--evidence-ref', 'https://example.test/run/1');
@@ -552,10 +530,10 @@ describe('an evidence item states what it is for (R-42 I5)', () => {
     const s = new Store(dbPath);
     const items = s.getTicket(ticket)!.evidence;
     s.close();
-    // H-1782's lesson applied to this flag: the assertion is that the value
+    // This checks that the value
     // LANDED, not that the command exited 0 — a flag the parser never read
     // writes an item with no role and reports success.
-    expect(items[0]).toEqual({ kind: 'file', ref: 'crew:projects/r39/RESULT-ROLE-CONTRACT.md', role: 'result' });
+    expect(items[0]).toEqual({ kind: 'file', ref: 'sample-repo:docs/result.md', role: 'result' });
     expect(items[1]).toEqual({ kind: 'url', ref: 'https://example.test/run/1' });
     expect('role' in items[1]!).toBe(false);
   });
@@ -571,11 +549,9 @@ describe('an evidence item states what it is for (R-42 I5)', () => {
   });
 });
 
-// H-3012. Crew's publication gate reads the store through this CLI, by process
-// exit and JSON, exactly as release scripts read `acceptance-check`. What it
-// needs is the gate asked by commit: it holds a branch head, not a ticket id.
-describe('acceptance-holds answers the gate by commit (H-3012)', () => {
-  const reviewer: Actor = { name: 'ward', kind: 'agent', model: 'claude-opus-5', version: 'claude-code-2.1.221' };
+// Check the status and JSON a release script can read by commit.
+describe('acceptance-holds answers the gate by commit', () => {
+  const reviewer: Actor = { name: 'sample-reviewer', kind: 'agent', model: 'fixture-model', version: 'fixture-version' };
   const sha = 'a'.repeat(40);
 
   function offer() {
@@ -616,23 +592,20 @@ describe('acceptance-holds answers the gate by commit (H-3012)', () => {
   });
 });
 
-// H-3031. The gate's other question, on the surface crew's publication gate
-// actually reads: it spawns this CLI and parses the JSON on stdout. What it
-// needs and `acceptance-holds` cannot give it is the difference between a
-// commit one reviewer passed and a commit nobody was ever asked about.
-describe('acceptance-coverage says who has judged a commit (H-3031)', () => {
-  const reviewer: Actor = { name: 'proof', kind: 'agent', model: 'gpt-6-astra', version: 'rev 0.4' };
+// Distinguish a reviewed commit from one nobody offered.
+describe('acceptance-coverage says who has judged a commit', () => {
+  const reviewer: Actor = { name: 'proof', kind: 'agent', model: 'fixture-model', version: 'rev 0.4' };
   const sha = 'a'.repeat(40);
   const unoffered = 'b'.repeat(40);
 
   it('answers both commits, and exits 0 either way because sufficiency is the caller\'s policy', () => {
     const s = new Store(dbPath);
-    s.recordProductCompletion(orch, { ticket_id: ticket, artifacts: [{ ref: `helmo@${sha}`, author: 'mason' }], note: 'Ready for the technical read.' });
+    s.recordProductCompletion(orch, { ticket_id: ticket, artifacts: [{ ref: `helmo@${sha}`, author: 'sample-worker' }], note: 'Ready for the technical read.' });
     s.recordAcceptanceVerdict(reviewer, { ticket_id: ticket, refs: [`helmo@${sha}`], verdict: 'pass', note: 'Suite green; read the diff.' });
     s.close();
 
     // The hold read is silent about both — the silence that left four
-    // commits publishable to a public remote with no clearance filed (H-3029).
+    // commits publishable to a public remote with no clearance filed.
     expect(cli('acceptance-holds', '--refs', JSON.stringify([`helmo@${sha}`, `helmo@${unoffered}`])).status).toBe(0);
 
     const r = cli('acceptance-coverage', '--refs', JSON.stringify([`helmo@${sha}`, `helmo@${unoffered}`]));
@@ -655,13 +628,12 @@ describe('acceptance-coverage says who has judged a commit (H-3031)', () => {
   });
 });
 
-// H-3216. The incident projection existed before a real responder could reach
-// it; this walks the command that now carries the supported lifecycle.
+// Check the incident lifecycle through the installed CLI.
 describe('the incident recording command', () => {
   it('refuses malformed detection times and remaining-work records before they enter history', () => {
     const incident = JSON.parse(cli('create', '--title', 'Bad incident input', '--body', 'Input boundary probe.', '--workstream', 'helmo-dev', '--type', 'incident').stdout).id as string;
 
-    for (const remaining of ['null', '42', '{}', '{"account":"","owner":"mason"}', '{"account":"follow up","owner":null}']) {
+    for (const remaining of ['null', '42', '{}', '{"account":"","owner":"sample-worker"}', '{"account":"follow up","owner":null}']) {
       const result = cli('incident-record', '--ticket', incident, '--stage', 'investigating', '--remaining', remaining);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('--remaining must be JSON');
@@ -675,11 +647,11 @@ describe('the incident recording command', () => {
     const incident = JSON.parse(cli('create', '--title', 'The loop stopped claiming work', '--body', 'Goal: restore claims. Current state: investigating.', '--workstream', 'helmo-dev', '--type', 'incident').stdout).id as string;
 
     expect(cli('incident-record', '--ticket', incident, '--stage', 'resolved').stderr).toContain('must begin at investigating');
-    expect(cli('incident-record', '--ticket', incident, '--stage', 'investigating', '--detected-by', 'human', '--affected', 'the estate-ui queue', '--happening-now', 'true', '--owner', 'mason').status).toBe(0);
+    expect(cli('incident-record', '--ticket', incident, '--stage', 'investigating', '--detected-by', 'human', '--affected', 'the sample queue', '--happening-now', 'true', '--owner', 'sample-worker').status).toBe(0);
 
     // Opened on one flag, every other field is an explicit Unknown — not an
     // absent key the view would read as nothing at all.
-    const second = JSON.parse(cli('incident-record', '--ticket', incident, '--owner', 'mason').stdout);
+    const second = JSON.parse(cli('incident-record', '--ticket', incident, '--owner', 'sample-worker').stdout);
     expect(second.incident.cause).toEqual({ state: 'unknown', reason: 'not_recorded' });
     // Re-recording the owner it already had notifies nobody: a notice for a
     // change that did not happen teaches the reader to ignore the next one.
@@ -714,4 +686,23 @@ describe('the test-result recording command', () => {
     expect(recorded.status).toBe(0);
     expect(JSON.parse(recorded.stdout)).toMatchObject({ suite: 'work', failed: 0, total: 689, ref: 'run:work-689' });
   });
+});
+
+
+it('exports friction as an explicitly requested draft and preserves the JSON inbox', () => {
+  const s = new Store(dbPath);
+  const path = ['', 'home', 'example', 'fixture.txt'].join('/');
+  s.reportFriction(writer, { kind: 'tool', summary: 'Tool refused', observation: 'Could not open ' + path });
+  s.close();
+  const json = cli('friction');
+  expect(json.status).toBe(0);
+  expect(JSON.parse(json.stdout).page.total).toBe(1);
+  const draft = cli('friction', '--issue-draft');
+  expect(draft.status).toBe(0);
+  expect(draft.stdout).toContain('    [REVIEW PRIVATE] Could not open ' + path);
+  for (const args of [['--limit', '1'], ['--cursor=0'], ['--group=']]) {
+    const refused = cli('friction', '--issue-draft', ...args);
+    expect(refused.status).toBe(1);
+    expect(refused.stdout).toBe('');
+  }
 });

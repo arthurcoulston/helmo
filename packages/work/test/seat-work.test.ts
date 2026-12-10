@@ -17,7 +17,7 @@ const home = mkdtempSync(join(tmpdir(), 'seat-work-'));
 const store = new Store(join(home, 'helmo.db'));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
-const operator: Actor = { name: 'arthur', kind: 'human' };
+const operator: Actor = { name: 'operator', kind: 'human' };
 const agent = (name: string): Actor => ({ name, kind: 'agent', model: 'fixture', version: '0.1' });
 
 function ticket(title: string, extra: Record<string, unknown> = {}) {

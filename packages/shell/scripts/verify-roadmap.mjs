@@ -24,9 +24,8 @@ import { launchBrowser } from '../../work/scripts/browser.mjs';
 const origin = process.argv[2] ?? 'http://127.0.0.1:4400';
 
 /* The seven statuses in the order the view draws them, and the three that draw
- * whether or not they hold anything. Both are the decision recorded in
- * H-2953@dev.rev, so this list is what the page is checked AGAINST — reading it
- * off the page would check the page against itself. */
+ * whether or not they hold anything. The expected order is independent of
+ * the page under test. */
 const ORDER = ['Active', 'Planned', 'Proposed', 'Paused', 'Monitoring', 'Completed', 'Canceled'];
 const ALWAYS = ['Active', 'Planned', 'Proposed'];
 
@@ -41,12 +40,7 @@ const ALWAYS = ['Active', 'Planned', 'Proposed'];
  * status word finds the operator's prose. */
 const LEGACY = ['ship_next', 'shipped_watching', 'shipped_stable', 'shipping', 'shipped', 'shaping', 'parked', 'ready', 'archived', 'abandoned', 'Ship next', 'Watching', 'Stable', 'Archived'];
 
-/* The acceptance anchor for R-46 is a set of named cases mapped against the
- * operator's real rows, and it lives in the operator's own definition document
- * rather than here: product source does not name an installation's rows or
- * what their statuses are (H-3341). The section check below covers those cases
- * by construction anyway — it asserts every drawn row against the status its
- * own API serves, which is a stronger statement than a handful of ids. */
+/* Compare each drawn row with the status returned by the Roadmap API. */
 
 const failures = [];
 const check = (ok, line) => { if (!ok) failures.push(line); console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${line}`); };

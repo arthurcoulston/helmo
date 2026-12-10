@@ -433,7 +433,7 @@ function RecordRef({ id }: { id: string }) {
   </span>
 }
 
-/** The signals that should reach Arthur before he opens anything: what stands
+/** The signals that should reach the operator before he opens anything: what stands
  *  in front of the work, and what the record itself is flagging.
  *
  *  Each is the short form only. A hold's reason and a stale handoff's reason
@@ -615,7 +615,7 @@ export function WorkRecord({ data, selected, lane = "" }: { data: WorkRecordData
   /* Only a record one of these tables actually draws. A decision, an action
      and a sitting are drawn as their own cards above, with their own controls,
      and a fragment naming one must scroll to that card — opening a Sheet over
-     it would put a modal between Arthur and the request he came for. */
+     it would put a modal between the operator and the request he came for. */
   const open = React.useMemo(() => groups.flatMap((group) => group.rows), [groups]).find((row) => row.id === openId)
 
   const laneKeys = [...new Set(["lane:harness", "lane:product", "general-builder", ...data.rows.map(workLaneKey), ...(lane ? [lane] : [])])]

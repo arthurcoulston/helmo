@@ -53,7 +53,7 @@ if (cmd === 'trace') {
 }
 // `--installation <name|home>` may follow any command: it asserts which
 // installation the command is about, and a disagreement is a refusal rather
-// than a redirect (H-2473, src/install.ts). Taken out of `rest` here so that
+// than a redirect. Taken out of `rest` here so that
 // no command's own positional arguments have to know it might be there.
 const requestedInstall = takeInstallFlag(rest);
 // `--ticket <id>` is taken out of `rest` here for the same reason: `release
@@ -64,7 +64,7 @@ const requestedTicket = takeFlag(rest, 'ticket');
 // Assert the name here, at the door, and nowhere else. It used to be an
 // argument each handler passed to `requireTarget`, which meant it held only on
 // the surfaces that write: the read surfaces — exactly where a script puts an
-// assertion — took the flag and exited 0 (H-2526). One check before the switch
+// assertion — took the flag and exited 0. One check before the switch
 // is the same discipline as the exempt list below: a surface added later
 // cannot forget it, because it never had the chance to remember.
 //
@@ -91,19 +91,18 @@ try {
 //
 // Two families are deliberately exempt, and they have to be: they are the only
 // two ways out of a broken selection, so gating them on it being sound would
-// put the repair behind the fault (H-2493). `release` moves the selection;
+// put the repair behind the fault. `release` moves the selection;
 // `install` — whose only verb is the removal — takes the installation away. The
 // exemption has to live in THIS list and nowhere else: a handler that asks
 // `requireTarget` to skip the check never reaches its own argument, which is
 // how `install remove` shipped unreachable behind a gate its own comment said
-// it was exempt from (H-2522).
+// it was exempt from.
 const UNPINNED = ['release', 'install'];
 if (!UNPINNED.includes(cmd ?? '')) {
   try {
     targetLine();
   } catch (e) {
-    // A refusal that leaves the operator a `rm -rf` is the H-2431 shape. The
-    // stack trace from inside the check named neither escape, so it said one.
+    // Name the supported repair and removal commands when selection is invalid.
     console.error(cmd === 'trace' ? TRACE_REFUSAL : (
       `${e instanceof Error ? e.message : String(e)}\n`
       + `Read what broke with: ${runCommand} release status  (then ${runCommand} release upgrade <release directory>)\n`
@@ -117,7 +116,7 @@ if (!UNPINNED.includes(cmd ?? '')) {
  * What the supervisor loaded, read from the RUNNING marker it wrote at startup.
  * A dead observation means the marker, if present, is a crashed process's — so
  * there is nothing running to describe, and the artifact line above is the only
- * honest statement about code (H-2489).
+ * honest statement about code.
  */
 function supervisorRunningLine(observation: ReturnType<typeof processObservation>): string {
   if (observation.state === 'dead') return runningLine('the supervisor', null);
@@ -127,7 +126,7 @@ function supervisorRunningLine(observation: ReturnType<typeof processObservation
 // Both spellings, because Helmo and the roadmap take both and a consumer
 // writing `--installation=x` to Rev used to have it fall through as a
 // positional — absorbed in silence by any command that ignores extra
-// arguments, so the assertion was never made at all (H-2526).
+// arguments, so the assertion was never made at all.
 function takeInstallFlag(args: string[]): string | undefined {
   return takeFlag(args, 'installation');
 }
@@ -184,7 +183,7 @@ const COMMAND_HELP: Record<string, string> = {
   'context-coverage': `usage: ${commandName} context-coverage [seat] [--no-inventory]`,
   'context-inventory': `usage: ${commandName} context-inventory [seat] [--from <ISO>] [--to <ISO>] [--limit <n>] [--json]\n`
     + `       what each seat's runs in the window were actually given, and in how many of them\n`
-    + `       the window defaults to the last 7 days intersected with the R-56 cohort start\n`
+    + `       the window defaults to the 7 days ending at --to (or now)\n`
     + `       [--acquired]       also roll up what those runs FETCHED — every file, ticket, command and\n`
     + `                          query, by kind and by distinct source, per seat and over the cohort.\n`
     + `                          Reads every call of every record, so it costs more than the report above`,
@@ -211,7 +210,7 @@ const COMMAND_HELP: Record<string, string> = {
   'startup-context': `usage: ${commandName} startup-context [seat] [--launch <id>] [--ticket <id>] [--limit <n>]\n   or: ${commandName} startup-context --diff <launch> --b <launch> [--a-seat <seat>] [--b-seat <seat>]\n   or: ${commandName} startup-context --prune [--apply]`,
   'session-spec': `usage: ${commandName} session-spec <seat> --session <actor stamp> [--provider claude] [--tier high] [--model M] [--cwd P] [--constitution P] [--version V]`,
   team: `usage: ${commandName} team <stop|resume> <loop|role|all> [--worker]; team interrupt <exact worker> --launch <exact launch> --installation <name>`,
-  intake: `usage: ${commandName} intake result goodplumb@<40-hex-commit>`,
+  intake: `usage: ${commandName} intake result goodplumb@<40-hex-commit> (requires intake_preparation_prompt_root)`,
 };
 
 if (cmd === '--help' || cmd === '-h') {
@@ -236,7 +235,7 @@ function loopArg(): string {
 }
 
 // Same two spellings as `--installation`, for the same reason: a consumer who
-// writes `--ticket=H-1` should not have it read as a loop name (H-2526). This
+// writes `--ticket=H-1` should not have it read as a loop name. This
 // one reads without consuming, because these flags sit among arguments their
 // own command already knows how to skip.
 function flag(name: string): string | undefined {
@@ -255,7 +254,7 @@ function knownLoop(name: string): string {
   return name;
 }
 
-// Control commands take a role as well as a loop (H-676): a seat shared by
+// Control commands take a role as well as a loop: a seat shared by
 // pool workers reaches every one of them, and `--worker` narrows it to the
 // single loop of that name. See controlTargets in config.ts.
 const worker = rest.includes('--worker');
@@ -308,7 +307,7 @@ function unavailableSeats(): ReturnType<typeof unavailableSeatWork> | null {
   }
 }
 
-/** Whether a worker is carrying a launch, so is not free to draw (H-2905): its
+/** Whether a worker is carrying a launch, so is not free to draw: its
  *  session is still running, or the live loop process is between taking the
  *  launch and that session's recorded end (workspace setup and completion
  *  included). An unanswered claim, an idle worker and residue from an ended
@@ -354,7 +353,7 @@ function state(name: string): string {
   if (sHas(name, 'HOLD')) return 'HOLD';
   if (sHas(name, 'BLOCKED')) return 'BLOCKED';
   // Above LIMIT/IDLE/RUNNING: a wedged loop looks busy from the outside
-  // (its process is alive, polling) while drawing no work at all (H-448).
+  // (its process is alive, polling) while drawing no work at all.
   if (sHas(name, 'WEDGED')) return 'WEDGED';
   if (observation.state === 'unknown') return 'UNKNOWN';
   if (!pid && sHas(name, 'BACKOFF')) return 'BACKOFF';
@@ -378,20 +377,14 @@ switch (cmd) {
       const ticket = ticketHistory(g, ticketRef);
       assertTicketIdentity(ticket, ticketRef);
       const read = readTicketLaunches(Object.keys(loops), String(ticket['id']));
-      // The launch journal carries neither the repository revision a session
-      // started against nor an account of what it was served, so the trace
-      // reported both `unsupported` — true of the journal, and false of the
-      // estate: the codex rollout holds the revision, and this installation's
-      // own startup receipt holds both the composition and the repos it read.
-      // The lookup belongs here, where the seats and their working
-      // directories are known, and the projection stays a pure reading of
-      // what it is handed (H-3724).
+      // Join the launch journal to host rollout and startup receipts. The
+      // projection consumes that evidence without reading the underlying files.
       const evidence: Record<string, LaunchEvidence> = {};
       for (const launch of read.launches) {
         const seat = launch.launch_id.split(':')[1];
         const loop = seat === undefined ? undefined : loops[seat];
         if (seat === undefined || !loop) continue;
-        // A receipt can refuse its own key (H-3637). That is a fault for
+        // A receipt can refuse its own key. That is a fault for
         // `startup-context` to diagnose, not for a projection to re-diagnose:
         // here it leaves the field exactly as unsupported as it was before.
         let receipt: ReturnType<typeof readReceipt> = null;
@@ -424,7 +417,7 @@ switch (cmd) {
     }
     break;
   }
-  // The coverage check for R-45: it reads the roster, the launch journal and
+  // The coverage check: it reads the roster, the launch journal and
   // the host CLI's own record, and adds no collector. `--no-inventory` drops
   // the tokenized per-file measurement, which is what makes it cheap enough
   // to run from a settling loop.
@@ -442,8 +435,7 @@ switch (cmd) {
     if (reading.summary.stale || reading.summary.error) process.exitCode = 1;
     break;
   }
-  // Which host records are NAMED SUMMONS, and on what basis (R-55 H-3724
-  // requirement 6). Every other trace here joins a record to a launch THIS
+  // Which host records are NAMED SUMMONS, and on what basis. Every other trace here joins a record to a launch THIS
   // installation made; a summon has no launch, so the join comes from the
   // record itself — the operator's own opening words, and the canary the
   // summoned role reproduces in what it says back. Two claims about two
@@ -466,8 +458,7 @@ switch (cmd) {
     else console.log(renderSummonScan(scan, limit));
     break;
   }
-  // What EVERY run in a window was given, and in how many of them (R-56
-  // H-3802). context-trace answers for one session; this answers over a
+  // What EVERY run in a window was given, and in how many of them. context-trace answers for one session; this answers over a
   // population, which is a different question and a harder one: the
   // denominator is every launch the journal holds, so a run that could not be
   // joined or read widens a figure instead of quietly leaving it.
@@ -482,7 +473,7 @@ switch (cmd) {
     }
     // A bound this cannot read is refused by name, like `--limit` above it. The
     // check is inside `cohortRuns` so every caller gets it; what belongs here
-    // is printing it as one line rather than as a stack trace (H-3817).
+    // is printing it as one line rather than as a stack trace.
     let report: ReturnType<typeof contextInventory>;
     try {
       report = contextInventory({
@@ -499,15 +490,13 @@ switch (cmd) {
     else console.log(renderInventory(report, limit));
     break;
   }
-  // What one SESSION's context actually was, per model invocation (R-55
-  // H-3724). context-coverage asks whether the configured account still
+  // What one SESSION's context actually was, per model invocation. context-coverage asks whether the configured account still
   // holds and startup-context records what a launch was handed; neither can
   // say what reached the model on the fortieth call. This reads the host CLI's
   // own per-request ledger and reports every required category's state with
   // its reason, so a category the host stopped retaining reads as partial
   // rather than as a figure that quietly stopped being true.
-  // A seat's context as pinned layers with an upgrade and a rollback (GP
-  // H-2520, R-66). The lock names the consumer, so inspection reads that
+  // A seat's context as pinned layers with an upgrade and a rollback. The lock names the consumer, so inspection reads that
   // loop's roster paths and says whether the pinned release reaches it.
   case 'composition': {
     const verb = rest[0];
@@ -544,7 +533,7 @@ switch (cmd) {
     }
     let path: string;
     // Whether named sources reached the session, how much of each and which
-    // version (GP H-2518). Asked of a launch, its receipt is read whatever the
+    // version. Asked of a launch, its receipt is read whatever the
     // host record's state, because a missing record is a finding about the
     // session and not a reason to withhold what the launch was handed.
     if (rest.includes('--reached') || rest.includes('--actions')) {
@@ -629,7 +618,7 @@ switch (cmd) {
       path = found.path;
     }
     // The three operator questions, over the same record and the same join the
-    // reading above measures (H-3724 requirement 6). Without one of these
+    // reading above measures. Without one of these
     // flags this stays the whole-record reading it has always been: that is
     // the inventory question, and it is not the one an operator asks.
     const at = flag('at');
@@ -645,7 +634,7 @@ switch (cmd) {
       // The payload has no place in the rendered reading: a terminal view
       // shows a tool call as its name and its input, which is the point of
       // it. Asked for without `--json` the flag would be accepted and do
-      // nothing, so it is refused and says where to put it (R-56, H-3818).
+      // nothing, so it is refused and says where to put it.
       const verbatim = rest.includes('--verbatim');
       if (verbatim && !rest.includes('--json')) {
         console.error('--verbatim carries the retained payload of every part, which only the JSON export can hold: add --json');
@@ -684,7 +673,7 @@ switch (cmd) {
     break;
   }
   // What a launch actually received, from this installation's own retained
-  // record rather than from today's files (R-55). `--ticket` is the flag the
+  // record rather than from today's files. `--ticket` is the flag the
   // door already consumed, so there is one way to ask.
   case 'startup-context': {
     const seat = rest[0] && !rest[0].startsWith('--') ? knownLoop(rest[0]) : undefined;
@@ -698,7 +687,7 @@ switch (cmd) {
       // `readReceipt` THROWS on a receipt found under one launch's hash and
       // naming another — a store that cannot answer by key. That is the right
       // refusal and the wrong shape: uncaught it reached the operator as a
-      // stack trace (H-3637). Name it like the refusals below it.
+      // stack trace. Name it like the refusals below it.
       let a: ReturnType<typeof readReceipt>;
       let b: ReturnType<typeof readReceipt>;
       try {
@@ -730,7 +719,7 @@ switch (cmd) {
     });
     // A selector that named one thing and matched nothing is a refusal, not
     // an empty reading: a script asking after a launch could not tell "no such
-    // launch" from "nothing to say" (H-3637). A bare seat or installation read
+    // launch" from "nothing to say". A bare seat or installation read
     // keeps exiting 0 on an empty store, because zero receipts IS the right
     // answer while a fleet has not launched. Same shape as the `--diff`
     // refusals above.
@@ -743,19 +732,19 @@ switch (cmd) {
     // not be written, retained content missing inside the horizon, or a
     // `partial` receipt. Partial counts because a store obstructed on every
     // launch records `partial` forever, and leaving that green is a health
-    // probe that cannot see the failure it exists for (H-3637).
+    // probe that cannot see the failure it exists for.
     if (reading.status !== 'ok') process.exitCode = 1;
     break;
   }
   case 'intake': {
-    if (rest[0] !== 'result' || !rest[1] || !g.intake_preparation_checkout) {
+    if (rest[0] !== 'result' || !rest[1] || !g.intake_preparation_checkout || !g.intake_preparation_prompt_root) {
       console.error(COMMAND_HELP.intake);
       process.exit(1);
     }
     const dir = stateDir('supervisor');
     const stateFile = join(dir, 'intake-preparation.json');
     const resultFile = join(dir, 'intake-preparation-result.json');
-    recordIntakeResult(resultFile, buildIntakeResult(g.intake_preparation_checkout, stateFile, rest[1]));
+    recordIntakeResult(resultFile, buildIntakeResult(g.intake_preparation_checkout, stateFile, rest[1], g.intake_preparation_prompt_root));
     console.log('intake preparation result staged; the supervisor will sign and deliver it on its next poll, even if the ticket closes first.');
     break;
   }
@@ -827,10 +816,7 @@ switch (cmd) {
     await runLoop(g, l, { count });
     break;
   }
-  // Activating a fix the crew has already committed and tested is the crew's
-  // call, not the operator's (Arthur, H-1046). The ask is deferred on purpose:
-  // the supervisor drains at its next poll, so the session that shipped the fix
-  // finishes its close-out instead of being restarted out from under itself.
+  // The deferred drain lets this session finish before restarting the fleet.
   case 'redeploy': {
     console.log(targetLine(requireTarget('request a redeploy')));
     const supervisor = processObservation('supervisor');
@@ -866,7 +852,7 @@ switch (cmd) {
     break;
   }
   // Armed by a redeploying supervisor just before it exits, so that something
-  // outlives the fleet to say if it never comes back (H-1046).
+  // outlives the fleet to say if it never comes back.
   case 'redeploy-watch': {
     const deadline = flag('deadline') ? Number(flag('deadline')) : g.redeploy_deadline_seconds;
     const ok = await watchRedeploy(g, deadline);
@@ -876,7 +862,7 @@ switch (cmd) {
   case 'status': {
     const supervisor = processObservation('supervisor');
     const sup = supervisor.pid;
-    // The machine-readable table (H-676). With pool workers a role is several
+    // The machine-readable table. With pool workers a role is several
     // loops, so a liveness check asking "can builder take this?" needs each
     // loop's seat and claim scope, which the human table does not print. The
     // table stays as it is: four estate tools parse its header exactly.
@@ -908,10 +894,7 @@ switch (cmd) {
       break;
     }
     console.log(targetLine());
-    // Provenance of the artifact, then of the process — never the same claim
-    // (H-2489). A rebuild under a live supervisor makes the first current and
-    // the second stale, and reading only the first is how H-2432 reported a
-    // commit nobody was executing.
+    // A rebuild changes the artifact, not the code already loaded by the supervisor.
     console.log(buildLine());
     console.log(supervisorRunningLine(supervisor));
     console.log(`supervisor: ${supervisor.state === 'unknown' ? `unobservable (recorded pid ${sup}; process inspection unavailable)` : sup ? `running (pid ${sup})` : `down — start the machine with: ${commandName} run`}`);
@@ -999,7 +982,7 @@ switch (cmd) {
       }
       // A resume is a statement the cause was looked at: the loop gets its full
       // retry budget back. Carrying the streak over made resume a single retry
-      // that re-blocked in seconds and filed a duplicate escalation (H-401).
+      // that re-blocked in seconds and filed a duplicate escalation.
       streakReset(n, 'fail', 'limit');
       logEvent(n, cliActor().label, 'STOP/HOLD/BLOCKED cleared; fail/limit streaks reset');
     }
@@ -1028,7 +1011,7 @@ switch (cmd) {
     break;
   }
   // Recover a ticket stranded by the pre-fix same-owner in_progress
-  // checkpoint (H-1646). Runtime proves the historical session ended and the
+  // checkpoint. Runtime proves the historical session ended and the
   // worker is idle; Work alone checks eligibility and reopens it atomically.
   case 'inspect-missing-claim':
   case 'reconcile-missing-claim': {
@@ -1073,7 +1056,7 @@ switch (cmd) {
     break;
   }
   // Reload one worker's roster without a fleet drain and without touching a
-  // halt (H-891). `resume` cannot do this safely: it clears STOP/HOLD/BLOCKED
+  // halt. `resume` cannot do this safely: it clears STOP/HOLD/BLOCKED
   // unconditionally, so a hold that someone else set, even mid-operation,
   // would be wiped. This only asks the supervisor to respawn the loop after
   // its in-flight iteration. The supervisor re-reads the halt sentinels at
@@ -1101,7 +1084,7 @@ switch (cmd) {
   case 'service': {
     const verb = rest[0];
     // A refusal here is the ordinary answer, not a crash: it is how one
-    // installation declines to operate another's service (H-2452). Print what
+    // installation declines to operate another's service. Print what
     // it said and the way out, without a stack trace over the top of it.
     const refusable = (act: () => void) => {
       try {
@@ -1127,7 +1110,7 @@ switch (cmd) {
     refusable(act);
     break;
   }
-  // The only command that deletes an installation's records (H-2512). Its own
+  // The only command that deletes an installation's records. Its own
   // module carries why it is shaped the way it is; here it is two acts, because
   // a removal with no undo should not be one keystroke: the first prints what
   // would go, the second does it.
@@ -1140,7 +1123,7 @@ switch (cmd) {
     // ways out of a broken selection, so gating it on the selection being sound
     // would leave an installation that cannot run and cannot be removed either.
     // This argument is only half of it — `UNPINNED` at the top of this file is
-    // what lets the command reach it at all (H-2522).
+    // what lets the command reach it at all.
     const t = requireTarget(`${commandName} install remove`, 'unchecked');
     console.log(targetLine(t));
     const plan = removalPlan(t.label, g);
@@ -1165,7 +1148,7 @@ switch (cmd) {
   }
   // The one family that runs while the selection is broken, because it is what
   // repairs it. Every refusal below leaves the installation on the release it
-  // is already running (H-2493, src/release.ts).
+  // is already running.
   case 'release': {
     const verb = rest[0] ?? 'status';
     const file = selectionFile();
@@ -1180,7 +1163,7 @@ switch (cmd) {
     }
     // Above the three-verb dispatch and above every read of the installation:
     // a run that cannot say what it is for is refused before it is told
-    // anything about what it would have changed (H-3376, src/release-intent.ts).
+    // anything about what it would have changed.
     const refusal = intentRefusal({ verb, ticket: requestedTicket, tty: Boolean(process.stdin.isTTY), env: process.env });
     if (refusal) {
       console.error(refusal);
@@ -1229,8 +1212,7 @@ switch (cmd) {
         'Nothing was restarted: a running process keeps the code it loaded. Complete this selection with '
         + `'${runCommand} release activate'; it records and verifies the bounded restart. Check with: ${runCommand} release status`,
       );
-      // Activation still depends on the stable launcher. One installed before
-      // H-2511 names a cli.js frozen inside the release just left, so even the
+      // Activation still depends on the stable launcher. A legacy service may point directly to the outgoing release, so even the
       // supported path would return through the outgoing build. Say so here,
       // where the operator can repair it before asking for activation.
       const stale = stalePinnedService();
@@ -1271,7 +1253,7 @@ switch (cmd) {
     break;
   }
   case 'usage': {
-    // Claude bars are polled (H-278; --poll forces a fresh read); codex bars
+    // Claude bars are polled (--poll forces a fresh read); codex bars
     // are written by each codex run from its own rollout, so they are as fresh
     // as the last iteration and need no credential.
     console.log(targetLine());
@@ -1306,8 +1288,8 @@ switch (cmd) {
     break;
   }
   // The composed session as JSON, for a consumer that runs a seat's session
-  // without being a loop — the Meetings room, where Arthur types instead of
-  // the queue (H-1152). Read-only: it prints what a run WOULD carry and
+  // without being a loop — the Meetings room, where the operator types instead of
+  // the queue. Read-only: it prints what a run WOULD carry and
   // touches no state. A seat with no roster loop is composable by supplying
   // the two facts only the caller knows, so Rev never learns crew paths.
   case 'session-spec': {
@@ -1319,8 +1301,7 @@ switch (cmd) {
     // The seat stamp is required, never defaulted. Everyone asking for a spec
     // is by definition NOT the loop — the loop calls runSession directly — and
     // a consumer that silently signed as `rev:<seat>` would make its Helm
-    // writes read as the loop's own seat hold (H-558). Ward's H-1151 condition:
-    // a meeting signs `meeting:<thread id>`.
+    // writes read as the loop's own. An attended consumer uses its own stamp.
     const session = flag('session');
     if (!session) {
       console.error(
@@ -1331,11 +1312,11 @@ switch (cmd) {
     }
     // That used to be the whole protection, and it was prose: the command
     // warned against the one stamp it would then compose for anyone who
-    // asked (H-3622). Nothing legitimate is lost by refusing it outright,
+    // asked. Nothing legitimate is lost by refusing it outright,
     // because a loop never asks for a spec — it calls runSession, which mints
     // the stamp there — so `rev:` arriving HERE can only be a consumer
-    // borrowing a seat's hold (H-558) and shedding the answer gate keyed on
-    // that prefix (`revLoopIteration`, work/store.ts; H-3591, H-3612). The
+    // borrowing a seat's hold and shedding the answer gate keyed on
+    // that prefix. The
     // trim matches that gate's, so a padded value cannot be refused by one
     // and read as `rev:` by the other.
     if (/^rev:/.test(session.trim())) {
@@ -1360,8 +1341,7 @@ switch (cmd) {
       console.error(`constitution missing or empty: ${constitution}`);
       process.exit(1);
     }
-    // A meeting asks for a tier, not the loop's own choice: mason's loop runs
-    // codex/frontier, and the room wants claude/high (H-1152).
+    // An attended launch can select its own provider and tier.
     const tier = flag('tier');
     const provider = flag('provider') ?? 'claude';
     let specChoice = base?.choices?.[0];
@@ -1391,12 +1371,12 @@ switch (cmd) {
       model,
       version: flag('version') ?? base?.version ?? '0.1',
     } as LoopConfig;
-    // And the same rule for what the constitution says it starts with (H-3896):
+    // And the same rule for what the constitution says it starts with:
     // a spec that describes a composition missing a required body is a
     // description of a launch runSession would refuse, so it refuses here too
     // rather than handing a meeting a half-instructed session.
     //
-    // Which it does depends on who described the session (H-3912). A roster
+    // Which it does depends on who described the session. A roster
     // seat has a `[loops.<seat>]` entry that is the authority on what arrives,
     // so an omission there refuses and names the line that fixes it. A seat
     // with no roster loop was described HERE, from --cwd and --constitution,
@@ -1407,7 +1387,7 @@ switch (cmd) {
     // there is no declaration to override, so compose them — the consumer
     // reads `skills` and `system_prompt`, which is the delivery itself.
     const delivery = instructionDeliveryReport(l, undefined, base ? 'roster' : 'ad_hoc');
-    delivery.advisories.forEach((a) => console.error(`advisory (H-3896) ${a}`));
+    delivery.advisories.forEach((a) => console.error(`advisory ${a}`));
     if (delivery.failures.length) {
       delivery.failures.forEach((f) => console.error(f));
       process.exit(1);
@@ -1426,7 +1406,7 @@ switch (cmd) {
   resume <loop|role>       clear STOP/HOLD/BLOCKED; a running supervisor picks the loop back up
   recover-runtime <worker> queue one exact runtime-trip recovery for the supervisor; preserves independent controls
   inspect-missing-claim|reconcile-missing-claim --worker <exact worker> --record <JSON file> --installation <name>
-                           reopen one ticket stranded by the pre-fix same-owner checkpoint (H-1646)
+                           reopen one ticket stranded by the pre-fix same-owner checkpoint
   reconcile-ended-claim --worker <exact worker> --record <JSON file> --installation <name>
                            release a STOPped, cleanly ended worker's claim into a deliberate hold
   reload <loop|role>       respawn after the in-flight iteration on the current roster; never

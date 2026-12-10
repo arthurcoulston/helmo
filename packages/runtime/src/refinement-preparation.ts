@@ -1,4 +1,4 @@
-// H-1523: the signed preparation protocol, independent of directive commits.
+// Signed preparation protocol, independent of directive commits.
 // Supervisor use requires explicit pinned isolated artifact configuration.
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { atomicJson, keychainSecret, signedPost } from './intake-preparation.js';

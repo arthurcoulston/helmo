@@ -23,8 +23,8 @@ import { chaptersOf, contract, enforce, instructionDeliveryReport, pointers, req
 import { runSession } from '../src/shim.js';
 import type { GlobalConfig, LoopConfig } from '../src/types.js';
 
-const LEADER = 'You are one of three in the leadership of a many-agent team. When you start, load crew\n`doctrine/leadership.md` and the chapters it lists; that expertise is yours to carry.\n';
-const BUILDER = 'When you start, load crew `doctrine/dev-team.md`; that discipline is yours.\n';
+const LEADER = 'You coordinate a small team. When you start, load\n`doctrine/leadership.md` and the chapters it lists; that expertise is yours to carry.\n';
+const BUILDER = 'When you start, load `doctrine/dev-team.md`; that discipline is yours.\n';
 const RESEARCHER = "At an assignment, read its project entry page and Crew's\n`doctrine/research-team.md`. The project supplies its subject.\n";
 
 /** A stated tree instead of a built one: keys are absolute paths. `readNamed`
@@ -68,7 +68,7 @@ const failures = (...args: Parameters<typeof report>): string[] => report(...arg
 
 describe('what a constitution says the session starts with', () => {
   it('classifies each directive on its own sentence, not its paragraph', () => {
-    const mixed = 'When you start, load crew `doctrine/leadership.md`. At an assignment, read `doctrine/research-team.md`.\n';
+    const mixed = 'When you start, load `doctrine/leadership.md`. At an assignment, read `doctrine/research-team.md`.\n';
     const found = pointers(mixed);
 
     expect(found.map((p) => [p.path, p.kind])).toEqual([
@@ -83,7 +83,7 @@ describe('what a constitution says the session starts with', () => {
   // which turned a conditional read into a launch obligation and would have
   // refused the seat (rc 78) over a body nothing required it to carry.
   it('classifies two bullets separately, not as one sentence', () => {
-    const bullets = '- When you start, load crew `doctrine/leadership.md`.\n- At an assignment, read crew `doctrine/research-team.md`.\n';
+    const bullets = '- When you start, load `doctrine/leadership.md`.\n- At an assignment, read `doctrine/research-team.md`.\n';
 
     expect(pointers(bullets).map((p) => [p.path, p.kind])).toEqual([
       ['doctrine/leadership.md', 'required'],
@@ -139,8 +139,8 @@ describe('the refusal', () => {
   // The one deliberate non-refusal, and the reason is scope, not leniency: an
   // unclassifiable sentence claims nothing about launch, so there is nothing
   // for the launcher to breach — while refusing it would stop every seat in
-  // every installation whose profiles are merely worded differently. GP's
-  // roster has five. crew's delivery.mjs fails red on the same sentence at
+  // every installation whose profiles are merely worded differently. An
+  // installation-side check can fail on the same sentence at
   // rest, over the corpus it governs, where that costs a check and not a fleet.
   it('reports a directive matching no known anchor, and does not refuse the launch', () => {
     const tree = { ...CREW, '/repo/agents/page/PROFILE.md': 'Consult crew `doctrine/dev-team.md` when it helps.\n' };
@@ -166,7 +166,7 @@ describe('the refusal', () => {
   });
 
   it('refuses a required file no ancestor of the profile holds', () => {
-    const tree = { ...CREW, '/repo/agents/ward/PROFILE.md': 'When you start, load crew `doctrine/ghost.md`.\n' };
+    const tree = { ...CREW, '/repo/agents/ward/PROFILE.md': 'When you start, load `doctrine/ghost.md`.\n' };
     expect(failures('ward', [], tree)).toEqual([
       expect.stringContaining('required instruction doctrine/ghost.md is named by the profile and no file answers to it'),
     ]);
@@ -195,14 +195,14 @@ describe('the refusal', () => {
     const tree = {
       '/outer/doctrine/leadership.md': '# Not the one\n',
       '/outer/doctrine/agent-context.md': '# Not the one\n',
-      '/outer/crew/agents/mason/PROFILE.md': LEADER,
-      '/outer/crew/doctrine/leadership.md': CREW['/repo/doctrine/leadership.md'],
-      '/outer/crew/doctrine/agent-context.md': '# Agent context\n',
+      '/outer/example-team/agents/lead/PROFILE.md': LEADER,
+      '/outer/example-team/doctrine/leadership.md': CREW['/repo/doctrine/leadership.md'],
+      '/outer/example-team/doctrine/agent-context.md': '# Agent context\n',
     };
-    const constitution = '/outer/crew/agents/mason/PROFILE.md';
+    const constitution = '/outer/example-team/agents/lead/PROFILE.md';
 
     expect(instructionDeliveryReport(
-      { name: 'mason', constitution, skills: ['/outer/crew/doctrine/leadership.md', '/outer/crew/doctrine/agent-context.md'] },
+      { name: 'mason', constitution, skills: ['/outer/example-team/doctrine/leadership.md', '/outer/example-team/doctrine/agent-context.md'] },
       io(tree, constitution),
     ).failures).toEqual([]);
     // And the outer copy does NOT satisfy it: same relative path, different bytes.
@@ -210,8 +210,8 @@ describe('the refusal', () => {
       { name: 'mason', constitution, skills: ['/outer/doctrine/leadership.md', '/outer/doctrine/agent-context.md'] },
       io(tree, constitution),
     ).failures).toEqual([
-      expect.stringContaining('Add "/outer/crew/doctrine/leadership.md"'),
-      expect.stringContaining('Add "/outer/crew/doctrine/agent-context.md"'),
+      expect.stringContaining('Add "/outer/example-team/doctrine/leadership.md"'),
+      expect.stringContaining('Add "/outer/example-team/doctrine/agent-context.md"'),
     ]);
   });
 
@@ -254,7 +254,7 @@ describe('a session described ad hoc (H-3912)', () => {
   // the message has to name what is fixable from here rather than a roster
   // section this seat does not have.
   it('still refuses a required file no ancestor of the profile holds', () => {
-    const tree = { ...CREW, '/repo/agents/walker/PROFILE.md': 'When you start, load crew `doctrine/ghost.md`.\n' };
+    const tree = { ...CREW, '/repo/agents/walker/PROFILE.md': 'When you start, load `doctrine/ghost.md`.\n' };
     const { failures: f, compose } = adHoc('walker', [], tree);
 
     expect(f).toEqual([
@@ -371,7 +371,7 @@ describe('the contract an operator is shown', () => {
   });
 
   it('resolves a conditional read nothing answers to, and does not enforce it', () => {
-    const tree = { ...CREW, '/repo/agents/scout/PROFILE.md': 'At an assignment, read crew `doctrine/ghost.md`.\n' };
+    const tree = { ...CREW, '/repo/agents/scout/PROFILE.md': 'At an assignment, read `doctrine/ghost.md`.\n' };
     const c = of('scout', tree);
 
     expect(c.items.map((i) => [i.kind, i.source.state])).toEqual([['conditional', 'unresolvable']]);
@@ -419,7 +419,7 @@ describe('the contract an operator is shown', () => {
     ]);
     expect(c.routes[2].note).toContain('Helmo does not serve the summon route');
     // `desk` is here because its ABSENCE was the gap, not an omission: the
-    // surface was silent about a session Arthur starts himself, and silence is
+    // surface was silent about a session Operator starts himself, and silence is
     // what let H-3896 run — an obligation nothing composed, refused or observed
     // read exactly like a seat that needed nothing.
     expect(c.routes[3].note).toContain('Helmo does not serve a desk session');

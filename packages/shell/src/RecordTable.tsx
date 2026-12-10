@@ -18,7 +18,7 @@ export type RecordColumn<T extends RowData> = ColumnDef<typeof features, T>
 /* The one short reading a row can carry: verbatim from the start of the
    record, cut at a word boundary. It is an excerpt and never a summary — no
    stored field says in one line what a record is about, and deriving a
-   sentence here would put a meaning in front of Arthur that nobody wrote.
+   sentence here would put a meaning in front of the operator that nobody wrote.
    Nothing is lost: the full record is one control away. */
 export function excerpt(text: string, limit = 320) {
   /* By code point, not by UTF-16 unit: a limit landing inside a surrogate pair
@@ -42,27 +42,8 @@ export function time(value: string) {
   return new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
 }
 
-/* What an expanded row shows, and the one place both areas decide what that is.
-
-   Two readings, each labelled for what it IS, because neither is a description
-   and no stored field is one:
-
-   - The latest recorded progress note. Arthur chose this over adding an
-     author-written description field (H-2988): every live ticket has a note and
-     35 of 47 projects do, so it is useful today, where a new field would land
-     empty on three thousand existing records and tax every filing after.
-   - The record's own opening, verbatim and cut at a word boundary.
-
-   BOTH, rather than whichever is better, because each one alone goes blind on
-   real records: measured on the live store, seven of the 34 live tickets share
-   their latest note byte-for-byte with another's and three share their opening,
-   and they are not the same records. A cluster filed in one pass has one
-   paragraph of provenance; a cluster moved in one pass has one note. Showing
-   both means no record is drawn identically to its neighbour on both counts.
-
-   What this never does is derive a sentence. A summary composed here would read
-   as authored, pass every test written beside it, and put a meaning in front of
-   Arthur that nobody wrote. */
+/* Shared record preview. Show the latest authored progress and a bounded
+   opening excerpt, both labeled as such. Neither is a generated description. */
 export function RecordPreview({ progress, body, onOpen, openLabel }: {
   progress: LatestProgress
   body: string

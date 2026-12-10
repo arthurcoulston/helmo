@@ -1,6 +1,6 @@
 /* The status palette, as far as a file can prove it.
 
-   What is HERE: that the tokens are the exact colours Arthur approved, that
+   What is HERE: that the tokens are the specified colours, that
    every variable the views name is actually declared (CSS drops an undeclared
    one in silence and the element keeps its stock colour), that no colour
    literal has escaped into application code, that the stylesheet is imported at
@@ -21,18 +21,7 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const read = (path) => readFileSync(join(root, path), 'utf8');
 const css = read('src/status.css');
 
-/* Arthur's own approval, written out here rather than read from the stylesheet
-   the way upstream.test.mjs carries his preset selection: a file that checks
-   itself against itself passes any edit. Only he changes these. See UI.md and
-   H-2978@dev.rev; the specimen is helmo-muted-palette.html in his 2026-10-06
-   visualizations.
-
-   Three roles are that specimen exactly. FAILURE is not: Arthur revised it in
-   H-2987@dev.rev, on the same day and for a reason the specimen could not show
-   him until it was on a page — all four roles came out the same weight, so red
-   did not outrank amber. These two pairs are therefore chosen rather than
-   picked off his specimen, which is why the margin below exists to say what
-   they were chosen FOR. */
+/* Keep expected tokens independent of the stylesheet under test. */
 const APPROVED = {
   info: { light: ['#496A8A', '#EDF2F7'], dark: ['#A9C3DB', '#26333F'] },
   success: { light: ['#496B55', '#EDF4EF'], dark: ['#AECBB7', '#29372E'] },
@@ -54,7 +43,7 @@ function block(selector) {
   return Object.fromEntries([...match[1].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
 }
 
-test('the tokens are the colours Arthur approved, in both themes', () => {
+test('the tokens match the specified colours, in both themes', () => {
   const themes = { light: block(':root'), dark: block('.dark') };
   for (const [theme, declared] of Object.entries(themes)) {
     const expected = Object.fromEntries(Object.entries(APPROVED).flatMap(([role, pairs]) => [
@@ -133,7 +122,7 @@ test('the stylesheet is actually imported by the application entry', () => {
 const { acceptanceRole, loopStateRole, projectHealthRole, projectStatusRole, requiredContextRole, requiredItemRole, ticketStateRole, usageSeverityRole, inkRole, tintRole, StatusBadge, StatusAlert } = await import('../src/Status.tsx');
 
 test('a deliberate or ordinary state takes no colour', () => {
-  /* The restraint Arthur asked for, as a list: queued work, a capacity hold,
+  /* Use muted roles for queued work, a capacity hold,
      a date gate and somebody's decision to stop a loop are the system working.
      Colouring them is how a backlog starts looking like an incident. */
   for (const status of ['open', 'done', 'cancelled']) assert.equal(ticketStateRole(status), null, status);
@@ -156,7 +145,7 @@ test('a deliberate or ordinary state takes no colour', () => {
   assert.equal(requiredItemRole('conditional', 'present'), null);
 });
 
-test('what needs Arthur is amber and what has failed is red', () => {
+test('what needs Operator is amber and what has failed is red', () => {
   assert.equal(ticketStateRole('awaiting_human'), 'attention');
   /* Health, not status: `projectStatusRole('blocked')` used to be asserted here
      and no roadmap status by that name has ever existed, so the assertion held
@@ -176,7 +165,7 @@ test('what needs Arthur is amber and what has failed is red', () => {
   assert.equal(acceptanceRole('accepted', 'independently_accepted'), 'success');
   /* A seat the launcher turns away is already down, which is the reading
      `unreadable` gets for a file; a profile sentence nobody can classify is
-     Arthur's to settle and stops no launch. */
+     Operator's to settle and stops no launch. */
   assert.equal(requiredContextRole('refused'), 'failure');
   assert.equal(requiredContextRole('advisory'), 'attention');
   for (const state of ['empty', 'unresolvable']) assert.equal(requiredItemRole('required', state), 'failure', state);
@@ -185,11 +174,7 @@ test('what needs Arthur is amber and what has failed is red', () => {
 });
 
 test('failure stands further off the page than any other role, in both themes', () => {
-  /* Arthur's decision in H-2987@dev.rev, as the one measurable thing it asked
-     for: red reads louder than amber. The specimen he first approved did not do
-     this — its four tints were 1.10, 1.12, 1.12 and 1.14 against white, so the
-     role meaning "this needs you now" carried the same weight as the one
-     meaning "this is waiting for you", and a reader had only the word to go on.
+  /* Failure must read more strongly than attention.
 
      Asserted on the TINT because that is what carries the weight at table
      density: a chip's fill is a block an eye crosses the page to, and its ink
@@ -237,7 +222,7 @@ test('the condensed roster cannot disagree with Runtime about severity', async (
     assert.equal(agentStateRole(displayState(word)), loopStateRole(word), `${word} reads as a different severity once it is rolled up`);
   }
   /* And a state neither knows is amber rather than silent: a reading this build
-     could not take is one Arthur has to take himself. */
+     could not take is one Operator has to take himself. */
   assert.equal(agentStateRole(displayState('DRAINING')), 'attention');
 });
 

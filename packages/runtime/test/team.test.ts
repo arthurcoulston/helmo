@@ -479,7 +479,7 @@ describe('teamDocument: the configured selection', () => {
 // configured to carry; this says what its constitution demands, and only the
 // second can catch the gap H-3896 was.
 describe('seatRequiredContext', () => {
-  const LEADER = 'When you start, load crew `doctrine/leadership.md` and the chapters it lists.\n';
+  const LEADER = 'When you start, load `doctrine/leadership.md` and the chapters it lists.\n';
   const INDEX = '# Leadership\n\n## Chapters\n\n- [agent-context.md](agent-context.md) — sizing.\n';
 
   function profiles(doctrine: Record<string, string> = { 'leadership.md': INDEX, 'agent-context.md': '# Agent context\n' }) {

@@ -28,10 +28,10 @@ function repos() {
   git(checkout, 'config', 'user.name', 'Test');
   git(checkout, 'config', 'user.email', 'test@example.invalid');
   git(checkout, 'checkout', '--quiet', '-b', 'main');
-  mkdirSync(join(checkout, 'booking', 'scripts'), { recursive: true });
-  writeFileSync(join(checkout, 'booking', 'scripts', 'execute-refinement-preparation.mjs'), STUB);
-  writeFileSync(join(checkout, 'booking', 'package.json'), JSON.stringify({ name: 'stub', version: '1.0.0', private: true }));
-  writeFileSync(join(checkout, 'booking', 'package-lock.json'), JSON.stringify({
+  mkdirSync(join(checkout, 'adapter', 'scripts'), { recursive: true });
+  writeFileSync(join(checkout, 'adapter', 'scripts', 'run.mjs'), STUB);
+  writeFileSync(join(checkout, 'adapter', 'package.json'), JSON.stringify({ name: 'stub', version: '1.0.0', private: true }));
+  writeFileSync(join(checkout, 'adapter', 'package-lock.json'), JSON.stringify({
     name: 'stub', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'stub', version: '1.0.0' } } }));
   writeFileSync(join(checkout, 'README.md'), 'base\n');
   git(checkout, 'add', '.');
@@ -51,7 +51,7 @@ function repos() {
     say: (line: string) => writeFileSync(output, line),
     tick: (ms: number) => { clock += ms; },
     options: {
-      origin: 'https://example.test', checkout, worktree: join(root, 'state', 'worktree'),
+      origin: 'https://example.test', checkout, script: 'adapter/scripts/run.mjs', dependencyDir: 'adapter', worktree: join(root, 'state', 'worktree'),
       stateFile: join(root, 'state', 'refinement-preparation.json'), lastRunFile: join(root, 'state', 'last.json'),
       now: () => clock,
     },
@@ -84,7 +84,7 @@ describe('refinement preparation pass (H-2129)', () => {
     const installed = (JSON.parse(readFileSync(r.options.stateFile, 'utf8')) as { lockSha256: string }).lockSha256;
     // main moves under the worktree, with a new lockfile.
     git(r.checkout, 'checkout', '--quiet', '--force', 'main');
-    writeFileSync(join(r.checkout, 'booking', 'package-lock.json'), JSON.stringify({
+    writeFileSync(join(r.checkout, 'adapter', 'package-lock.json'), JSON.stringify({
       name: 'stub', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'stub', version: '1.0.0', license: 'UNLICENSED' } } }));
     git(r.checkout, 'commit', '--quiet', '-am', 'move main');
     git(r.checkout, 'push', '--quiet', 'origin', 'main');

@@ -1,6 +1,6 @@
 // What a reader actually sees in the activity card, rendered from the real
 // component against the real projection
-// (`crew:projects/r39/TEAM-ACTIVITY-CONTRACT.md`).
+// (`docs/TEAM-ACTIVITY-CONTRACT.md`).
 //
 // Server-rendered, like the other card proofs here: this checkout may not be
 // built, and what matters at this level is the WORDS — which series, which

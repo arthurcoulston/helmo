@@ -1,5 +1,5 @@
 // Redeploying the fleet to activate rev's own committed, tested fix is the
-// crew's call, never a question for the operator (Arthur, H-1046). A loop that
+// crew's call, never a question for the operator (the operator, H-1046). A loop that
 // lands such a fix cannot activate it from inside its own iteration: the
 // supervisor and every live loop driver hold the old code until they restart,
 // and a restart run mid-iteration races the service manager's 60s drain

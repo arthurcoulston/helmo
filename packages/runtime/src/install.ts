@@ -8,8 +8,7 @@
 // and nothing printed it back. That is the H-2431 shape at one remove — the
 // act was right, and the target was assumed.
 //
-// Two behaviours, both required by the Target selection row of
-// crew:projects/estate/specs/h2435-independent-installs.md:
+// Two rules for selecting the correct target:
 //
 //   Say it.    A command's output names the installation it read or wrote.
 //   Refuse it. A command stops BEFORE doing anything when the target it was

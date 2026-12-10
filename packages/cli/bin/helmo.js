@@ -21,8 +21,8 @@ const RUNTIME_CLI = 'runtime/dist/cli.js';
 // without the caller writing `run` twice. `products` groups are the surfaces
 // that exist once per product rather than once per installation.
 const GROUPS = {
-  work: { entry: 'work/dist/cli.js', args: 'the work record: tickets, evidence, queues, releases' },
-  roadmap: { entry: 'roadmap/dist/recovery.js', args: "the roadmap store's identity, backup and validate tools" },
+  work: { entry: 'work/dist/cli.js', args: 'the work record: tickets, queues, backup and restore' },
+  roadmap: { entry: 'roadmap/dist/recovery.js', args: "the roadmap store's identity, backup, validate and restore tools" },
   run: { entry: RUNTIME_CLI, commandName: 'helmo run', args: 'the runtime: loops, seats, status, redeploy, usage' },
   team: { entry: RUNTIME_CLI, verb: 'team', args: 'hold and release seats' },
   release: { entry: RUNTIME_CLI, verb: 'release', args: 'release selection: status, upgrade, rollback, activate' },
@@ -105,7 +105,9 @@ if (!group) {
   refuse(`unknown group '${name}'. Groups: ${Object.keys(GROUPS).join(' ')}. Run helmo --help.`);
 }
 
-if (group.products) {
+if (name === 'work' && (rest[0] === 'backup' || rest[0] === 'restore')) {
+  await dispatch('work/dist/recovery.js', rest);
+} else if (group.products) {
   const [product, ...productArgs] = rest;
   if (product === undefined) {
     if (group.entry) await dispatch(group.entry, []);
@@ -123,7 +125,7 @@ if (group.products) {
   // `helmo` is the prefix of this group's own verb and of nothing else, so the
   // runtime is told separately where every OTHER verb lives: `helmo service
   // install` has to point at `helmo run stop`, because `helmo stop` is not a
-  // command (H-2727).
+  // command.
   await dispatch(group.entry, [group.verb, ...rest], 'helmo', 'helmo run');
 } else {
   await dispatch(group.entry, rest, group.commandName);

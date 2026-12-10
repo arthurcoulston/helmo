@@ -102,7 +102,7 @@ function fields(content: string | null): Record<string, string> {
 
 /** Why a session is stopped, limited, backed off or gone — the states Runtime's
  *  table reports by their word alone, and that the condensed roster has to be
- *  able to explain, because "Stopped" without a reason is the reading Arthur
+ *  able to explain, because "Stopped" without a reason is the reading the operator
  *  would have to go and investigate by hand.
  *
  *  Every branch reads something that was WRITTEN. Where nothing was recorded

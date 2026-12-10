@@ -45,7 +45,7 @@ describe('workflow administration authority', () => {
       worker,
       { name: 'mason-desk', kind: 'agent', model: 'claude-opus-5', version: '0.7' },
       { ...orch, session: 'rev:prime' },
-      { name: 'arthur', kind: 'human', session: 'desk', generation: 'g1' },
+      { name: 'operator', kind: 'human', session: 'desk', generation: 'g1' },
     ] as Actor[]) {
       expect(() => s.administerWorkflow(actor, { op: 'install', definition: v1 })).toThrow(/workflow_admin_unauthorized/);
     }

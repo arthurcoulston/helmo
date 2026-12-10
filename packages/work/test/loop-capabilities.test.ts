@@ -11,7 +11,7 @@ import { Actor } from '../src/types.js';
 // them on the server-bound `rev:` stamp rather than the stated kind, and the
 // tool surface does not advertise what it will only refuse.
 
-const arthur: Actor = { name: 'arthur', kind: 'human' };
+const operator: Actor = { name: 'operator', kind: 'human' };
 const relay: Actor = { name: 'mason', kind: 'orchestrator', model: 'test-model', version: '1.0', session: 'desk-2026-11-03' };
 const seat: Actor = { name: 'mason', kind: 'agent', model: 'test-model', version: '1.0' };
 const loop: Actor = { ...seat, session: 'rev:mason' };
@@ -35,10 +35,8 @@ describe('a Rev loop iteration cannot steer a workstream (H-3933)', () => {
   });
 
   it('leaves the attended routes the record actually uses', () => {
-    // Negative controls, and they are the live record's own shape: of 23
-    // workstream_set events, every one is a human or an orchestrator relay,
-    // carrying no session or a desk/summon one. None is `rev:`-stamped.
-    expect(s.setWorkstream(arthur, { name: 'estate-ui', budget_usd: 50 }).budget_usd).toBe(50);
+    // Ordinary operator and attended relay calls still pass.
+    expect(s.setWorkstream(operator, { name: 'estate-ui', budget_usd: 50 }).budget_usd).toBe(50);
     expect(s.setWorkstream(relay, { name: 'estate-ui', seat: 'mason' }).seat).toBe('mason');
     // And the older, broader rule still holds for an unstamped agent.
     expect(() => s.setWorkstream(seat, { name: 'estate-ui', budget_usd: 1 })).toThrow(/operator steering/);
@@ -80,7 +78,7 @@ describe('a loop is not offered what it will only be refused (H-3933)', () => {
   it(`leaves every other client's catalog whole`, async () => {
     // An attended desk session, and a remote caller, which binds no identity
     // at all — `revLoopIteration` has to read null as "not a loop".
-    for (const actor of [arthur, relay, seat, null]) {
+    for (const actor of [operator, relay, seat, null]) {
       expect(await offered(actor)).toEqual(expect.arrayContaining(withheld));
     }
   });

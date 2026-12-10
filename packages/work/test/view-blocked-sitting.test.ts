@@ -12,8 +12,8 @@ const orch: Actor = { name: 'helmo-orchestrator', kind: 'orchestrator', model: '
 
 const hold = (reason: string) => ({
   reason,
-  provenance: 'Arthur in the capacity review',
-  reconsider_when: 'Arthur resumes the stream.',
+  provenance: 'Operator in the capacity review',
+  reconsider_when: 'Operator resumes the stream.',
 });
 
 // The operator reads this page to choose what he can usefully do NOW. A ticket
@@ -56,7 +56,7 @@ describe('a current impediment outranks a later sitting', () => {
 
     // One unfinished prerequisite, and the sitting comes after it.
     prereq = make(seed, 'The Ops proposal');
-    behindOne = make(seed, 'Accept the Ops proposal with Arthur', {
+    behindOne = make(seed, 'Accept the Ops proposal with Operator', {
       needs_human: 'Half an hour reading the proposal and saying yes or no.',
       deps: [{ to: prereq.id, type: 'blocks' as const }],
     });

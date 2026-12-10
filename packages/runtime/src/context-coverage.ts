@@ -2,7 +2,7 @@
 //
 // The Team projection (team.ts) says what the roster is CONFIGURED to supply.
 // It cannot say whether that account still matches what a session was actually
-// handed, and the audit behind this feature (crew:projects/r50/CONTEXT-COVERAGE.md,
+// handed, and the audit behind this feature (the installation-side tooling,
 // H-2952) found that it silently stops being true: a host CLI upgrade that
 // renames the retained request shape, or a roster change that adds a skill,
 // invalidates part of it with nothing going red. So the account needs a check

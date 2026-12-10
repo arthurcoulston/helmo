@@ -1,9 +1,9 @@
 // POST /answer, the one route on the dashboard that writes (H-90) — and since
-// H-1052 the one the estate shell carries from Arthur's phone, which is why
+// The browser endpoint can be reached remotely, which is why
 // its refusals are pinned here rather than trusted to the buttons that call
 // it. Ward's review (H-1053) found the route still honouring the free-text
 // payload of a form that no longer exists on any page: a caller reaching this
-// origin could record any answer, or close and cancel a ticket, as Arthur.
+// origin could record any answer, or close and cancel a ticket, as Operator.
 import { describe, expect, it } from 'vitest';
 import { answerRequest, ANSWER_HEADER } from '../src/answer.js';
 import { questionFingerprint } from '../src/presentation.js';
@@ -34,7 +34,7 @@ function asking(): { store: Store; id: string; fingerprint: string } {
   return { store, id: t.id, fingerprint: questionFingerprint(store.getTicket(t.id).question!) };
 }
 
-const ctx = (store: Store) => ({ operator: 'arthur', nonce: 'n0nce', sameOrigin: new Set(['http://127.0.0.1:4400']), store });
+const ctx = (store: Store) => ({ operator: 'operator', nonce: 'n0nce', sameOrigin: new Set(['http://127.0.0.1:4400']), store });
 const headers = (over: Record<string, string> = {}) => ({
   'content-type': 'application/json',
   [ANSWER_HEADER]: 'n0nce',
@@ -52,7 +52,7 @@ describe('the answer route', () => {
     // Recorded as the human it was configured for, through the channel it
     // came in on — an answer with no meeting behind it says so.
     const answered = store.getEvents(id).find((e) => e.event_type === 'answered')!;
-    expect(answered.actor).toMatchObject({ name: 'arthur', kind: 'human', session: 'dashboard' });
+    expect(answered.actor).toMatchObject({ name: 'operator', kind: 'human', session: 'dashboard' });
   });
 
   it('records only a letter the stored question actually offers', () => {
@@ -106,7 +106,7 @@ describe('the answer route', () => {
 
   it('refuses a click on a card whose question has been replaced since it drew', () => {
     // The phone case: the card sits, another session answers, the agent comes
-    // back with a different question — and the button under Arthur's thumb is
+    // back with a different question — and the button under Operator's thumb is
     // still pointing at the ticket. Consent belongs to the ask, not the id.
     const { store, id, fingerprint } = asking();
     answerRequest(headers(), JSON.stringify({ ticket_id: id, ratify: true, question_fingerprint: fingerprint }), ctx(store));

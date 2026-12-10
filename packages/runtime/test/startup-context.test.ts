@@ -837,7 +837,7 @@ describe('the required-context contract on a launch receipt', () => {
   it('records the contract the launch ran under, with each required body identified', () => {
     mkdirSync(join(tree, 'doctrine'), { recursive: true });
     writeFileSync(join(tree, 'doctrine', 'leadership.md'), '# Leadership\n');
-    writeFileSync(join(tree, 'PROFILE.md'), 'When you start, load crew `doctrine/leadership.md`.\n');
+    writeFileSync(join(tree, 'PROFILE.md'), 'When you start, load `doctrine/leadership.md`.\n');
     const l = loop({ skills: [join(tree, 'doctrine', 'leadership.md')] });
 
     capture(l, 'launch-contract');
@@ -890,7 +890,7 @@ describe('the required-context contract on a launch receipt', () => {
     // `unknown` with nothing going red anywhere.
     mkdirSync(join(tree, 'doctrine'), { recursive: true });
     writeFileSync(join(tree, 'doctrine', 'leadership.md'), '# Leadership\n');
-    writeFileSync(join(tree, 'PROFILE.md'), 'When you start, load crew `doctrine/leadership.md`.\n');
+    writeFileSync(join(tree, 'PROFILE.md'), 'When you start, load `doctrine/leadership.md`.\n');
     const l = loop({ skills: [join(tree, 'doctrine', 'leadership.md')] });
 
     capture(l, 'launch-settled');

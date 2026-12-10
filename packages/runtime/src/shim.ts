@@ -42,14 +42,14 @@ export function cleanEnv(): NodeJS.ProcessEnv {
 }
 
 // Every session commits as its seat (H-787). Author is the machine's own git
-// identity at the seat's real cwd — Arthur stays responsible for the work —
+// identity at the seat's real cwd — the operator stays responsible for the work —
 // and the harness's own model trailer is left alone, because it is true and it
 // is the vendors' channel for tool provenance. Committer is git's own field
 // for "who made this commit", so `git log --committer=mason` answers that in
 // any repo without depending on an agent having read an instruction.
 // Both fields are PINNED, and the author one had to become a pin rather than
 // a default (H-3898): `GIT_COMMITTER_*` outranks `git -c user.name=`, so that
-// command lands on the author instead and replaces Arthur in the one field
+// command lands on the author instead and replaces the operator in the one field
 // nothing queries — 70 such commits across nine repos went unremarked, and
 // the memory file written to stop it saw the rate go up. `execution-policy.ts`
 // owns the resolution and its states; this is a projection of that record.
@@ -115,7 +115,7 @@ export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt
     // (H-3912).
     const delivery = instructionDeliveryReport(l, undefined, 'roster');
     // A directive nobody can classify is reported, never silently obeyed and
-    // never launched over: the profile has to say which form it is, and crew's
+    // never launched over: the profile has to say which form it is, and the installation's
     // delivery check fails red on it at rest.
     delivery.advisories.forEach((a) => console.error(`rev: required-instruction advisory (H-3896) ${a}`));
     if (delivery.failures.length) {
@@ -435,7 +435,7 @@ export function systemPrompt(l: LoopConfig): string {
 
 /** Everything Rev decides about a session before a CLI is invoked, as data.
  *  `runClaude` below spends this on a spawn; a second consumer — the Meetings
- *  room, where Arthur types instead of the queue (H-1152) — spends it on an
+ *  room, where the operator types instead of the queue (H-1152) — spends it on an
  *  Agent SDK session. One composition, so a seat's meeting and its loop cannot
  *  drift apart: same cwd, same skills, same Helm identity, same clean env. */
 export interface SessionSpec {

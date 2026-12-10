@@ -356,21 +356,9 @@ export class Store {
     };
   }
 
-  /** The latest authored progress note per project, in the shape Work's store
-   *  returns for a ticket — the rows of both areas are drawn through one shared
-   *  preview, so they have to carry one field (H-2988).
-   *
-   *  'actual_recorded' is excluded for the same reason Work's `latestProgress`
-   *  excludes 'spend': a cost rollup is accounting, and "Rollup of 10 tickets
-   *  tagged project R-10 via helmo work get + cost_usd_total sum" shown as where
-   *  R-10 stands tells the reader nothing about the project. Measured on the
-   *  live record before excluding it — four projects' newest note is a rollup,
-   *  and all four have an earlier 'updated' note behind it, so the exclusion
-   *  costs no coverage at all.
-   *
-   *  A project with no note is absent rather than empty: twelve parked projects
-   *  have never been updated since they were filed, and the preview says so in
-   *  words instead of drawing a blank line. */
+  /** Latest authored progress per project in the shape shared with Work.
+   * Accounting rollups are not progress notes. Projects with no authored
+   * progress are omitted so the preview can state that explicitly. */
   latestProgress(projectIds: string[]): Map<string, LatestProgress> {
     const ids = [...new Set(projectIds)];
     if (!ids.length) return new Map();

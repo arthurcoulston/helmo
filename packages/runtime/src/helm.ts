@@ -169,7 +169,7 @@ export function createIntakeAssignment(g: GlobalConfig, body: string): string {
 }
 
 /** One Builder assignment for a client's request for building help
- *  (H-2343, company-only carry), filed like the intake assignment above and
+ *  filed like the intake assignment above and
  *  returned installation-qualified, as the product keeps it. */
 export function createBuildingRequestAssignment(g: GlobalConfig, body: string): string {
   const project = clientWorkProject(g);

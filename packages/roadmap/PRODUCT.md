@@ -56,16 +56,15 @@ independently useful to a Helmo-only user — two of them survive:
 1. An optional `project` tag on a ticket — another grouping string alongside
    `workstream`. Useful alone; doubles as the join key.
 2. A `project` filter on the ticket query, following from (1).
-3. **Retired (H-1126).** A standing notice was to ride along on ticket-queue
-   responses, carrying a one-line current priority. Arthur's ruling is that the
-   roadmap itself carries the shipping order, so a hand-maintained copy of it on
+3. **Retired.** A standing notice was to ride along on ticket-queue
+   responses, carrying a one-line current priority. The roadmap carries the shipping order, so a hand-maintained copy of it on
    every queue read only drifts; `ship_next` is read where it is written. See
    `DEV.md`, "The Helmo seam".
 
 Dependency runs one way: the roadmap is a *client* of Helmo's MCP and degrades
 gracefully without it. Progress and actual cost for a project are read back by
 querying Helmo's tickets, never self-reported. The one place influence was to
-flow the other way was the standing notice, and retiring it (H-1126) leaves the
+flow the other way was the standing notice, and retiring it leaves the
 dependency one-way with no exception.
 
 ## The object

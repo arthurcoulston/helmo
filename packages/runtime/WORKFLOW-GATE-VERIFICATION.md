@@ -41,7 +41,7 @@ observed: 1 file passed; 10 passed, 37 skipped
 | A11 | Unsupported/old Helmo through the configured CLI subprocess. Corrupt/unavailable receipts share the same fail-closed path. | Ordinary work continued; workflow-bound work refused clearly and no model launched. Definition cycles were rejected by Helmo. |
 | A12 | Valid admission through `rev run`; rejected/aborted/retry transitions through Helmo's public workflow store. | Valid work launched once; terminal bad output could not advance; evidence-bound retry created a distinct attempt. |
 | A13 | Runtime rollback is represented by an older Helmo CLI lacking workflow commands. Backup restoration/migration are Helmo release concerns, not Rev launch behavior. | Old runtime preserved ordinary compatibility and held workflow-bound work rather than bypassing it. |
-| A14 | Disposable stores and generic names (`technical`, `candidate`, `attempt-*`) exercise no Good Plumb vocabulary; Helmo's separate-store recovery test supplies the instance boundary. | Separate stores/runs did not cross-read or cross-write; Rev contains no company-specific gate logic. |
+| A14 | Disposable stores and generic names (`technical`, `candidate`, `attempt-*`) exercise installation-neutral inputs; Helmo's separate-store recovery test supplies the instance boundary. | Separate stores/runs did not cross-read or cross-write; Rev contains no company-specific gate logic. |
 
 There are no unexercised Rev-applicable cells. The non-Rev portions named
 above are owned by Helmo and were exercised at its accepted commit in the same

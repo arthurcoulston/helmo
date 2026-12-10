@@ -20,7 +20,7 @@ helmo_mcp_server = "/path/to/helmo/packages/work/dist/server.js"
 # respawn_backoff_cap_seconds = 900  # supervisor: backoff ceiling
 # min_uptime_seconds = 60            # supervisor: exits younger than this count as unhealthy
 # intake_preparation_origin = "https://booking.example.com" # optional narrow pull adapter
-# intake_preparation_checkout = "/absolute/path/to/goodplumb" # verified signup target
+# intake_preparation_checkout = "/absolute/path/to/project-checkout" # verified signup target
 # The HMAC capability is never stored here: macOS Keychain service
 # plumb-intake-executor-secret is the adapter's only credential source.
 
@@ -76,7 +76,7 @@ model_reasoning_effort = "medium"
 workstream = "my-workstream"          # which Helm workstream it draws from
 cwd = "~/projects/my-project"         # sessions run here; any folder on the machine
 provider = "claude"                   # a [providers.*] name (or the v0 form: runtime = "claude" + model = "...")
-tier = "mid"                          # from the run-type table in crew skills/model-selection.md
+tier = "mid"                          # from the run-type table in the installation’s model selection policy
 probe_tier = "small"                  # empty-handed iterations run here (H-412)
 constitution = "constitutions/example-worker.md"  # relative to ~/.rev
 version = "0.1"                       # bump when the constitution changes — it's provenance

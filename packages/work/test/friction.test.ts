@@ -5,15 +5,15 @@ import { buildServer } from '../src/tools.js';
 import { Actor } from '../src/types.js';
 import { FRICTION_OBSERVATION_BYTES, FRICTION_PER_LAUNCH } from '../src/friction.js';
 
-// Harness friction (H-2523): one optional report, an owner's inbox, and
+// Harness friction: one optional report, an owner's inbox, and
 // dispositions that never touch the work the reporter was doing.
-const orch: Actor = { name: 'prime', kind: 'orchestrator', model: 'gpt-6', version: '0.1' };
-const seat: Actor = { name: 'builder', kind: 'agent', model: 'claude-opus-5-5', version: '0.1' };
+const orch: Actor = { name: 'sample-triager', kind: 'orchestrator', model: 'gpt-6', version: '0.1' };
+const seat: Actor = { name: 'builder', kind: 'agent', model: 'fixture-model', version: '0.1' };
 const bound: Actor = { ...seat, session: 'rev:builder', generation: 'launch-1' };
 
 function seeded() {
   const store = new Store(':memory:');
-  const t = store.createTicket(orch, { title: 'Build the importer', body: 'Goal: import CSVs.', workstream: 'gp', type: 'build', assignee: 'builder' });
+  const t = store.createTicket(orch, { title: 'Build the importer', body: 'Goal: import CSVs.', workstream: 'sample-workstream', type: 'build', assignee: 'builder' });
   return { store, id: t.id };
 }
 
@@ -25,24 +25,24 @@ async function connect(store: Store, env: Actor) {
 }
 
 const parse = (res: { content: unknown }) => JSON.parse((res.content as { text: string }[])[0]!.text);
-const report = { kind: 'permission' as const, summary: 'git push refused by sandbox', observation: 'Ran sync.mjs; expected push; got EPERM.', subject: 'tools/publishing/sync.mjs' };
+const report = { kind: 'permission' as const, summary: 'sample tool refused a write', observation: 'The sample tool returned EPERM.', subject: 'tools/example.mjs' };
 
-describe('reporting friction (H-2523)', () => {
+describe('reporting friction', () => {
   it('appends no event and leaves the claim, readiness and wake cursor as they were', () => {
     const { store, id } = seeded();
-    store.launchClaim({ ...bound, generation: undefined }, 'gp', 'builder', 'launch-1');
-    const before = { ticket: store.getTicket(id), wake: store.wakeCheck(0, 'gp', 'builder'), events: store.db.prepare('SELECT COUNT(*) AS c FROM events').get() };
+    store.launchClaim({ ...bound, generation: undefined }, 'sample-workstream', 'builder', 'launch-1');
+    const before = { ticket: store.getTicket(id), wake: store.wakeCheck(0, 'sample-workstream', 'builder'), events: store.db.prepare('SELECT COUNT(*) AS c FROM events').get() };
     const r = store.reportFriction(bound, { ...report, ticket_id: id });
     expect(r.replayed).toBe(false);
     expect(store.db.prepare('SELECT COUNT(*) AS c FROM events').get()).toEqual(before.events);
     expect(store.getTicket(id)).toEqual(before.ticket);
-    expect(store.wakeCheck(0, 'gp', 'builder')).toEqual(before.wake);
+    expect(store.wakeCheck(0, 'sample-workstream', 'builder')).toEqual(before.wake);
     // Identity: the launch is the server-bound generation, and the launch's
     // own claim names the ticket independently of what the reporter said.
     expect(r.report.launch).toEqual({ state: 'known', value: 'launch-1', source: 'server_bound' });
     expect(r.report.launch_ticket).toEqual({ state: 'known', value: id, source: 'launch_claim' });
     expect(r.report.ticket).toEqual({ state: 'known', value: id, source: 'reported' });
-    expect(r.report.reporter).toMatchObject({ name: 'builder', session: 'rev:builder', model: 'claude-opus-5-5' });
+    expect(r.report.reporter).toMatchObject({ name: 'builder', session: 'rev:builder', model: 'fixture-model' });
   });
 
   it('leaves missing metadata unknown rather than guessing it', () => {
@@ -87,30 +87,30 @@ describe('reporting friction (H-2523)', () => {
     const { store } = seeded();
     for (let i = 0; i < FRICTION_PER_LAUNCH; i++) store.reportFriction(bound, { ...report, observation: `n${i}` });
     expect(() => store.reportFriction(bound, { ...report, observation: 'one more' })).toThrow(/limit for one launch/);
-    store.db.prepare("INSERT INTO retired_generations (generation, ticket_id, reason, retired_at) VALUES ('launch-2', NULL, 'ended', '2026-01-01')").run();
+    store.db.prepare("INSERT INTO retired_generations (generation, ticket_id, reason, retired_at) VALUES ('launch-2', NULL, 'ended', '2000-01-01')").run();
     expect(() => store.reportFriction({ ...bound, generation: 'launch-2' }, report)).toThrow(/stale_generation/);
   });
 });
 
-describe('the friction inbox and its dispositions (H-2523)', () => {
+describe('the friction inbox and its dispositions', () => {
   it('groups repeats by kind and subject while keeping every original', () => {
     const { store } = seeded();
     store.reportFriction(seat, report);
-    store.reportFriction({ ...bound, generation: 'launch-9' }, { ...report, summary: 'push refused again', observation: 'Same EPERM.', subject: '  TOOLS/publishing/sync.mjs ' });
-    store.reportFriction(seat, { kind: 'context', summary: 'memory-writing.md never loaded', observation: 'The route said to load it.' });
+    store.reportFriction({ ...bound, generation: 'launch-9' }, { ...report, summary: 'write refused again', observation: 'Same EPERM.', subject: '  TOOLS/example.mjs ' });
+    store.reportFriction(seat, { kind: 'context', summary: 'sample guide never loaded', observation: 'The route said to load it.' });
     const inbox = store.frictionInbox();
     expect(inbox.counts).toEqual({ groups: 2, needs_triage: 2 });
     const push = inbox.groups.find((g) => g.kind === 'permission')!;
     expect(push).toMatchObject({ reports: 2, launches: 1, summary: report.summary, needs_triage: true });
     const detail = store.frictionInbox({ group_key: push.group_key });
-    expect(detail.reports.map((r) => r.summary)).toEqual(['push refused again', report.summary]);
+    expect(detail.reports.map((r) => r.summary)).toEqual(['write refused again', report.summary]);
   });
 
   it('dismisses with a reason, and a dismissed group returns when reported again', async () => {
     const { store } = seeded();
     const { report: r } = store.reportFriction(seat, report);
     const d = store.disposeFriction(orch, { group_key: r.group_key, action: 'dismiss', reason: 'Sandbox is configured that way on purpose.' });
-    expect(d.group).toMatchObject({ needs_triage: false, disposition: { action: 'dismiss', actor: 'prime' } });
+    expect(d.group).toMatchObject({ needs_triage: false, disposition: { action: 'dismiss', actor: 'sample-triager' } });
     expect(store.disposeFriction(orch, { group_key: r.group_key, action: 'dismiss', reason: 'Sandbox is configured that way on purpose.' }).replayed).toBe(true);
     expect(store.frictionInbox().groups).toEqual([]);
     await new Promise((res) => setTimeout(res, 5));
@@ -131,7 +131,7 @@ describe('the friction inbox and its dispositions (H-2523)', () => {
   it('promotes once: a retried promotion returns the ticket it already filed', async () => {
     const { store } = seeded();
     const { report: r } = store.reportFriction(bound, report);
-    const promote = { title: 'Let the harness lane push through sync.mjs', workstream: 'gp', lane: 'harness' };
+    const promote = { title: 'Fix the sample tool permission', workstream: 'sample-workstream', lane: 'harness' };
     const client = await connect(store, orch);
     const call = (args: Record<string, unknown>) => client.callTool({ name: 'helmo_triage_friction', arguments: args });
     const first = parse(await call({ group_key: r.group_key, dispose: { action: 'promote', reason: 'Recurring and blocking delivery.', promote } }));
@@ -146,7 +146,7 @@ describe('the friction inbox and its dispositions (H-2523)', () => {
   });
 });
 
-describe('the friction tools over MCP (H-2523)', () => {
+describe('the friction tools over MCP', () => {
   it('reports for a bound loop and answers a retry without a second row', async () => {
     const { store, id } = seeded();
     const client = await connect(store, bound);
@@ -171,7 +171,7 @@ describe('the friction tools over MCP (H-2523)', () => {
   });
 });
 
-describe('friction storage and query stay bounded (H-2523)', () => {
+describe('friction storage and query stay bounded', () => {
   it('pages a large inbox quickly', () => {
     const { store } = seeded();
     const insert = store.db.transaction(() => {
@@ -189,5 +189,55 @@ describe('friction storage and query stay bounded (H-2523)', () => {
     expect(group.page).toMatchObject({ returned: 5, total: 20, next_cursor: 5 });
     expect(store.frictionInbox({ limit: 500 }).page.limit).toBe(50);
     expect(ms).toBeLessThan(250);
+  });
+});
+
+
+describe('local friction issue draft', () => {
+  it('prints every selected report, marks individual lines and omits record metadata', () => {
+    const { store } = seeded();
+    const subject = ['host', 'desk.internal'].join(' ');
+    const home = ['', 'Users', 'sample', 'report.txt'].join('/');
+    const first = store.reportFriction(seat, {
+      ...report, summary: 'First report', subject,
+      observation: 'A clear line\r\nFound ' + home + '\r\n```\nNext line',
+      evidence: ['private-evidence-omitted'],
+    });
+    for (let i = 0; i < 55; i++) {
+      store.reportFriction(seat, { ...report, subject, observation: 'Repeated report ' + i });
+    }
+    for (let i = 0; i < 55; i++) {
+      store.reportFriction(seat, { kind: 'other', summary: 'Other group ' + i, observation: 'Separate result.' });
+    }
+    const old = store.reportFriction(seat, { kind: 'context', summary: 'Already tracked', observation: 'Old report' });
+    store.disposeFriction(orch, { group_key: old.group.group_key, action: 'dismiss', reason: 'fixture disposition' });
+    const before = store.maxSeq();
+
+    const draft = store.frictionIssueDraft({});
+    expect(draft).toContain('GitHub issues are public');
+    expect(draft).toContain('    A clear line\n    [REVIEW PRIVATE] Found ' + home);
+    expect(draft).toContain('    [REVIEW PRIVATE] Subject: host desk.internal');
+    expect(draft).toContain('    Repeated report 54');
+    expect(draft).toContain('    Repeated report 0');
+    expect(draft).toContain('    Summary: Other group 0');
+    expect(draft).toContain('    Summary: Other group 54');
+    expect(draft).not.toMatch(/Already tracked|private-evidence-omitted|fixture disposition|fixture-model/);
+    expect(store.frictionIssueDraft({ all: true })).toContain('Already tracked');
+    expect(store.frictionIssueDraft({ group_key: old.group.group_key })).toContain('Already tracked');
+    expect(store.frictionIssueDraft({ group_key: first.group.group_key })).not.toContain('Other group');
+    expect(() => store.frictionIssueDraft({ group_key: 'missing' })).toThrow('No friction group');
+    expect(store.maxSeq()).toBe(before);
+    expect(store.frictionInbox({ group_key: first.group.group_key }).page.total).toBe(56);
+  });
+
+  it('describes empty drafts and keeps terminal controls inert', () => {
+    const { store } = seeded();
+    expect(store.frictionIssueDraft({})).toContain('No friction reports');
+    store.reportFriction(seat, { ...report, observation: 'ESC \x1b[2J\nHost 192.168.1.2\nPublic github.com' });
+    const draft = store.frictionIssueDraft({});
+    expect(draft).toContain('    ESC \\u001b[2J');
+    expect(draft).toContain('    [REVIEW PRIVATE] Host 192.168.1.2');
+    expect(draft).toContain('    Public github.com');
+    expect(draft).not.toContain('\x1b');
   });
 });

@@ -6,7 +6,7 @@
   "preset": "b6YWkyPAm",
   "style": "radix-nova",
   "resolved": {
-    "$comment": "What the official CLI reports for `preset resolve --json` in the generated project. Arthur chose the code; these are the values it decodes to, and upstream:check fails if the generated project resolves to anything else or needs a fallback.",
+    "$comment": "What the official CLI reports for `preset resolve --json` in the generated project. the following values are expected for the pinned code, and upstream:check fails if the generated project resolves to anything else or needs a fallback.",
     "fallbacks": [],
     "values": {
       "style": "nova",

@@ -34,8 +34,12 @@ export interface GlobalConfig {
   probe?: RunChoice;                    // global probe pin ("provider:tier"): every probe pass runs here while its cap stands (H-625)
   research_handoff_assignee?: string;   // seat that project-start and research-feedback handoffs file to; unset leaves both off (H-2178, H-2184)
   research_handoff_workstream?: string; // workstream those assignments file under; defaults to the intake assignment's
-  intake_preparation_origin?: string;   // opt-in Good Plumb Worker origin; capability remains in Keychain
+  intake_preparation_origin?: string;   // opt-in intake worker origin; capability remains in Keychain
   intake_preparation_checkout?: string; // checkout receiving the verified signup source
+  intake_preparation_prompt_root?: string; // checkout-relative root for committed prompt evidence
+  refinement_executor_script?: string; // checkout-relative external executor
+  refinement_executor_dependency_dir?: string; // optional checkout-relative npm project
+  refinement_preparation_layout?: import('./refinement-artifact.js').ArtifactLayout;
   refinement_preparation_enabled?: boolean; // explicit separate provider-capable opt-in
   refinement_preparation_source?: string;
   refinement_preparation_base_ref?: string; // independently accepted immutable product commit
@@ -56,7 +60,7 @@ export type BillingMode = 'metered' | 'subscription';
 
 // A provider is a place work can run: an adapter (runtime) plus the operator's
 // tier→model table for it. Model names live in the roster, never in rev's code
-// — the crew's model-selection skill is the human copy of the same table, and
+// — the installation's model-selection policy is the human copy of the same table, and
 // name churn must stay a roster edit, not a release.
 export interface ProviderConfig {
   name: string;
@@ -111,7 +115,7 @@ export interface LoopConfig {
   burn_usd_per_hour?: number;  // breaker overrides for this loop (else the global)
   burn_usd_per_day?: number;
   continue_cap?: number;
-  // Provider-general selection (H-479; crew skills/model-selection.md).
+  // Provider-general selection (H-479; the installation’s model selection policy).
   choices: RunChoice[];    // the rotation cycle; length 1 when no rotation is set
   fallbacks: RunChoice[];  // tried in order when every scheduled choice's cap is out
   routing?: 'rotation' | 'headroom'; // headroom ranks same-tier choices by fresh allowance/reset data

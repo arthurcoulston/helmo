@@ -1,21 +1,11 @@
-// The required-context contract: what a seat's constitution says it starts
-// with, versioned, and what each entry route does about it (H-3896, R-57).
+// The contract identifies required context and describes how each entry
+// route supplies it. A profile can say "When you start, load
+// `guides/session-start.md`", but roster launches receive that file only
+// when their configuration includes it. Checking that composed material
+// arrived cannot prove that an omitted requirement was supplied.
 //
-// `systemPrompt` composes exactly the constitution plus each roster skill,
-// whole. So a profile sentence like "When you start, load crew
-// `doctrine/leadership.md`" delivers nothing unless the roster NAMES that
-// file: the requirement is prose in one place and the delivery is
-// configuration in another, and for every launch before 2026-10-31 the two
-// disagreed with nothing going red. `context-coverage` could not catch it
-// either — it proves what WAS composed arrived and has no notion of what was
-// REQUIRED.
-//
-// This file is the one record that answers "required": the launcher's refusal
-// and the Team surface's reading are both projections of `contract()` below,
-// so an operator cannot be shown a list the enforcement does not use. Before
-// R-57 the launcher derived its own set and the view showed none at all, which
-// is how a requirement stays invisible until a session is already running
-// without it.
+// Launch enforcement and the Team surface both use contract(), so they
+// describe the same requirements.
 //
 // Three readings the contract keeps apart, because collapsing any of them is
 // a way to mislead:
@@ -25,25 +15,20 @@
 //     reading of this policy its evidence is about.
 //   - REQUIRED vs CONDITIONAL vs ADVISORY. Only the first is a launch
 //     obligation. The other two are shown because a conditional read aimed at
-//     a file nothing answers to is exactly the silent-nothing H-3915 found,
-//     and an unclassifiable sentence is how the next wording change goes quiet.
+//     an unresolved path or written in unsupported wording is otherwise easy to miss.
 //   - ENFORCED vs UNSUPPORTED routes. Helmo enforces the roster and ad-hoc
 //     routes. It does not serve summon, and `routes` says so in words rather
 //     than leaving a reader to assume coverage from silence.
 //
 // What an undelivered body MEANS depends on who described the launch, and
-// getting that wrong once already broke a route (H-3912): a roster entry is a
+// getting that wrong once already broke a route: a roster entry is a
 // declaration that must be right, while a session described ad hoc from a
 // constitution has no declaration and no flag to add one, so the roster's
 // remedy sentence is uncreatable there. `DeliveryRoute` below is that
 // distinction; a new caller must say which it is.
 //
-// crew:tools/context-check/delivery.mjs asks the same question of the
-// configuration at rest, so estate CI goes red before a seat's next launch
-// does. The two derivations are deliberately the same semantics in two
-// runtimes — this one cannot import a crew tool, and a launcher that trusted
-// an external checker would be back to delivery-by-prose. Change one, change
-// both; the selftests on each side carry the same cases.
+// An installation can check configuration at rest, but launch enforcement
+// must derive its own answer rather than trust an external check.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -81,13 +66,11 @@ export interface InstructionPointer {
  *  Splitting on `'. '` alone could not see a line boundary, and profiles are
  *  written in lines. Two consecutive bullets read as one sentence, so
  *
- *      - When you start, load crew `doctrine/a.md`.
- *      - At an assignment, read crew `doctrine/b.md`.
+ *      - When you start, load `doctrine/a.md`.
+ *      - At an assignment, read `doctrine/b.md`.
  *
  *  put `b.md` under the first bullet's anchor and made a conditional read a
- *  launch obligation — a refusal (rc 78) with a roster line to add for a body
- *  nothing was required to carry. No profile in the estate corpus is worded
- *  that way today, which is why nothing caught it. */
+ *  launch obligation. Keep the bullets separate so a conditional read is not enforced at launch. */
 const BREAK = String.raw`[.!?]["'’)]?\s|\n[ \t]*(?:[-*+]|\d+[.)])[ \t]|\n[ \t]*\n`;
 const BREAKS = new RegExp(BREAK, 'g');
 const NEXT_BREAK = new RegExp(BREAK);
@@ -181,7 +164,7 @@ export const DERIVATION_VERSION = 'required-context/1';
  *  `required` is the only launch obligation. `conditional` is a read the
  *  profile itself made conditional — a legitimate load rule, shown because a
  *  conditional pointer at a path nothing answers to reads as nothing at all
- *  (H-3915). `advisory` is a directive no anchor classifies: it claims nothing
+ * . `advisory` is a directive no anchor classifies: it claims nothing
  *  about launch, so there is nothing to enforce, and the defect is the
  *  wording. */
 export type ItemKind = 'required' | 'conditional' | 'advisory';
@@ -224,18 +207,13 @@ export interface ContractItem {
 /** Every way a session can arrive. `summon` and `desk` are here to be declared
  *  unsupported: Helmo neither composes nor observes either.
  *
- *  `desk` was added because its absence was the gap, not an omission (H-3933
- *  increment 11b). The commissioning body names "non-roster and desk-route
- *  guarantees" explicitly, and this surface was silent about a desk session —
- *  neither supported nor declared unsupported. Silence is the state that let
- *  H-3896 run for 65 days: an obligation nothing composed, refused or observed
- *  read exactly like a seat that needed nothing. Declaring it unsupported is a
- *  statement about this runtime's reach, not a claim about what governs the
- *  route. */
+ *  Declaring a route unsupported distinguishes a route without enforcement
+ *  from a supported route with no required context. It does not say what
+ *  requirements govern the unsupported route. */
 export type EntryRoute = 'roster' | 'ad_hoc' | 'summon' | 'desk';
 
 /** How the launch under examination was described, which decides what an
- *  undelivered body means (H-3912) — the two routes Helmo enforces.
+ *  undelivered body means — the two routes Helmo enforces.
  *
  *  'roster' — a `[loops.<seat>]` entry describes it. The declaration exists,
  *  it is the authority on what arrives, and a body it omits is a defect in it:
@@ -279,9 +257,9 @@ export interface RequiredContextContract {
 
 const ROUTE_NOTE: Record<EntryRoute, string> = {
   roster: 'A [loops.<agent>] entry declares what arrives. A required body it omits refuses the launch (rc 78, apparatus) naming the line that fixes it, rather than starting a half-instructed session.',
-  ad_hoc: 'rev session-spec --cwd --constitution describes the session itself, so there is no declaration to correct: the launcher composes each required body it resolves, and refuses only one it cannot read (H-3912).',
-  summon: 'Helmo does not serve the summon route. crew tools/summon-mcp/compose.mjs composes the bodies in its response and crew tools/context-check/delivery.mjs checks that it does; nothing here observes that delivery.',
-  desk: 'Helmo does not serve a desk session: Arthur starts the host CLI himself in a working directory, so nothing here composes a required body, refuses a launch that omits one, or records what arrived. That route is governed by the repo\'s own AGENTS.md routing and its summon skill, and this runtime neither enforces nor observes them.',
+  ad_hoc: 'rev session-spec --cwd --constitution describes the session itself, so there is no declaration to correct: the launcher composes each required body it resolves, and refuses only one it cannot read.',
+  summon: 'Helmo does not serve the summon route. The installation owns any composition and delivery checks for that route.',
+  desk: 'Helmo does not serve a desk session: the operator starts the host CLI directly in a working directory, so nothing here composes a required body, refuses a launch that omits one, or records what arrived. That route is governed by the repo\'s own AGENTS.md routing and its summon skill, and this runtime neither enforces nor observes them.',
 };
 
 const ROUTE_RULE: Record<EntryRoute, RouteRule['rule']> = { roster: 'refuse', ad_hoc: 'compose', summon: 'unsupported', desk: 'unsupported' };
@@ -300,9 +278,7 @@ function sourceOf(path: string | null, text: string | null): ContextSource {
  *  pointer, and after a required pointer that claims them, the chapters its
  *  body's own index lists.
  *
- *  Every kind is resolved, not only the required ones. A conditional read
- *  aimed at a path nothing answers to is the silent nothing H-3915 counted
- *  hundreds of, and it is invisible unless something looks. */
+ *  Resolve every kind so unresolved conditional paths remain visible. */
 export function declaredItems(constitutionText: string, readNamed: InstructionIO['readNamed']): ContractItem[] {
   const items: ContractItem[] = [];
   const add = (item: ContractItem): ContractItem => {
@@ -387,7 +363,7 @@ export function contract(
   };
 }
 
-/** Closure of one constitution's required set, as the crew-side check states
+/** Closure of one constitution's required set, as the installation-side check states
  *  it: a projection of the contract, not a second derivation.
  *
  *  `problems` are required files nothing can deliver — a claim the launcher
@@ -415,12 +391,10 @@ export function requiredFor(constitutionText: string, readNamed: InstructionIO['
  *  `compose` is only ever non-empty on the ad-hoc route: the absolute paths
  *  the caller must add to its composition, in derivation order.
  *
- *  `advisories` do not refuse. crew's delivery.mjs treats the same wording as
- *  a hard failure for a reason of scope: it runs in estate CI, over a governed
+ *  `advisories` do not refuse. An installation may treat the same wording as
+ *  a hard failure for a reason of scope: it runs in installation CI, over a governed
  *  corpus, where going red costs a check and not a fleet. Refusing it here
- *  would stop seats in every installation that adopts a release — the GP
- *  roster has five whose profiles name a doctrine file in prose of their own,
- *  and none of them is a seat this incident is about. */
+ *  would stop seats in every installation that adopts a release for using prose this launcher does not classify. */
 export function enforce(
   c: RequiredContextContract,
   route: DeliveryRoute,
@@ -477,7 +451,7 @@ export function instructionDeliveryReport(
 // ---------------------------------------------------------------------------
 
 /** The contract as a launch records it, so a later reading can say WHICH
- *  reading of policy that launch's evidence is about (R-57).
+ *  reading of policy that launch's evidence is about.
  *
  *  A receipt that kept only the version string could say "the contract moved"
  *  and nothing more. Keeping each item's name, kind and source digest as the
@@ -492,7 +466,7 @@ export interface RecordedContract {
   version: string;
   derivation: string;
   /** The route this launch arrived by, because what an undelivered body means
-   *  depends on it (H-3912). */
+   *  depends on it. */
   route: DeliveryRoute;
   authority: { path: string | null; sha256: string | null; state: ContextSource['state'] };
   items: {

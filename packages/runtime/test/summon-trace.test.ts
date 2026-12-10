@@ -118,7 +118,7 @@ describe('what the operator said, and what the session said', () => {
     // "summon chips" is a real opener here, for a role that no longer exists.
     expect(roleNamedByOperator('summon chips', roster)).toBeNull();
     // Measured: 9 openers are this, naming no role at all.
-    expect(roleNamedByOperator('Arthur summons you into a meeting.', roster)).toBeNull();
+    expect(roleNamedByOperator('Operator summons you into a meeting.', roster)).toBeNull();
   });
 
   it('counts a canary only where the session SAID it, never where the record merely holds it', () => {
@@ -220,12 +220,12 @@ describe('a named summon', () => {
 
 describe('a session that spoke as a role, with nothing recording why', () => {
   it('is its own state, never called a summon', () => {
-    // "Arthur summons you into a meeting" is one of these, and so is a probe
+    // "Operator summons you into a meeting" is one of these, and so is a probe
     // something else launched under a seat's own cwd: both arrive with the
     // profile and reproduce the canary, and one observable cannot tell them
     // apart.
     record(join(crew, 'agents', 'mason'), '33333333-2222-3333-4444-555555555555',
-      [userEntry('Arthur summons you into a meeting.'), assistantSaying(CANARY)]);
+      [userEntry('Operator summons you into a meeting.'), assistantSaying(CANARY)]);
     const s = scan({ mason: loop('mason') });
     const [a] = s.associations;
     expect(a!.state).toBe('spoke_as_role');
@@ -240,7 +240,7 @@ describe('a session that spoke as a role, with nothing recording why', () => {
     // fast path and the decision are different things and only this can tell
     // them apart.
     record(join(crew, 'agents', 'mason'), '33333333-2222-3333-4444-777777777777', [
-      userEntry('Arthur summons you into a meeting.'),
+      userEntry('Operator summons you into a meeting.'),
       { type: 'api-request-shape', shape: { system: [{ text: CANARY }] } },
       userEntry(`<tool_result>${CANARY}</tool_result>`, '2026-10-20T10:00:05.000Z'),
       assistantSaying('Here is what I found.'),
@@ -259,7 +259,7 @@ describe('a session that spoke as a role, with nothing recording why', () => {
     // Both guards in canaryReproduced agree on this record; neither alone is
     // what makes it safe.
     record(join(crew, 'agents', 'mason'), '33333333-2222-3333-4444-888888888888', [
-      userEntry('Arthur summons you into a meeting.'),
+      userEntry('Operator summons you into a meeting.'),
       userEntry(`grep output: ${JSON.stringify(assistantSaying(CANARY))}`, '2026-10-20T10:00:05.000Z'),
       assistantSaying('Here is what the record held.'),
     ]);
@@ -339,7 +339,7 @@ describe('what the scan looked at, so a nil answer is not read as an absence', (
 
   it('states the ceilings on every scan, including the summons it cannot see at all', () => {
     const s = scan({ mason: loop('mason') });
-    expect(s.ceilings.join(' ')).toContain('crew-summon MCP');
+    expect(s.ceilings.join(' ')).toContain('remotely hosted summon');
     expect(s.ceilings.join(' ')).toContain('absent');
     // And carries the named blind spot with them: ward has a profile here and
     // no seat, so a summon of ward cannot be recognised by name.

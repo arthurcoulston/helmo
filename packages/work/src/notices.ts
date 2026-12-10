@@ -1,7 +1,7 @@
 import { HelmoError, type Actor } from './types.js';
 import type { Known } from './friction.js';
 
-// Operator notices (R-71, H-2526): something an agent wants Arthur to KNOW,
+// Operator notices (R-71, H-2526): something an agent wants the operator to KNOW,
 // pinned to a ticket and kept in front of him until he says he has seen it.
 //
 // Three things it is not, and the code keeps them apart by shape:
@@ -15,12 +15,12 @@ import type { Known } from './friction.js';
 //   one-off facts, each with its own ticket and author, read by the operator
 //   only, and each cleared by him rather than left to drift.
 // - Not harness friction (H-2523). Friction is read by the harness owner and
-//   disposed of by triage; a notice is read by Arthur and only he, or a relay
+//   disposed of by triage; a notice is read by the operator and only he, or a relay
 //   that names him, can clear it.
 //
 // Raises and acknowledgments live in their own append-only tables and append
 // no event, for the reason friction does: the event seq is Rev's wake signal,
-// and telling Arthur something must not wake a worker. They are outside the
+// and telling the operator something must not wake a worker. They are outside the
 // ticket's state entirely, which is why a notice outlives the ticket closing.
 
 export const NOTICE_TEXT_MAX = 600;

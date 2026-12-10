@@ -42,19 +42,16 @@ const OBSERVED_INLINE_CEILING = 46_695;
 
 const root = mkdtempSync(join(tmpdir(), 'helmo-state-surfaces-'));
 const db = join(root, 'helmo.db');
-/** The long-bodied ticket, with no brief: the unmigrated case, which is every
- *  ticket on the record this was measured against. */
+/** The long-bodied ticket with no brief. */
 let longId = '';
 /** The same shape with a brief recorded: the migrated case. */
 let briefedId = '';
-/** An ordinary ticket whose whole state fits, which is 95% of the record. */
+/** An ordinary ticket whose whole state fits. */
 let smallId = '';
 /** A body with multi-byte characters at the page boundary. */
 let unicodeId = '';
 
-/** 236,295 bytes of body is what the real H-3582 carries. The fixture uses
- *  paragraphs rather than one run of filler, because where a page BREAKS is
- *  part of the contract and a body with no line breaks would not test it. */
+/** Paragraphs make line-aware page boundaries observable in the fixture. */
 const paragraph = (n: number) => `Increment ${n}. ${'the account of what was done and why '.repeat(30)}\n\n`;
 const longBody = `Objective: the commission, written once and a year stale.\n\n${Array.from({ length: 400 }, (_, i) => paragraph(i)).join('')}Latest: where the work actually stands today.`;
 
@@ -474,16 +471,8 @@ describe('the four surfaces agree about what the state is', () => {
 });
 
 describe('the whole response, not each half of it', () => {
-  /* The failure this case exists for was measured on the real record and NOT
-   * caught by either budget: 20,000 state plus 24,000 log is 44,000, under the
-   * 46,695 observed served — and the two READINGS were outside both figures.
-   * On the heaviest ticket `history_reading.elided` alone was 10,712 bytes,
-   * 17 whole copies of markers already in place in the same response, and six
-   * of the seven heaviest tickets came back over the ceiling.
-   *
-   * So the fixture is a page where EVERY event is elidable: twenty markers in
-   * one page is the worst case the contract can produce, and if the readings
-   * are an index rather than a second copy, even that fits. */
+  /* An all-elided page must still fit the combined budget. The reading is an
+     index into the response, not a second copy of the large field markers. */
   it('fits a history read whose every event was elided, which is what the budgets alone missed', async () => {
     const store = new Store(db);
     const t = store.createTicket(mason, { title: 'every event elidable', body: longBody, workstream: 'estate-ui', type: 'build' });

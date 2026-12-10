@@ -10,14 +10,14 @@ import { buildServer } from '../src/tools.js';
 import { Actor } from '../src/types.js';
 import { NOTICE_PER_LAUNCH } from '../src/notices.js';
 
-// Operator notices (R-71, H-2526): a fact for Arthur, pinned to a ticket,
+// Operator notices (R-71, H-2526): a fact for Operator, pinned to a ticket,
 // visible until he says he has seen it, and touching nothing else.
 const orch: Actor = { name: 'prime', kind: 'orchestrator', model: 'gpt-6', version: '0.1' };
 const seat: Actor = { name: 'builder', kind: 'agent', model: 'claude-opus-5-5', version: '0.1' };
 const loop: Actor = { ...seat, session: 'rev:builder', generation: 'launch-1' };
 const desk: Actor = { ...seat, session: 'desk:builder' };
-const arthur: Actor = { name: 'arthur', kind: 'human' };
-const relay = { acknowledged_by: 'arthur', where: 'attended Prime chat 2026-11-05' };
+const operator: Actor = { name: 'operator', kind: 'human' };
+const relay = { acknowledged_by: 'operator', where: 'sample planning session' };
 
 function seeded(path = ':memory:') {
   const store = new Store(path);
@@ -39,7 +39,7 @@ describe('raising and acknowledging a notice', () => {
     const before = snapshot(store, id);
     const raised = store.raiseNotice(loop, { ticket_id: id, text: 'The old DNS host bills again on the 30th.' });
     expect(snapshot(store, id)).toEqual(before);
-    store.acknowledgeNotice(arthur, { notice_id: raised.notice.id });
+    store.acknowledgeNotice(operator, { notice_id: raised.notice.id });
     expect(snapshot(store, id)).toEqual(before);
   });
 
@@ -57,11 +57,11 @@ describe('raising and acknowledging a notice', () => {
     expect(open.notices[0]!.raised_by).toMatchObject({ name: 'builder', kind: 'agent', session: 'rev:builder' });
     expect(open.notices[0]!.launch).toEqual({ state: 'known', value: 'launch-1', source: 'server_bound' });
 
-    const acked = store.acknowledgeNotice(arthur, { notice_id: notice.id });
-    expect(acked.notice.acknowledged).toMatchObject({ acknowledged_by: 'arthur', relay: null, relayed_by_agent: false });
+    const acked = store.acknowledgeNotice(operator, { notice_id: notice.id });
+    expect(acked.notice.acknowledged).toMatchObject({ acknowledged_by: 'operator', relay: null, relayed_by_agent: false });
     expect(store.operatorNotices().counts).toEqual({ open: 0, total: 1 });
     expect(store.operatorNotices().notices).toEqual([]);
-    expect(store.operatorNotices({ all: true }).notices[0]).toMatchObject({ id: notice.id, acknowledged: { acknowledged_by: 'arthur' } });
+    expect(store.operatorNotices({ all: true }).notices[0]).toMatchObject({ id: notice.id, acknowledged: { acknowledged_by: 'operator' } });
     expect(store.operatorNotices({ ticket_id: id, all: true }).notices).toHaveLength(1);
   });
 
@@ -72,9 +72,9 @@ describe('raising and acknowledging a notice', () => {
     const k = store.raiseNotice(seat, { ticket_id: id, text: 'Keyed.', idempotency_key: 'k1' });
     expect(store.raiseNotice(seat, { ticket_id: id, text: 'Keyed.', idempotency_key: 'k1' })).toMatchObject({ replayed: true, notice: { id: k.notice.id } });
     expect(() => store.raiseNotice(seat, { ticket_id: id, text: 'Different.', idempotency_key: 'k1' })).toThrow(/notice_conflict/);
-    const first = store.acknowledgeNotice(arthur, { notice_id: a.notice.id });
+    const first = store.acknowledgeNotice(operator, { notice_id: a.notice.id });
     const again = store.acknowledgeNotice({ name: 'someone-else', kind: 'human' }, { notice_id: a.notice.id });
-    expect(again).toMatchObject({ replayed: true, notice: { acknowledged: { acknowledged_by: 'arthur', at: first.notice.acknowledged!.at } } });
+    expect(again).toMatchObject({ replayed: true, notice: { acknowledged: { acknowledged_by: 'operator', at: first.notice.acknowledged!.at } } });
     expect(store.operatorNotices({ all: true }).counts.total).toBe(2);
   });
 
@@ -85,8 +85,8 @@ describe('raising and acknowledging a notice', () => {
     // Claiming to be human does not shed the server-bound loop stamp.
     expect(() => store.acknowledgeNotice({ ...loop, kind: 'human' }, { notice_id: notice.id, relay })).toThrow(/notice_ack_refused/);
     expect(() => store.acknowledgeNotice(desk, { notice_id: notice.id })).toThrow(/cannot acknowledge a notice on its own account/);
-    expect(() => store.acknowledgeNotice(orch, { notice_id: notice.id, relay: { acknowledged_by: 'arthur', where: ' ' } })).toThrow(/notice_ack_refused/);
-    expect(() => store.acknowledgeNotice(arthur, { notice_id: notice.id, relay })).toThrow(/acknowledges as himself/);
+    expect(() => store.acknowledgeNotice(orch, { notice_id: notice.id, relay: { acknowledged_by: 'operator', where: ' ' } })).toThrow(/notice_ack_refused/);
+    expect(() => store.acknowledgeNotice(operator, { notice_id: notice.id, relay })).toThrow(/acknowledges as himself/);
     expect(store.operatorNotices().counts.open).toBe(1);
     expect(store.db.prepare('SELECT COUNT(*) AS c FROM operator_notice_acks').get()).toEqual({ c: 0 });
   });
@@ -96,14 +96,14 @@ describe('raising and acknowledging a notice', () => {
     const { notice } = store.raiseNotice(seat, { ticket_id: id, text: 'Heads up.' });
     const r = store.acknowledgeNotice(desk, { notice_id: notice.id, relay });
     expect(r.notice.acknowledged).toMatchObject({
-      acknowledged_by: 'arthur', relay, relayed_by_agent: true, actor: { name: 'builder', kind: 'agent', session: 'desk:builder' },
+      acknowledged_by: 'operator', relay, relayed_by_agent: true, actor: { name: 'builder', kind: 'agent', session: 'desk:builder' },
     });
   });
 
   it('keeps raises and acknowledgments append-only at the table', () => {
     const { store, id } = seeded();
     const { notice } = store.raiseNotice(seat, { ticket_id: id, text: 'Heads up.' });
-    store.acknowledgeNotice(arthur, { notice_id: notice.id });
+    store.acknowledgeNotice(operator, { notice_id: notice.id });
     expect(() => store.db.prepare('DELETE FROM operator_notice_acks').run()).toThrow(/append-only/);
     expect(() => store.db.prepare("UPDATE operator_notices SET text = 'x'").run()).toThrow(/append-only/);
     expect(() => store.db.prepare('DELETE FROM operator_notices').run()).toThrow(/append-only/);
@@ -114,8 +114,8 @@ describe('raising and acknowledging a notice', () => {
     expect(() => store.raiseNotice(seat, { ticket_id: id, text: ' ' })).toThrow(/text is required/);
     expect(() => store.raiseNotice(seat, { ticket_id: id, text: 'x'.repeat(601) })).toThrow(/limit is 600/);
     expect(() => store.raiseNotice(seat, { ticket_id: 'H-999', text: 'x' })).toThrow();
-    expect(() => store.acknowledgeNotice(arthur, { notice_id: 'H-1' })).toThrow(/not a notice id/);
-    expect(() => store.acknowledgeNotice(arthur, { notice_id: 'N-42' })).toThrow(/No notice N-42/);
+    expect(() => store.acknowledgeNotice(operator, { notice_id: 'H-1' })).toThrow(/not a notice id/);
+    expect(() => store.acknowledgeNotice(operator, { notice_id: 'N-42' })).toThrow(/No notice N-42/);
     for (let i = 0; i < NOTICE_PER_LAUNCH; i++) store.raiseNotice(loop, { ticket_id: id, text: `fact ${i}` });
     expect(() => store.raiseNotice(loop, { ticket_id: id, text: 'one more' })).toThrow(/limit for one launch/);
   });
@@ -127,7 +127,7 @@ describe('raising and acknowledging a notice', () => {
       const { store, id } = seeded(path);
       const kept = store.raiseNotice(seat, { ticket_id: id, text: 'Still here after restart.' });
       const seen = store.raiseNotice(seat, { ticket_id: id, text: 'Seen before restart.' });
-      store.acknowledgeNotice(arthur, { notice_id: seen.notice.id });
+      store.acknowledgeNotice(operator, { notice_id: seen.notice.id });
       store.rebuild();
       store.close();
       const reopened = new Store(path);
@@ -171,13 +171,13 @@ describe('the notice tools over MCP', () => {
     expect(bare.isError).toBe(true);
     expect(JSON.stringify(bare.content)).toContain('notice_ack_refused');
     const relayed = parse(await client.callTool({ name: 'helmo_acknowledge_notice', arguments: { notice_id: 'N-1', relay } }));
-    expect(relayed.result.notice.acknowledged).toMatchObject({ acknowledged_by: 'arthur', relayed_by_agent: true });
+    expect(relayed.result.notice.acknowledged).toMatchObject({ acknowledged_by: 'operator', relayed_by_agent: true });
     await client.close();
   });
 });
 
 describe('POST /seen', () => {
-  const ctx = (store: Store) => ({ operator: 'arthur', nonce: 'n0nce', sameOrigin: new Set(['http://127.0.0.1:4420']), store });
+  const ctx = (store: Store) => ({ operator: 'operator', nonce: 'n0nce', sameOrigin: new Set(['http://127.0.0.1:4420']), store });
   const headers = (over: Record<string, string> = {}) => ({ 'content-type': 'application/json', [ANSWER_HEADER]: 'n0nce', ...over });
 
   it('records the operator having seen it, as himself from the dashboard, and nothing else', () => {
@@ -186,7 +186,7 @@ describe('POST /seen', () => {
     const before = snapshot(store, id);
     const out = seenRequest(headers(), JSON.stringify({ notice_id: notice.id, seen: true }), ctx(store));
     expect(out).toMatchObject({ code: 200, body: { ok: true, id: notice.id, replayed: false } });
-    expect(store.operatorNotice(1)!.acknowledged).toMatchObject({ acknowledged_by: 'arthur', actor: { kind: 'human', session: 'dashboard' }, relayed_by_agent: false });
+    expect(store.operatorNotice(1)!.acknowledged).toMatchObject({ acknowledged_by: 'operator', actor: { kind: 'human', session: 'dashboard' }, relayed_by_agent: false });
     expect(snapshot(store, id)).toEqual(before);
   });
 

@@ -115,10 +115,10 @@ describe('the what-happens-next card', () => {
     assert.ok(!r.text.includes('H-5'), 'the glance view stops at three');
   });
 
-  it('names the first step Arthur keeps, with how far off it is', () => {
+  it('names the first step Operator keeps, with how far off it is', () => {
     const r = reading({ tickets: [ticket('H-1', { blast_radius: 'published' })] });
     assert.match(r.text, /Needs you/);
-    assert.match(r.text, /Publishing needs Arthur, about 2–4 hours in/);
+    assert.match(r.text, /Publishing needs the operator, about 2–4 hours in/);
     assert.deepEqual(r.roles, ['attention']);
   });
 

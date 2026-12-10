@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Vendors the estate's reach table into src/estate-reach.generated.ts
+/* Vendors an installation's reach table into src/estate-reach.generated.ts
    (R-11 H-832).
 
    Third vendored artifact, same seam as scripts/vendor-estate-{tokens,avatars}
@@ -22,9 +22,7 @@
      node scripts/vendor-estate-reach.mjs           # refresh the copy
      node scripts/vendor-estate-reach.mjs --check   # exit 1 on drift
 
-   ESTATE_REGISTRY overrides the source path; it defaults to a checkout
-   beside this one — beside the WORKSPACE root when this package sits in a
-   workspace, which is NOT the directory beside the package (F4, H-2638).
+   Set ESTATE_REGISTRY to the installation registry to refresh or check the copy.
    --check with no source present exits 2 and says so — a check that
    goes quiet when its input is missing is the one shape that can never go red.
    The test that wraps it (test/estate-reach.test.ts) is the thing allowed to
@@ -34,13 +32,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { besideCheckout } from '@helmo/core/checkout';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-export const SOURCE =
-  process.env.ESTATE_REGISTRY ??
-  besideCheckout(ROOT, 'crew', 'tools', 'estate', 'services.json');
+export const SOURCE = process.env.ESTATE_REGISTRY;
 export const VENDORED = join(ROOT, 'src', 'estate-reach.generated.ts');
 
 /** The reach table for a parsed registry: every navigable surface's two
@@ -50,10 +45,7 @@ export const VENDORED = join(ROOT, 'src', 'estate-reach.generated.ts');
  *  The path rule is the registry's, restated in the registry's own terms: the
  *  declared prefix plus the id, unless the service states a `reach` of its own
  *  — the shell does, because it is the origin the others are reached THROUGH.
- *  The same rule lives in estate/tools/generate.mjs and
- *  crew/tools/estate/registry.mjs; all three read the prefix out of the file
- *  rather than spelling it, which is what keeps a change to it a one-line
- *  change in one place. */
+ *  The prefix comes from the supplied file rather than a local default. */
 export function table(reg) {
   const prefix = reg?.reach;
   if (typeof prefix !== 'string' || !prefix.startsWith('/') || !prefix.endsWith('/'))
@@ -75,9 +67,9 @@ export function table(reg) {
 export function render(json) {
   const entries = Object.entries(table(JSON.parse(json)));
   return [
-    '// VENDORED — do not edit. Source: the crew repo, tools/estate/services.json',
+    '// VENDORED — do not edit. Source: the supplied installation registry',
     '// Refresh: node scripts/vendor-estate-reach.mjs',
-    '// Drift is a test failure: npm test (skipped, loudly, with no crew checkout)',
+    '// Drift is a test failure: npm test (skipped, loudly, without an explicit registry)',
     '//',
     '// Where each estate surface is reached: composed surfaces carry a desk',
     '// `url` and shell `path`; desk-only surfaces repeat their loopback URL.',
@@ -93,11 +85,15 @@ export function render(json) {
 
 function run() {
   const check = process.argv.includes('--check');
+  if (!SOURCE) {
+    console.error('set ESTATE_REGISTRY to the installation registry file');
+    process.exit(2);
+  }
   let json;
   try {
     json = readFileSync(SOURCE, 'utf8');
   } catch {
-    console.error(`no estate registry at ${SOURCE} — set ESTATE_REGISTRY or clone the crew repo beside this checkout`);
+    console.error(`no estate registry at ${SOURCE} — set ESTATE_REGISTRY`);
     process.exit(2);
   }
   const want = render(json);

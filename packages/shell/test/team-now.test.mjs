@@ -61,7 +61,7 @@ describe('the condensed team card', () => {
     assert.ok(r.html.includes(`dateTime="${AS_OF}"`), 'the card states the instant it was read at');
   });
 
-  it('shows each agent once, by name, in Arthur’s four words', () => {
+  it('shows each agent once, by name, in the display states', () => {
     const r = reading([
       session({ agent: 'mason', source_state: 'RUNNING' }),
       session({ agent: 'ward', source_state: 'IDLE' }),
@@ -148,7 +148,7 @@ describe('the condensed team card', () => {
   });
 
   it('paints nothing for an agent that is idle or deliberately stopped', () => {
-    // The restraint UI.md states: colour marks what needs Arthur. Five neutral
+    // The restraint UI.md states: colour marks what needs Operator. Five neutral
     // rows is the fleet working.
     const r = reading([
       session({ agent: 'a', source_state: 'IDLE' }),

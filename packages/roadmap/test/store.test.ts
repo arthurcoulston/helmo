@@ -9,7 +9,7 @@ import { Actor } from '../src/types.js';
 
 const mason: Actor = { name: 'mason', kind: 'agent', model: 'claude-fable-5', version: 'test' };
 const bosun: Actor = { name: 'bosun', kind: 'agent', model: 'claude-fable-5', version: 'test' };
-const arthur: Actor = { name: 'arthur', kind: 'human' };
+const operator: Actor = { name: 'operator', kind: 'human' };
 
 let dir: string;
 let store: Store;
@@ -112,23 +112,23 @@ describe('the readiness gate', () => {
 
   it('the human is never gated', () => {
     const p = store.createProject(mason, { title: 'T', body: 'plan' });
-    store.updateProject(arthur, { project_id: p.id, note: 'rewrote it myself', body: 'the plan, in my words' });
-    expect(judge(arthur, p.id, 'good enough').project.readiness).toBe('shaped');
+    store.updateProject(operator, { project_id: p.id, note: 'rewrote it myself', body: 'the plan, in my words' });
+    expect(judge(operator, p.id, 'good enough').project.readiness).toBe('shaped');
   });
 });
 
 describe('the owner verdict, under a go the human already gave', () => {
   const direction = {
-    decided_by: 'arthur',
-    source: 'H-3932@dev.rev',
-    quote: "Lets start R-57 and R-58 in the loop today. I'd like you to own this outright with limited review.",
+    decided_by: 'operator',
+    source: 'H-7@dev.example',
+    quote: "Proceed with the sample migration under the documented scope.",
   };
 
   it('lets the shaper record their own verdict, and says it was not independent', () => {
     const p = store.createProject(mason, { title: 'T', body: 'the full plan' });
     const { project, readiness } = store.recordReadinessVerdict(mason, {
       project_id: p.id, reviewed_revision: store.readinessRevision(p.id), verdict: 'pass',
-      note: 'Arthur gave the go on this scope himself; recording my own readiness under his direction.',
+      note: 'Operator gave the go on this scope himself; recording my own readiness under his direction.',
       operator_direction: direction,
     });
     expect(project.readiness).toBe('shaped');
@@ -176,7 +176,7 @@ describe('the owner verdict, under a go the human already gave', () => {
       project_id: p.id, reviewed_revision: store.readinessRevision(p.id), verdict: 'pass',
       note: 'his own go, recorded', operator_direction: direction,
     });
-    store.setShipNext(mason, { project_id: p.id, decided_by: 'arthur', reason: 'start both in the loop today' });
+    store.setShipNext(mason, { project_id: p.id, decided_by: 'operator', reason: 'Schedule the sample project.' });
     const go = store.getEvents(p.id).find((e) => e.event_type === 'ship_next_set')!;
     expect(go.payload['readiness_basis']).toBe('operator_directed');
     expect(store.getProject(p.id).status).toBe('Planned');
@@ -314,10 +314,10 @@ describe('the go, and the work phase it opens', () => {
     const raw = store.createProject(mason, { title: 'C' });
 
     expect(() => store.updateProject(mason, { project_id: a, note: 'go', status: 'Planned' as never })).toThrow(/go-ahead/);
-    expect(() => store.setShipNext(mason, { project_id: raw.id, decided_by: 'arthur', reason: 'r' })).toThrow(/shaped/);
+    expect(() => store.setShipNext(mason, { project_id: raw.id, decided_by: 'operator', reason: 'r' })).toThrow(/shaped/);
     expect(() => store.setShipNext(mason, { project_id: a, decided_by: '', reason: 'r' })).toThrow(/decided_by/);
 
-    const { project, ship_next_count } = store.setShipNext(mason, { project_id: a, decided_by: 'arthur', reason: 'unblocks the fleet' });
+    const { project, ship_next_count } = store.setShipNext(mason, { project_id: a, decided_by: 'operator', reason: 'unblocks the fleet' });
     expect(project.status).toBe('Planned'); // authorized, and nothing underway yet
     expect(ship_next_count).toBe(1);
     expect(store.authorizedProjects().map((p) => p.id)).toEqual([a]);
@@ -326,9 +326,9 @@ describe('the go, and the work phase it opens', () => {
   it('the work phase holds the authorized and the underway together', () => {
     const a = shapedProject('A');
     const b = shapedProject('B');
-    store.setShipNext(mason, { project_id: a, decided_by: 'arthur', reason: 'go' });
+    store.setShipNext(mason, { project_id: a, decided_by: 'operator', reason: 'go' });
     store.updateProject(mason, { project_id: a, note: 'claimed its first ticket', status: 'Active' });
-    const { ship_next_count } = store.setShipNext(mason, { project_id: b, decided_by: 'arthur', reason: 'also go' });
+    const { ship_next_count } = store.setShipNext(mason, { project_id: b, decided_by: 'operator', reason: 'also go' });
     expect(ship_next_count).toBe(2); // no demotion: one Active, one Planned
     expect(store.getProject(a).status).toBe('Active');
     expect(store.authorizedProjects().map((p) => p.id)).toEqual([a, b]);
@@ -342,7 +342,7 @@ describe('the go, and the work phase it opens', () => {
       .toThrow(/only an Active project/);
 
     const a = shapedProject('A');
-    store.setShipNext(mason, { project_id: a, decided_by: 'arthur', reason: 'go' });
+    store.setShipNext(mason, { project_id: a, decided_by: 'operator', reason: 'go' });
     // Authorized is not underway: a go alone does not reach the shipped family.
     expect(() => store.updateProject(mason, { project_id: a, note: 'straight to watching', status: 'Monitoring' }))
       .toThrow(/only an Active project/);
@@ -351,7 +351,7 @@ describe('the go, and the work phase it opens', () => {
     expect(store.getProject(a).status).toBe('Monitoring');
     expect(store.getProject(a).closed_at).toBeTruthy();
     // Monitoring → Completed stays open (records the human's maintenance call).
-    store.updateProject(mason, { project_id: a, note: 'quiet for weeks; Arthur calls the outcome verified', status: 'Completed' });
+    store.updateProject(mason, { project_id: a, note: 'quiet for weeks; Operator calls the outcome verified', status: 'Completed' });
     expect(store.getProject(a).status).toBe('Completed');
     expect(store.authorizedProjects()).toEqual([]);
   });
@@ -362,28 +362,28 @@ describe('the go, and the work phase it opens', () => {
     // record of itself. The kind is caller-supplied (an `actor` param or
     // ROADMAP_ACTOR), so this is a live path, not a dormant branch.
     const starting = shapedProject('S');
-    store.updateProject(arthur, { project_id: starting, note: 'starting this one myself', status: 'Active' });
+    store.updateProject(operator, { project_id: starting, note: 'starting this one myself', status: 'Active' });
     expect(store.getProject(starting).status).toBe('Active');
 
     const shipped = shapedProject('T');
-    store.updateProject(arthur, { project_id: shipped, note: 'this shipped before the roadmap knew about it', status: 'Monitoring' });
+    store.updateProject(operator, { project_id: shipped, note: 'this shipped before the roadmap knew about it', status: 'Monitoring' });
     expect(store.getProject(shipped).status).toBe('Monitoring');
 
     // Planned is the one door closed to everyone: it IS the go, and only
     // setShipNext records who decided it and why.
     const authorized = shapedProject('U');
-    expect(() => store.updateProject(arthur, { project_id: authorized, note: 'go', status: 'Planned' as never }))
+    expect(() => store.updateProject(operator, { project_id: authorized, note: 'go', status: 'Planned' as never }))
       .toThrow(/go-ahead/);
   });
 
   it('a paused delivery resumes without a second go, and its health is a separate fact', () => {
     const a = shapedProject('A');
-    store.setShipNext(mason, { project_id: a, decided_by: 'arthur', reason: 'go' });
+    store.setShipNext(mason, { project_id: a, decided_by: 'operator', reason: 'go' });
     store.updateProject(mason, { project_id: a, note: 'work in flight', status: 'Active' });
-    store.updateProject(arthur, { project_id: a, note: 'pending an evidence-backed plan', status: 'Paused', unpark_condition: 'Arthur authorizes resumption' });
-    store.recordHealth(mason, { project_id: a, health: 'Off track', reason: 'Both delivery tickets carry a capacity hold only Arthur can release.' });
+    store.updateProject(operator, { project_id: a, note: 'pending an evidence-backed plan', status: 'Paused', unpark_condition: 'Operator authorizes resumption' });
+    store.recordHealth(mason, { project_id: a, health: 'Off track', reason: 'Both delivery tickets carry a capacity hold only Operator can release.' });
     expect(store.getProject(a)).toMatchObject({ status: 'Paused', health: 'Off track' });
-    store.updateProject(mason, { project_id: a, note: 'Arthur released the hold', status: 'Active' });
+    store.updateProject(mason, { project_id: a, note: 'Operator released the hold', status: 'Active' });
     expect(store.getProject(a).status).toBe('Active');
   });
 });
@@ -416,7 +416,7 @@ describe('a store written before R-46', () => {
       created('R-96', 'ready'),
       // A pre-R-46 go carries no status in its payload: replaying it must
       // still materialize 'ship_next', the word it wrote when it happened.
-      ['R-96', 'ship_next_set', { decided_by: 'arthur', reason: 'the 2026-09 go' }],
+      ['R-96', 'ship_next_set', { decided_by: 'operator', reason: 'Sample approval.' }],
     ]);
 
     expect(store.getProject('R-96').status).toBe('ship_next');
@@ -444,7 +444,7 @@ describe('a store written before R-46', () => {
     });
     expect(project).toMatchObject({ status: 'parked', readiness: 'shaped' });
     // And that shaped reading is what the go gate reads.
-    expect(store.setShipNext(mason, { project_id: 'R-97', decided_by: 'arthur', reason: 'go' }).project.status).toBe('Planned');
+    expect(store.setShipNext(mason, { project_id: 'R-97', decided_by: 'operator', reason: 'go' }).project.status).toBe('Planned');
   });
 });
 
@@ -476,7 +476,7 @@ describe('the R-46 vocabulary migration', () => {
       // A go, then stood down. The status word is `parked` like the raw
       // idea's, and only its history says the two are different facts.
       created('R-81', 'ready'),
-      ['R-81', 'ship_next_set', { decided_by: 'arthur', reason: 'go for the next release' }],
+      ['R-81', 'ship_next_set', { decided_by: 'operator', reason: 'go for the next release' }],
       ['R-81', 'updated', { note: 'paused pending a plan', diffs: { status: { from: 'ship_next', to: 'parked' } } }],
     ]);
   }
@@ -690,7 +690,7 @@ describe('claims, citations, ranking', () => {
     expect(order).toEqual(['B', 'A']); // shaping B outranks blocked-ready A
 
     store.updateProject(bosun, { project_id: b.id, note: 'ok', status: 'ready' });
-    store.setShipNext(mason, { project_id: b.id, decided_by: 'arthur', reason: 'go' });
+    store.setShipNext(mason, { project_id: b.id, decided_by: 'operator', reason: 'go' });
     store.updateProject(bosun, { project_id: b.id, note: 'done, watching', status: 'shipped_watching' });
     expect(store.blockedBy(a.id)).toEqual([]);
   });
@@ -1017,7 +1017,7 @@ describe('the invariant', () => {
     store.recordClaim(mason, { project_id: a.id, kind: 'effort', size: 'M', predicted_usd: 15, reason: 'r' });
     store.cite(mason, { project_id: a.id, objective_id: 'OBJ-1', claim: 'how' });
     store.link(mason, b.id, a.id, 'relates', 'add');
-    store.setShipNext(mason, { project_id: a.id, decided_by: 'arthur', reason: 'go' });
+    store.setShipNext(mason, { project_id: a.id, decided_by: 'operator', reason: 'go' });
     store.recordActual(bosun, { project_id: a.id, actual_usd: 3, note: '1 ticket' });
     store.updateProject(mason, { project_id: b.id, note: 'park it', status: 'parked', unpark_condition: 'when A ships' });
 

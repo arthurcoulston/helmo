@@ -12,15 +12,15 @@ const orch: Actor = { name: 'helmo-orchestrator', kind: 'orchestrator', model: '
 
 const hold = (reason: string, release?: { batch_id: string; until: string }) => ({
   reason,
-  provenance: 'Arthur in the capacity review',
-  reconsider_when: 'Arthur resumes the stream.',
+  provenance: 'Operator in the capacity review',
+  reconsider_when: 'Operator resumes the stream.',
   ...(release
     ? {
         release: {
           batch_id: release.batch_id,
           until: release.until,
           stop_conditions: 'Stop if the stream turns red.',
-          shared_reserve: 'Arthur keeps a third of the budget.',
+          shared_reserve: 'Operator keeps a third of the budget.',
         },
       }
     : {}),
@@ -65,7 +65,7 @@ describe('Ready displays dependency waits without changing the work queue', () =
     const dated = make('Cannot start until next year', { not_before: '2099-01-01' });
     const blocker = make('The prerequisite');
     const waiting = make('Waits on the prerequisite', { deps: [{ to: blocker.id, type: 'blocks' as const }] });
-    const sitting = make('Needs Arthur at a keyboard', {
+    const sitting = make('Needs Operator at a keyboard', {
       needs_human: 'Two minutes in the dashboard to flip one switch.',
     });
     const chained = make('Waits on the waiting work', { deps: [{ to: waiting.id, type: 'depends_on' as const }] });

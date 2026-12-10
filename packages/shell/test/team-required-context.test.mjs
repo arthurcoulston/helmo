@@ -25,7 +25,7 @@ const { discoverAgents, seatExecutionPolicy, seatRequiredContext } = await impor
 const { gitConfigReader } = await import('../../runtime/src/execution-policy.ts');
 const { RequiredContext, TeamView, contractState } = await import('../src/TeamView.tsx');
 
-const LEADER = 'You are one of three in the leadership of a many-agent team. When you start, load crew\n`doctrine/leadership.md` and the chapters it lists; that expertise is yours to carry.\n';
+const LEADER = 'You coordinate a small team. When you start, load\n`doctrine/leadership.md` and the chapters it lists; that expertise is yours to carry.\n';
 const INDEX = '# Leadership\n\n## Chapters\n\n- [agent-context.md](agent-context.md) — sizing and capping.\n';
 
 /** A real crew-shaped tree, because the resolver walks up from the profile to
@@ -123,7 +123,7 @@ describe('required context, as a reader sees it', () => {
   });
 
   it('marks a conditional read nothing answers to without calling it a refusal', () => {
-    const { required, html, section } = page({ profile: 'At an assignment, read crew `doctrine/ghost.md`.\n' });
+    const { required, html, section } = page({ profile: 'At an assignment, read `doctrine/ghost.md`.\n' });
 
     assert.equal(contractState(required), 'advisory');
     assert.deepEqual(required.roster.failures, []);

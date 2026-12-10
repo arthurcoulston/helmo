@@ -6,8 +6,8 @@ import { createBuildingRequestAssignment } from '../src/helm.js';
 import { buildingRequestPass, validateBuildingRequest } from '../src/gp-building-request.js';
 import { GlobalConfig } from '../src/types.js';
 
-// H-2343 (company-only carry): a client's request for building help becomes
-// one Builder assignment, ids only, reported back once.
+// A valid adapter request yields one assignment without client-authored
+// text, and a retry reports the existing assignment.
 
 const ID = 'building-request:0f8fad5b-d9cb-469f-a165-70867728950e';
 
@@ -49,12 +49,12 @@ describe('building-request handoff', () => {
     expect(h.calls.map((c) => c.path)).toEqual(['/api/building-request/claim', '/api/building-request/assigned']);
     expect(h.calls[1]!.body).toMatchObject({ requestId: ID, assignmentRef: 'H-9@dev.test', executorId: 'goodplumb-rev' });
     expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toContain('plumb-admin building_requests');
+    expect(bodies[0]).toContain('project admin tool for building requests');
     expect(bodies[0]).toContain(`git show ${'0123abcd'.padEnd(40, '0')}:clients/example-org/projects/example-project/directive.md`);
     expect(bodies[0]).toContain('plan version 2');
     expect(bodies[0]).toContain('They left a note.');
     expect(bodies[0]).toContain('not plan approval');
-    expect(bodies[0]).toContain('Arthur\'s authorization');
+    expect(bodies[0]).toContain("the operator's authorization");
     expect(bodies[0]).not.toContain('TEST ORGANIZATION');
     expect(JSON.parse(readFileSync(o.lastRunFile, 'utf8'))).toMatchObject({ result: 'assigned', requestId: ID, ref: 'H-9@dev.test' });
   });

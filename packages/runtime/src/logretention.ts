@@ -1,5 +1,5 @@
 // console.log and events.log are debug/operational transcripts, not records
-// Arthur needs kept indefinitely — nothing rotated them, so they grew forever
+// the operator needs kept indefinitely — nothing rotated them, so they grew forever
 // and accumulated plaintext contact data surfaced by outreach-grading work
 // (H-434). Rotate in place once a log crosses MAX_LOG_BYTES, keeping the most
 // recent KEEP_TAIL_BYTES so `rev view` (events.log tail) and escalateBlocked

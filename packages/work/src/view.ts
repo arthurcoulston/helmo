@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The Helmo view: agent-written, human-read (H-2). One file, zero
 // dependencies, no build step beyond tsc. The constitutional line, restated
-// with Arthur in H-90: the page carries NO record data-entry — agents write
+// with the operator in H-90: the page carries NO record data-entry — agents write
 // the record — but ANSWERING an awaiting_human question is operator steering,
 // and it is the one mutation this page may perform. The answer surface only
 // exists when HELMO_OPERATOR names the human (deliberate config); every other
@@ -181,7 +181,7 @@ export function historySnapshot(period: HistoryPeriod, actor?: string) {
  *    place. A browser that rebuilt it would be a second implementation of a
  *    security boundary, drifting silently until a stale question answered as
  *    a fresh one.
- *  - The LETTERS. Arthur says "b" in a meeting and whoever relays it may be
+ *  - The LETTERS. the operator says "b" in a meeting and whoever relays it may be
  *    reading the phone queue rather than this page (H-939), so one function
  *    letters every surface.
  *  - WHICH KIND of card a row is, from `awaitingFamily`.
@@ -274,7 +274,7 @@ export function resultsSnapshot(tickets: Ticket[] = workTickets()) {
   return resultsDocument(tickets);
 }
 
-/** Overview's activity reading: tokens, completions and requests for Arthur
+/** Overview's activity reading: tokens, completions and requests for the operator
  *  over the past day and the past week (R-44 H-3090).
  *
  *  Both the instant and the ZONE are the server's. `as_of` is fixed once, as
@@ -406,10 +406,7 @@ export function workTickets(): Ticket[] {
 }
 
 export function workSnapshot(options: { whole?: boolean; ticket?: string; cursor?: number; tickets?: Ticket[] } = {}) {
-  // One whole-store read per document (H-1400). Materializing every ticket is
-  // most of what a read of this route costs — 170–390ms on the GP record's
-  // 2,508 tickets — and it used to happen twice here, once more for the
-  // awaiting family. A caller that already holds the list passes it in.
+  // Materialize the record once per response. Reuse the caller's list if available.
   const now = new Date().toISOString();
   const complete = options.tickets ?? workTickets();
   const selected = recordTickets(complete, options.whole, { cursor: options.cursor });

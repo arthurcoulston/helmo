@@ -261,7 +261,7 @@ function RecordCard({ record }: { record: Record_ }) {
 
    Everything these cards read is presented by the server (packages/work
    `awaitingDocument`): the option letters, so "b" means one option whether
-   Arthur is reading this page or a relayed phone queue, and the fingerprints,
+   the operator is reading this page or a relayed phone queue, and the fingerprints,
    which are the consent tokens the write routes re-check inside their
    transaction. Nothing here recomputes either. */
 
@@ -397,7 +397,7 @@ function RecordingStatus({ recording }: { recording: Recording }) {
  *  settles "what is being asked of me" from the chip, not from the control.
  *
  *  All three kinds carry the same amber, because what they have in common is
- *  exactly what the colour says — this one needs Arthur. They stay distinct the
+ *  exactly what the colour says — this one needs the operator. They stay distinct the
  *  way they already did and the way that survives being read aloud: the words,
  *  the icon and the control. A fourth colour per kind would make amber mean
  *  "decision" and leave nothing meaning "yours". A request too broken to read
@@ -751,7 +751,7 @@ function RequestHistory({ id }: { id: string }) {
 
 /* ---------- Work: what the operator has been told, until he has seen it ----------
 
-   An informational notice (R-71) is a fact an agent wants Arthur to know, on a
+   An informational notice (R-71) is a fact an agent wants the operator to know, on a
    ticket, and nothing is waiting on it. So it is drawn BELOW Awaiting you, in
    its own section, in the info colour rather than the amber that means "yours
    to answer", and its one control says only that he has seen it — an outline,
@@ -970,8 +970,7 @@ function AreaContent({ area, state, selected, areas, period, onPeriodChange }: {
     /* Incidents first, above the readings rather than among them: this is the
        one thing on the page that can be about something happening right now,
        and a notice below the fold is not a notice. It draws nothing at all
-       when the record has nothing to say, so Arthur's four ratified readings
-       keep the page they were ratified on (H-3092, H-3216). */
+       when the record has nothing to say, leaving the Overview layout unchanged. */
     const notices = incidentNoticesOf(state.data)
     return (
       <>

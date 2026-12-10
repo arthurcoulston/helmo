@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 
-// Harness friction (R-72, H-2523): an agent notes that a tool, permission,
+// Harness friction: an agent notes that a tool, permission,
 // harness or context behaved unexpectedly, in one optional call, and gets on
 // with its work. The owner reads the reports grouped, and links, dismisses or
 // promotes a group to a ticket.
 //
 // Reports and dispositions live in their own tables and append NO event. The
 // event seq is Rev's wake signal, and a report must not wake a worker, touch a
-// claim, move readiness or reach Arthur. Promotion is the one step that writes
+// claim, change readiness or contact the operator. Promotion is the one step that writes
 // the record, and it does so through createTicket like any other filing.
 
 export const FRICTION_KINDS = ['tool', 'permission', 'harness', 'context', 'other'] as const;
@@ -111,4 +111,52 @@ export function derivedFrictionKey(parts: { reporter: string; launch: string | n
     .update(JSON.stringify([parts.reporter, parts.launch, parts.ticket, parts.group_key, parts.observation_sha256]))
     .digest('hex')
     .slice(0, 24);
+}
+
+
+// Review hints, not redaction. Generic local shapes only, never an
+// installation's own hostnames or private values.
+const PRIVATE_SHAPES = [
+  /(?:^|[^/\w])\/(?:Users|home|root|private|srv|mnt|Volumes)\/[^/\s]+/i,
+  /~[/\\][^\s]+/,
+  /\b[A-Z]:\\[^\s]+|(?:^|\s)\\\\[\w.-]+\\/i,
+  /\b(?:localhost|(?:[a-z0-9-]+\.)+(?:localhost|local|internal|lan|corp|test|home\.arpa))\b(?![.-][a-z0-9])/i,
+  /(?:https?|ssh):\/\/(?:[^/\s@]+@)?[a-z0-9-]+(?=[:/?#\s]|$)/i,
+  /\b(?:\d{1,3}\.){3}\d{1,3}\b|\[[\da-f]*:[\da-f:.]+\]/i,
+];
+
+type DraftReport = Pick<FrictionReport, 'summary' | 'subject' | 'observation'>;
+
+export function frictionIssueDraft(
+  groups: Iterable<{ kind: FrictionKind; reports: Iterable<DraftReport> }>,
+): string {
+  const lines = [
+    '# Helmo friction — local draft',
+    '',
+    'GitHub issues are public. Rewrite in general terms before filing. Remove names, quotes and private facts.',
+    'Review every line. [REVIEW PRIVATE] marks a possible private path or host, not everything private.',
+  ];
+  const append = (value: string) => {
+    for (const raw of value.split(/\r\n|[\n\r\u0085\u2028\u2029]/)) {
+      // Indent draft text as Markdown code, and keep terminal controls and
+      // direction overrides visible rather than letting them act on output.
+      const line = raw.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,
+        (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
+      const mark = PRIVATE_SHAPES.some((pattern) => pattern.test(line)) ? '[REVIEW PRIVATE] ' : '';
+      lines.push('    ' + mark + line);
+    }
+  };
+  let groupNumber = 0;
+  for (const group of groups) {
+    lines.push('', '## Friction ' + ++groupNumber + ' (' + group.kind + ')');
+    for (const report of group.reports) {
+      lines.push('');
+      append('Summary: ' + report.summary);
+      if (report.subject) append('Subject: ' + report.subject);
+      append(report.observation.text);
+      if (report.observation.truncated) lines.push('    [Observation truncated when recorded.]');
+    }
+  }
+  if (!groupNumber) lines.push('', 'No friction reports in this selection.');
+  return lines.join('\n');
 }

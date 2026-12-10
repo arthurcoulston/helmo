@@ -237,7 +237,7 @@ some project body happens to be carrying a long path, which is why
 
 ## Copying a reference (R-42 I12, H-2428)
 
-Arthur carries roadmap items into agent conversations by their id, so every
+the operator carries roadmap items into agent conversations by their id, so every
 visible `R-`/`OBJ-`/bet id has a copy control beside it. One renderer draws
 them all — `ref(id, cls)` in `view.ts`, where `cls` keeps the existing `pid`
 (project) and `oid` (objective or bet) distinction — and there is no second
@@ -359,7 +359,7 @@ The one place a kind is passed rather than looked up is the ship-next decider,
 and that is still read from the record: `setShipNext` refuses a write with no
 `decided_by` and calls it "the human who made the call", so the schema is the
 source. Without it the most consequential attribution on the page would render
-bare, because Arthur never writes here himself — an orchestrator relays his call.
+bare, because the operator never writes here himself — an orchestrator relays his call.
 
 **A mark never stands without its name** (H-713 measured that ten members cannot
 have ten mutually distinguishable hues, so a hue accelerates retrieval and never
@@ -372,7 +372,7 @@ on the same line.
 
 The shaper-cannot-judge rule exists for one failure: the human commits on the
 strength of a description only its author ever read. Where he has already given
-the go himself — as Arthur did for R-57 and R-58 (H-3932@dev.rev) — that failure
+the go, that failure
 is not available. He is not being informed by the judgment; he made the decision
 the judgment exists to support, and the store was refusing to record a decision
 that had already happened.
@@ -458,10 +458,10 @@ would refuse writes to a project nothing touched.
 Two additions in the helmo repo (H-172), a public API commitment — resist
 widening: a `project` tag on tickets (the join key for rollups) and a
 `project` filter on the ticket query. The third, the standing notice on queue
-responses, was retired in H-1126: Arthur's ruling is that the roadmap itself
+responses, was retired because the roadmap itself
 carries the shipping order, so a hand-maintained copy of it on every queue
 read only drifts. The roadmap holds no code
-path into Helmo: in v1 Bosun's sweep is the client — it reads metered
+path into Helmo: an external rollup client reads metered
 cost from Helmo tickets tagged with the project id and records the rollup
 via `roadmap_record_actual`.
 

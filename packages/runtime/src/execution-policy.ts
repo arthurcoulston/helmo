@@ -1,21 +1,6 @@
-// The execution-policy half of R-57: not what a session is given, but what
-// the machine will actually DO when that session acts.
-//
-// `required-context.ts` owns the delivery contract — the bodies a launch owes
-// a seat. This module owns the other half the commissioning body asks for:
-// effective policy at the actual cwd and execution boundary, resolved rather
-// than assumed. Three axes, each with a measured incident behind it:
-// authorship (H-3898: 70 off-contract author records among 4,652 commits
-// across nine repos, three seats and two months), memory destination (H-3899:
-// a switch that read as closed for 65 days and applied to no seat session),
-// and capability write scope (H-3900: two tools a loop can never exercise,
-// offered to one on every call it made).
-//
-// All three were enforced before any but the first was visible. H-3933's own
-// closing review found the last two backend-only — proved at the real boundary,
-// stated nowhere a reader could see — which is the H-3896 lesson one layer up:
-// an enforcement nobody can see is indistinguishable from one that is not
-// there.
+// Resolve effective execution policy at the working directory a seat uses.
+// Delivery is a separate contract. Report authorship, memory destination,
+// and write scope together so an enforced axis cannot look absent.
 //
 // Why a module and not two lines in the shim. The two lines are the easy half.
 // The hard half is that an authorship rule has three ways to be silently
@@ -38,7 +23,7 @@ export const EXECUTION_POLICY_VERSION = 'execution-policy/1';
 
 /** The domain this runtime stamps on a seat's committer identity. Exported
  *  because it is also the thing to look FOR in the author field: the
- *  convention leaking across is the H-3898 defect, and one spelling of it
+ *  configuration can override the intended author, and one spelling of that
  *  keeps the pin and the detector from drifting apart. */
 export const SEAT_EMAIL_DOMAIN = 'crew.local';
 
@@ -55,7 +40,7 @@ export const SEAT_EMAIL_DOMAIN = 'crew.local';
  *  `seat_identity` — the effective value is a seat's own runtime identity.
  *    In the committer field that is correct and expected. In the AUTHOR field
  *    it is this runtime's convention written into git config, which is the
- *    H-3898 defect at rest rather than passed on a command line.
+ *    override in configuration rather than on a command line.
  *  `unset` — git resolves nothing, so there is no attribution to pin.
  *  `unresolvable` — the directory does not exist, or git could not be run
  *    there. Distinct from `unset`, because one is a configuration a reader can
@@ -73,8 +58,8 @@ export interface IdentityField {
  *  keeps them apart for the same reason. COMMITTER is "who made this commit",
  *  pinned to the seat so `git log --committer=mason` answers in any repo
  *  without depending on an agent having read an instruction. AUTHOR is "whose
- *  work this is", left to the machine's own identity because Arthur stays
- *  responsible for the work (H-787). */
+ *  work this is", left to the machine's own identity because the operator stays
+ *  responsible for the work. */
 export interface AuthorshipPolicy {
   /** The cwd as the roster spells it, after `~` expansion. */
   cwd: string;
@@ -117,13 +102,8 @@ export type GitConfigReader = (cwd: string) => GitIdentityLines | null;
 /** One spawn per directory, both fields, and memoized for the reader's own
  *  lifetime.
  *
- *  Both of those are for the Team surface, which polls: a field at a time
- *  across fourteen seats is twenty-eight process spawns on a route measured in
- *  tens of milliseconds, and the ten crew seats share one repository, so the
- *  same answer would be fetched ten times. The cache is per reader and not
- *  per module, so one document is internally consistent and the next poll
- *  sees a config edit — a process-lifetime cache on a long-running view is how
- *  a surface goes on reporting a setting that changed hours ago. */
+ *  The Team surface polls. Reuse each directory lookup within a read, then
+ *  start a fresh reader on the next poll so config changes become visible. */
 export function gitConfigReader(): GitConfigReader {
   const seen = new Map<string, GitIdentityLines | null>();
   return (cwd) => {
@@ -198,8 +178,7 @@ function identityField(lines: string[] | null, field: 'name' | 'email'): Identit
  *  Read at `real` and not at `l.cwd`: a seat whose cwd is a symlink into
  *  another checkout commits through that checkout's config, and asking the
  *  spelled path is how a reader concludes the wrong repository's identity
- *  governs (the shape H-3899 found on the memory axis, which is the same
- *  mistake on a different file). */
+ *  governs. */
 export function authorshipPolicy(l: LoopConfig, read: GitConfigReader = gitConfigReader()): AuthorshipPolicy {
   let dest: { real: string; gitDir: string | null };
   try {
@@ -266,14 +245,14 @@ function committerFor(l: LoopConfig): AuthorshipPolicy['committer'] {
  *
  *  `GIT_AUTHOR_*` is here for one reason: `GIT_COMMITTER_*` already outranks
  *  `git -c user.name=`, which is precisely why that command lands on the
- *  AUTHOR instead and silently replaces Arthur in the one field nothing
+ *  AUTHOR instead and silently replaces the operator in the one field nothing
  *  queries. With both pinned, the observed command changes neither. An
  *  explicit `--author=` still wins — correctly, because `git am` and
  *  `git cherry-pick` have to preserve an outside contributor's author — so
  *  the audit over the resulting field is this pin's pair, not its substitute.
  *
  *  Returns no keys at all when the policy did not resolve. An invented
- *  identity is how eight commits came to read "Arthur Coulston" with an
+ *  identity can pair the expected author name with an
  *  address every name-based check reads as correct. */
 export function authorshipEnv(p: AuthorshipPolicy): Record<string, string> {
   const env: Record<string, string> = {
@@ -288,7 +267,7 @@ export function authorshipEnv(p: AuthorshipPolicy): Record<string, string> {
 }
 
 // ---------------------------------------------------------------------------
-// The memory-destination axis (H-3899, R-56 item A1)
+// The memory-destination axis
 // ---------------------------------------------------------------------------
 
 /** The host variable that closes its own memory channel, named once so the
@@ -297,9 +276,8 @@ export const AUTO_MEMORY_VARIABLE = 'CLAUDE_CODE_DISABLE_AUTO_MEMORY';
 
 /** Where the host would read a project setting at a cwd. The host reads these
  *  FROM THE SESSION'S OWN CWD ONLY — there is no walk up to the repo root —
- *  while it derives the memory directory FROM the repo root, and that
- *  two-root mismatch is the whole of H-3899: a switch sitting at a repo root
- *  read as closed for 65 days and applied to no seat session. */
+ *  while it derives the memory directory from the repository root. A setting
+ *  can therefore sit beside the memory directory without applying to the cwd. */
 const SETTINGS_FILES = ['settings.json', 'settings.local.json'];
 
 /** What the host reads at one cwd.
@@ -392,8 +370,7 @@ export function autoMemorySetting(dir: string, read: SettingsReader = settingsRe
  *  every session THIS launcher starts, closed by the env override regardless
  *  of cwd. `unlaunched` is a desk session or a summon, which no launcher
  *  starts and which only the cwd's own project setting can close. A seat can
- *  be closed on one and open on the other, and reporting a single boolean is
- *  how 65 days of seat sessions read as covered. */
+ *  be closed on one and open on the other. Report them independently. */
 export interface MemoryPolicy {
   cwd: string;
   real: string;
@@ -452,14 +429,14 @@ export function memoryEnv(p: MemoryPolicy): Record<string, string> {
 }
 
 // ---------------------------------------------------------------------------
-// The capability-scope axis (H-3900, R-56 item B3)
+// The capability-scope axis
 // ---------------------------------------------------------------------------
 
 /** What the work record withholds from one session identity, as the work
  *  record itself declares it (`packages/work/src/loop-capabilities.ts`).
  *
  *  A reader and not an import: the runtime talks to the work record over a
- *  process boundary (R-47 C1), so the composed app — which already loads both
+ *  process boundary, so the composed app — which already loads both
  *  — passes this in. A runtime-only view has no work record to ask and gets
  *  `unknown`, which is the accurate state rather than a guess. */
 export type LoopCapabilityReader = (session: string) => {
@@ -470,8 +447,7 @@ export type LoopCapabilityReader = (session: string) => {
 
 export interface CapabilityPolicy {
   /** The bound identity this seat's loop iterations carry. The server reads
-   *  this stamp alone — `kind` stays the caller's to state, which is how the
-   *  answer gate was shed before H-3612 — so the stamp is the whole question. */
+   *  this stamp to distinguish supervised sessions. The caller supplies kind. */
   session: string;
   state: 'resolved' | 'unknown';
   unattended: boolean | null;

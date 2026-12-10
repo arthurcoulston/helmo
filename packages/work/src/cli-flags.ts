@@ -1,15 +1,7 @@
-// Every flag each command understands, and the one place that says so. The
-// other half of the same silence (R-39 Q9): an undeclared flag used to be
-// dropped without a word, so
-// `create --project R-41` filed an untagged ticket and `update --assinee mason`
-// reserved nothing, both reporting success. The CLI genuinely has no flag for
-// several fields the MCP surface takes (H-2225) — a gap you could only find by
-// reading the source. Now it says so. `--actor` is understood everywhere; on
-// `verdicts` it names the reviewer to filter on rather than the writer.
-// The matching rule on the MCP side is the strict input schema in tools.ts.
-// It lives in its own module because `cli.ts` runs on import, so nothing can
-// read the table from there — the usage-text check that keeps the help in step
-// with this table least of all (H-3934).
+// Reject unknown CLI flags explicitly, rather than silently ignoring input.
+// Keep this table importable for the help coverage check. The CLI itself
+// runs on import. The MCP surface validates its input schema separately.
+// --actor is global, but on verdicts it names the reviewer to filter on.
 export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   'wake-check': ['since-seq', 'workstream', 'assignee', 'lane', 'no-lane'],
   'seat-check': ['assignee'],
@@ -41,7 +33,7 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   verdicts: ['since-seq', 'workstream'],
   hygiene: [],
   'hygiene-dispose': ['check', 'ticket', 'reason'],
-  friction: ['all', 'group', 'cursor', 'limit'],
+  friction: ['all', 'group', 'cursor', 'limit', 'issue-draft'],
   notices: ['all', 'ticket', 'cursor', 'limit'],
   'notice-raise': ['ticket', 'text', 'idempotency-key'],
   'notice-ack': ['notice', 'relay-by', 'relay-where'],

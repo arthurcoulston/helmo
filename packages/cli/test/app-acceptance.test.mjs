@@ -120,7 +120,7 @@ function seedShipNextProject(homes, title) {
       verdict: 'pass',
       note: 'Ready for the check-in continuation: enough is known to commit.',
     });
-    store.setShipNext(SEED, { project_id: project.id, decided_by: 'arthur', reason: 'Exercise the selected-project reading.' });
+    store.setShipNext(SEED, { project_id: project.id, decided_by: 'operator', reason: 'Exercise the selected-project reading.' });
     return project.id;
   } finally {
     store.close();
@@ -317,7 +317,7 @@ test('the app answers its own port directly and renders the record a recorded UR
   assert.equal(activity.day.series.find((series) => series.key === 'completions').total, 1);
   assert.match(activity.day.series.find((series) => series.key === 'tokens').coverage, /unmetered work is excluded/);
 
-  /* And the incident notices, which are how an incident reaches Arthur at all
+  /* And the incident notices, which are how an incident reaches Operator at all
      (H-3216). Recording IS the notification, so this asserts the derivation
      end to end: the binary records, and the Overview document the card draws
      carries the moment — without the incident ticket being withheld from the
@@ -474,11 +474,11 @@ test('the app binds exactly the ports it was configured with and leaves every ot
   const homes = installation(t);
   const legacy = await rebase();
   // The ports this installation must never touch: another installation's
-  // dashboard, Good Plumb's, a meeting surface. Each is held by something
+  // dashboard, a second installation, and a meeting surface. Each is held by something
   // that answers its own name, so "untouched" is a reading rather than a hope.
   const excluded = await Promise.all([
     sentinel(t, 'other-installation', 0),
-    sentinel(t, 'good-plumb', 0),
+    sentinel(t, 'sample-installation', 0),
     sentinel(t, 'meeting', 0),
   ]);
   const unconfigured = await freePort();
@@ -507,7 +507,7 @@ test('the app binds exactly the ports it was configured with and leaves every ot
 test('a configured port something else already holds refuses the whole start', async (t) => {
   const homes = installation(t);
   const legacy = await rebase();
-  const held = await sentinel(t, 'good-plumb', legacy[1].port);
+  const held = await sentinel(t, 'sample-installation', legacy[1].port);
   legacy[1] = { ...legacy[1], port: held.port };
 
   const child = spawn(join(BIN, 'helmo'), ['serve'], {

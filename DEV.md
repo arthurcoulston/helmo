@@ -25,7 +25,7 @@ All Helmo surfaces require a standard upstream shadcn/ui implementation with
 zero customization or deviation and a verified full component refresh/upgrade
 path. Use official setup, generated components/styling and documented composition;
 no custom theme, reset, cascade or component patches. The selected
-configuration is Arthur's `--preset b6YWkyPAm` with `--base radix`, recorded
+configuration uses `--preset b6YWkyPAm` with `--base radix`, recorded
 in `packages/shell/upstream.json`: Nova, Mauve base/theme/chart colours,
 Inter, small radius, TSX and lucide, all of it the CLI's own output for that
 code. The preset is a code rather than a named style, so `upstream:check`
@@ -77,7 +77,7 @@ upstream's real output rather than a snapshot of it that could quietly age.
 edit to generated source is a test failure.
 
 **`npm ci` reports three low-severity vulnerabilities, and that is a decision
-rather than a backlog item** (H-3581, H-3626, H-3641). All three are one root
+rather than a backlog item**. All three are one root
 cause — `deepmerge`'s `mergeObject()` prototype poisoning — reached only
 through `shadcn`, which is a devDependency of `@helmo/shell` used by
 `upstream:check` and is in no served bundle: `packages/shell/dist` was
@@ -94,7 +94,7 @@ dependency of a served bundle.
 `tsc --noEmit`. The generated `tsconfig.json` is a solution config —
 `"files": []` plus references to the app and node projects — so `--noEmit`
 alone checked the named project, which names no files, and exited 0 on
-anything for as long as it existed (H-2977). `--build` follows the references,
+anything for as long as it existed. `--build` follows the references,
 which is what a solution config is for, and keeps following whatever
 `upstream:refresh` regenerates; `--force` means no cached `tsbuildinfo` can
 report a stale green. `test/typecheck.test.mjs` is the proof the gate can go
@@ -147,13 +147,13 @@ Button links, wraps on narrow screens, and survives refresh and popout URLs.
 
 Work's record sections, bounded terminal history, full-record link, hash
 bookmarks, copy controls, evidence and lazy event history are in the application
-(H-2937). `WorkRecord.tsx` owns that composition. The server supplies grouping,
+in `WorkRecord.tsx`. The server supplies grouping,
 readiness, the terminal bound and request fingerprints. Fifteen-second JSON
 refreshes keep keyed disclosures and keyboard focus; a failed refresh retains
 the last good reading and says so.
 
-Each group is a `RecordTable` (H-2974). A row carries the reference, the
-title, the stream/project/type line, the signals that should reach Arthur
+Each group is a `RecordTable`. A row carries the reference, the
+title, the stream/project/type line, the signals that should reach the operator
 before he opens anything, the state, the priority, the owner and the last
 update; a sentence-length reason — a hold's, a stale handoff's — is in the
 record, not the row. Expanding gives two readings, each labelled for what it
@@ -172,7 +172,7 @@ already drawn from; `TicketDetails` fetches the dependencies, the history and
 the bounded record, and takes `drawn` from a caller that has already written the
 body out. It draws the ticket's `brief` — the authoritative current record — above
 the body whenever one exists, and continues a long body on "More of this
-description" the way it continues the log on "Older history" (R-58; the contract
+description" the way it continues the log on "Older history" (the contract
 is in `packages/work/DEV.md`).
 
 The Work-only entry and `?section=awaiting` now serve the same built application.
@@ -183,7 +183,7 @@ removed; there is no second rendering to drift.
 
 What the application cannot compute, and so reads from `/api/v1/work`'s
 `awaiting` key: the option letters (one function letters every surface, so
-"b" means one option whether Arthur is reading the page or a relayed phone
+"b" means one option whether the operator is reading the page or a relayed phone
 queue), the request fingerprints (the consent tokens the write routes re-check
 inside their transaction — a browser rebuilding one would be a second
 implementation of a security boundary), and which kind of card each row is.
@@ -273,8 +273,8 @@ The reading order is present state, next work, team activity, then the taller
 results ledger, so a narrow window reaches all four readings before the ledger.
 Dense readings use document scrolling, never clipped cards or nested scroll
 regions. `verify:ui` records each card's baseline top and content height and
-refuses a reading that begins below the desktop fold (H-3092).
-The approved fifth reading, Roadmap now (R-46 H-3368), follows those four.
+refuses a reading that begins below the desktop fold.
+Roadmap now follows those four cards.
 `packages/cli/roadmap-now.mjs` counts visible Active, Planned and Proposed
 initiatives using Roadmap's compatibility vocabulary, carries every recorded
 At risk/Off track initiative and its reason, and counts missing health
@@ -284,11 +284,11 @@ is inferred from status or ticket counts. The existing four cards retain their
 order and desktop-fold checks; the fifth participates in the same responsive,
 theme and accessibility checks.
 The condensed roster
-(`team` on the Overview document, R-44 H-3091) is a join: which sessions are
+(`team` on the Overview document) is a join: which sessions are
 running comes from the runtime and what each seat has claimed comes from the
-work record, and neither may import the other (R-47 C1), so `serve.js` composes
+work record, and neither may import the other, so `serve.js` composes
 `teamNowSnapshot(seatWork(work.records))` in the one process that already holds
-both. The forecast (`next`, R-43 H-3089) is the same join needed in the other
+both. The forecast (`next`) uses the same join in the other
 direction — which seats can draw work decides which backlog is runway at all —
 and is composed in the same place, passing the team reading's seat states into
 `runwaySnapshot`. An unreadable roster travels as `null` rather than an empty
@@ -302,36 +302,28 @@ each appended skill as well as the skill files: real prompt bytes belonging to
 no file, so they are summed under Skills and stated as their own line beside the
 rows. `skillHeader` is exported from `shim.ts` and measured from there — a
 second copy of that string in `team.ts` would be the same omission with a number
-on it (H-3009).
+on it.
 A seat's identity carries `models`, the rotation it selects among, beside the
 `model` that is only its primary: a rotating seat has no single configured
 model. It is the rotation rather than every model a seat could run — quota
 fallbacks and probe models are configured too and are not in it — and
 `by_model` in the same response is the only part of the document taken from
-what sessions really ran (H-3001).
+what sessions really ran.
 Beside that inventory and never inside it, each seat carries
 `required_context`: the versioned contract `required-context.ts` derives from
 the constitution, and what each entry route does with it as the roster stands.
 The two answer different questions — the inventory says what a session is
-configured to CARRY, the contract what it must — and only the second can catch
-the gap H-3896 was, where four seats held a directive, no roster entry named
-the body, and this page showed a complete-looking composition the whole time.
+configured to carry, the contract what it must. Only the contract can
+detect an omitted directive.
 `seatRequiredContext` projects `contract()` and `enforce()`, the same record the
-launcher refuses from, because a surface showing a list the enforcement does not
-use is the second derivation R-57 exists to remove. It is policy: neither route
+uses at launch so the page and enforcement agree. It is policy: neither route
 reading claims a session received anything, `contract.version` is what run
 evidence names to say which reading it is evidence about, and the `summon` and
 `desk` routes are listed as unsupported rather than left silent — `desk` because
-Arthur starts the host CLI himself and nothing here composes a required body,
-refuses a launch that omits one, or records what arrived. That route was a
-SILENCE on this surface until H-3933 named it, and silence is the state that let
-H-3896 run: an obligation nothing enforced read exactly like a seat that needed
-nothing. Adding a route does not move `contract.version`, which is over the
+the operator starts the host CLI himself and nothing here composes a required body,
+refuses a launch that omits one, or records what arrived. Adding a route does not move `contract.version`, which is over the
 authority and the items, so every receipt stays evidence about the same required
-set. `required-context.ts` shares
-its semantics with `crew:tools/context-check/required-set.mjs` deliberately —
-one runtime cannot import the other — so change one and change both; each
-side's cases are the other's.
+set.
 Beside the contract, `required_context_evidence` is the RECEIPT half
 (`contract-receipt.ts`): what one named settled launch's own records say about
 it. Every launch now records the contract it ran under on its startup receipt,
@@ -348,8 +340,8 @@ derivation and saying so (`basis: 'current'`): that is a weaker claim, and a
 launch that predates a roster fix is reported as possibly predating it rather
 than as a live defect. Only a SETTLED launch is read, and it is named: a seat's
 newest launch is usually the session doing the asking, which can never be
-settled from inside itself (H-3911), and no shared cache is read because a
-cache cannot say which writer filled it (H-3627). `view.ts` attaches it rather
+settled from inside itself, and no shared cache is read because a
+cache cannot say which writer filled it. `view.ts` attaches it rather
 than `team.ts` deriving it, because `startup-context.ts` already imports
 `team.ts` and deriving it there would close an import cycle.
 Beside both, and never inside either, each seat carries `execution_policy`
@@ -359,22 +351,13 @@ to. The contract and the receipt are about delivery; this is about effect, and a
 seat can satisfy either while failing the other. THREE axes — `authorship`,
 `memory` and `capabilities` — with `axes` served beside them, derived from the
 record's own keys, so a consumer reading an older installation sees a shorter
-list rather than reading a missing field as a policy of none. All three were
-enforced before any but the first was visible, and H-3933's own closing review
-measured the result: every seat on both routes answered ["authorship"] while two
-axes were in force at the real boundary and stated nowhere. That is the H-3896
-lesson one layer up — an enforcement nobody can see is indistinguishable from one
-that is not there — and it is why an axis now ships with its surface or not at
-all. AUTHOR is whose work the commit is and stays the machine's own
-identity (H-787); COMMITTER is who made it and is the seat. The author half is
-a PIN and not a default because `GIT_COMMITTER_*` outranks `git -c user.name=`,
-so that command landed on the author instead and replaced Arthur in the one
-field nothing queries — 70 commits across nine repos before anyone noticed
-(H-3898). Per-field states keep readings apart that fail for unrelated reasons,
-`seat_identity` being the incident written into git config rather than passed on
-a command line; `unset` and `unresolvable` are separated off git's own exit
-status; and nothing is invented where nothing resolves, because eight of those
-70 read "Arthur Coulston" with an address every name-based check accepts.
+list rather than reading a missing field as a policy of none. The author
+identifies whose work the commit is. The committer identifies the seat
+carrying it out. Pin each field separately instead of assuming that Git
+configuration intended for the committer will not also affect the author.
+Per-field states keep readings apart that fail for unrelated reasons,
+`seat_identity` reports a seat identity found where an author identity is expected; `unset` and `unresolvable` are separated off git's own exit
+status. Nothing is invented where nothing resolves. Validate the resolved email as well as the author name.
 
 `memory` is where a session at this seat is told to write durable learning, and
 it is TWO readings because the two kinds of entry are closed by different things
@@ -387,8 +370,8 @@ untracked file that re-opens the channel is visible and a local file silent on
 the key does not undo a committed close. A value that is not the boolean `false`
 reads `open`, never "set, therefore handled"; an unparseable file is
 `unreadable` and outranks a close, because what the host read is then not
-knowable. Reporting ONE answer for both kinds of entry is precisely what let a
-switch at a repo root read as closed for 65 days of seat sessions. The env half
+knowable. Report both kinds of entry separately so a setting at one root
+does not imply it governs every session. The env half
 is the record's projection (`memoryEnv`), not a second statement of it, so
 removing the override moves the surface rather than leaving it claiming a
 closure that no longer happens.
@@ -396,15 +379,15 @@ closure that no longer happens.
 `capabilities` is what the work record withholds from this seat's loop identity,
 and the list is the WORK RECORD'S OWN declaration
 (`packages/work/src/loop-capabilities.ts`), passed in by the composed server —
-never a list the runtime keeps. The runtime does not import the work record
-(R-47 C1), so a runtime-only view answers `state: 'unknown'` with the reason,
+never a list the runtime keeps. The runtime does not import the work record,
+so a runtime-only view answers `state: 'unknown'` with the reason,
 which is the accurate state and must never read as a scope of none. The same
 declaration is what `buildServer` removes BY NAME, so a tool named there with no
 registration to match throws at server construction, and
 `loop-capabilities.test.ts` asserts the served difference IS that list rather
 than a literal of its own. The IDENTITY is the question and not the seat name:
 the server reads the `rev:` session stamp alone, because `kind` stays the
-caller's to state and that is how one gate was shed before H-3612.
+caller's to state.
 
 On the page all three axes render inside `data-axis="<name>"`, spelled with the
 same names `axes` serves, and `verify-ui.mjs` addresses each one through its own
@@ -412,7 +395,7 @@ handle. Never the region: the block's one assertion that an axis takes no colour
 was written when authorship was the only axis in it, and once the memory axis
 shipped its correct amber the region-wide count read that badge as an authorship
 badge and failed the whole accessibility gate — 48 layouts certifying nothing for
-two commits (H-3946). A `data-status-role` marker is the right way to FIND a role
+two commits. A `data-status-role` marker is the right way to FIND a role
 and the wrong way to claim a region has none. The same check now asserts all
 three axes and the served `axes` line, so a fourth axis that renders without
 being declared, or declared without rendering, is a disagreement this surface
@@ -422,8 +405,7 @@ The claude host offers a session a memory
 directory of its own and names it in the system prompt, derived from the
 session's REPO ROOT while the project setting that closes it is read from the
 session's own CWD — so an estate whose seats live in subdirectories of one repo
-puts the switch at the root and never reaches a single seat session (H-3899: 65
-days of crew's). The launcher is the one place that sees every session of every
+puts the switch at the root and never reaches a single seat session. The launcher is the one place that sees every session of every
 installation regardless of cwd, which is why the suppression is here; a
 settings file per cwd is its pair and covers the entrypoints no launcher starts.
 Set for every runtime rather than the claude path alone: the variable is inert
@@ -433,23 +415,19 @@ so it cannot stop a launch, and it reaches every roster that adopts the release.
 
 Beside `loops` and never inside it, the document carries `agents`: every
 constitution this installation configures that no loop launches. The roster
-holds only loops, so for every launch before this "every configured agent" and
-"every loop" were the same list, while four crew constitutions (herald, kron,
-moxie, walker) and four of GP's had contracts no surface could read — under a
-count that called the loops the configured members. A row is not a `Member`:
+holds only loops, so list configured agents without loops separately. A row is not a `Member`:
 state, spend, the measured inventory and a delivery receipt all come from
 having a loop, and reporting each as absent would be a line of blanks that
 reads like a fault. What it carries is the same `contract()` record, from the
-same resolver, at the same version string — crew's at-rest agreement check
+same resolver, at the same version string — an installation-side agreement check
 derives these four to the token, which is the cross-check that there is still
 one derivation.
 Only the `ad_hoc` route is configured for one of them. The roster route's
 refusal names the line that fixes it, and here there is no `[loops.<agent>]`
 to add, so reporting that remedy would send a reader to edit a section that
-does not exist (H-3912); `summon` and `desk` are unsupported as they are
+does not exist; `summon` and `desk` are unsupported as they are
 everywhere.
-`discoverAgents` takes no path from a caller, because this route is polled and
-a path-taking file reader on it is what H-3004 refuses: the roots are the
+`discoverAgents` only reads from configured roots. The roots are the
 parent of each configured constitution's own directory, and what makes a
 directory an agent is a file by the same name as a configured constitution —
 so an estate that does not call it `PROFILE.md` still works. It claims
@@ -462,7 +440,7 @@ view reports as unknown rather than as an estate where every agent has a loop.
 No file's CONTENTS enter the app document: a body is served only by
 `/api/v1/team/members/<seat>/files/<path>`, and only for a path that seat's own
 inventory names, so there is no arbitrary-path reader and no way to reach a file
-this installation did not configure. Doctrine, credentials and crew history
+this installation did not configure. Doctrine, credentials and installation history
 remain outside the product entirely.
 
 `app-server.mjs` is the listener kernel under it: one app listener plus the
@@ -485,7 +463,7 @@ rebased onto ephemeral ports: a test that bound 4410 would be fighting the
 installation it is proving. `test/installation.mjs` holds the disposable
 installation helpers and the one environment scrubber they all go through — a
 second, slightly different scrubber is how one test file quietly stops being
-isolated (H-2644).
+isolated.
 
 The deprecating adapters for the old binary names live beside the area they
 front, in `packages/<area>/bin/`, and are what that area's `bin` entries point
@@ -500,9 +478,8 @@ separately: installation identity and its precedence, install home resolution,
 qualified record references, config reading, the build stamp, release
 selection, and the versioned application JSON envelope. Area packages supply
 the data; Runtime's additive `/api/v1/runtime` route is the first consumer and
-leaves the `/health.json` compatibility surface unchanged. One documented
-precedence replaced three lists that differed by one entry, which is the
-measured cause of an identity incident (H-2424).
+leaves the `/health.json` compatibility surface unchanged. A shared precedence keeps all three areas on the same
+installation.
 
 `HELMO_BINDING` names a versioned installation deed that binds one identity to
 Work and Roadmap homes/stores, the selected release, and Runtime's control home
@@ -555,8 +532,7 @@ string: the resolved label, the `dev.helmo…` / `dev.roadmap…` an area's
 conventional home derives standing alone, and the home or store path.
 `VERSIONING.md` declares that set and its window. The legacy row matters
 because a supervised installation is named `dev.rev…` while the same home alone
-derives `dev.helmo…` — 45 references recorded in this estate are in the older
-spelling, and the alias is why they still resolve. `qualifiedRecordRef` only
+derives `dev.helmo…` and the alias keeps references using that older spelling resolvable. `qualifiedRecordRef` only
 ever hands out the resolved label, so the set does not grow from use, and a
 qualifier outside it still refuses before any store is opened.
 
@@ -573,7 +549,7 @@ release-versioned in practice: `loadRoster` refuses any loop key outside
 `LOOP_KEYS`, so a roster written for a newer release stops the older one dead —
 supervisor, every loop and the app alike — the moment the selection moves back.
 Restore the roster of the outgoing release's era as part of the rollback, never
-after it. `memory_dir` (H-3001) is the first key to make this bite.
+after it. `memory_dir` is the first key to make this bite.
 
 ## Version 1.0 release boundary
 
@@ -605,11 +581,8 @@ changelog opening on it, one copy of each product document, the legacy launch
 paths, and the test environment's own scrubbing. That is what a stranger's
 first hour needs to be true, and it runs in a couple of minutes.
 
-It is deliberately not the whole suite. Root `npm test` on this product is
-1,297 runtime cases beside work's 925 and measured 43 minutes in the gate's
-scratch clone on a machine that also runs the fleet, so putting it inside the
-gate made every release attempt an hour-long reproduction with a
-300-character failure prefix (H-3965). The suites are still release evidence —
+The cold clone checks packaging and startup. The full suites are still
+release evidence —
 they are named, with their counts and logs, in the release ticket's own
 assurance, where a reader can see which run covered which refs. Dropping them
 from the cold floor moves where that proof is recorded; it does not retire it.
@@ -645,27 +618,15 @@ from the cold floor moves where that proof is recorded; it does not retire it.
   `npm test --workspace rev` and `npx vitest run <file>` inherited the live
   installation, so on a pinned one every CLI-spawning case refused with
   `incoherent release set` and the suite appeared red on a clean tree
-  (H-2975). `scripts/test-env.test.mjs` fails if a vitest workspace carries no
+ . `scripts/test-env.test.mjs` fails if a vitest workspace carries no
   config or carries a different one.
 - **The suite takes about six minutes, and one workspace is nearly all of it.**
-  A green root `npm test` measured 5m59s: root harness 0.7s, app 0.1s, core
-  0.4s, cli 7.4s, shell 4.4s, roadmap 2.8s, work 16.4s — and
-  `packages/runtime` 324.7s, 92% of the wall clock. Almost all of that is
-  `test/loop.e2e.test.ts` and `test/supervisor.e2e.test.ts`, which spawn real
-  processes and wait on real backoff ladders, so that workspace sitting for
-  five minutes is the suite working. `verify:ui` is a further 82s on top.
-  Budget fifteen minutes before you call it a hang, and quote the duration in
-  any brief that asks someone else to run this: a reviewer who allowed five
-  minutes killed a sound run 33 seconds from the end and recorded a FAIL
-  against a clean candidate (H-3019).
-- **The per-test budget is 15s, chosen rather than inherited.**
-  `scripts/vitest.shared.mjs` sets `testTimeout`, because vitest's own 5000ms
-  default was not a number anyone here picked and it is not one this suite can
-  live on: hundreds of cases spawn a real CLI under tsx, which costs 1.4-2.3s
-  per case on a quiet box, and the estate's nightly runs on a box that reaches
-  ten runnable threads per core. There that headroom is gone — CI took work red
-  at load 80 on a case measuring 2032ms when nothing else runs (H-3354) — and
-  the answer had been to hand-declare a timeout on each case as it got bitten.
+  The Runtime loop and supervisor end-to-end tests spawn real processes
+  and exercise backoff. Allow several minutes for the full suite.
+  `verify:ui` is a separate browser check.
+- **The shared per-test budget is 15 seconds.**
+  `scripts/vitest.shared.mjs` sets it because cases that spawn real CLI
+  processes can run slowly under contention.
   A per-case budget is for cases genuinely slower than the floor, so the floor
   is no higher than the smallest one anyone declared on purpose;
   `scripts/test-env.test.mjs` fails if the floor is unset or if a declaration
@@ -675,7 +636,7 @@ from the cold floor moves where that proof is recorded; it does not retire it.
   positional's number sits on the line the case CLOSES on, where the old
   line-anchored matcher could not reach it: it read 28 of the tree's 43
   declarations and was blind to the 15 written positionally, including every
-  one in `api-floor.test.ts` (H-3914). The scan also asserts how many
+  one in `api-floor.test.ts`. The scan also asserts how many
   declarations it reads, because losing a whole form again looks exactly like a
   clean scan. Hook budgets are out of scope on purpose: `hookTimeout` is unset,
   so there is no shared hook floor for one to undercut, and the scan asserts it
@@ -683,10 +644,8 @@ from the cold floor moves where that proof is recorded; it does not retire it.
   Where a whole FILE is slow by construction, every case in it declares the
   budget and a case added without one is the defect — the floor can never be
   right for any of them. `packages/work/test/api-floor.test.ts` builds two
-  multi-megabyte stores and measures bytes, never milliseconds; three of its
-  cases were left on the floor, and the heaviest timed out at 15,005ms under
-  fleet load and took the whole `work` workspace red in a release gate
-  (H-3913). A gate that fails on box load teaches a reader to discount a red.
+  multi-megabyte stores and measures bytes, not milliseconds. Give each
+  large fixture enough time to build so host load does not mask the assertions.
 - **One version.** Every package carries the root version and depends on
   `@helmo/core` at exactly that version — in `devDependencies` for the shell,
   which reads core at build time and bundles none of it;
@@ -701,19 +660,16 @@ in one of them is a defect in all three:
 
 - **Append-only event log, materialized state.** `rebuild()` is the invariant
   and the tests enforce it: every side effect of a write lives in an `apply*`
-  function, or replay silently diverges. Two ways that went wrong on live data
-  (H-2971), both worth recognising before you add a writer: a writer that
-  stamps a row *outside* its `apply*` (`linkTickets` touching `updated_at`
-  after `applyLinked`), and an open-time migration that repairs rows with no
-  event at all — a second writer replay cannot see, so its predicate has to
-  derive exactly what replay derives, per field. Suite drift hides both: the
-  tests run inside a millisecond, so an unstamped `updated_at` looks correct
-  unless the case forces the clock on.
+  function, or replay diverges. For example, changing `updated_at` after
+  `applyLinked` would make that write invisible to replay. An open-time
+  repair without an event must derive the same values as replay for every
+  affected field. Advance the test clock explicitly so an unchanged timestamp
+  cannot pass just because both operations occurred in the same millisecond.
 - **`.immediate()` write transactions**, never deferred.
 - **Actor provenance on every write**, recorded and checked as an assertion —
   never authenticated. The stores record who claimed to write; they do not
   verify real-world identity.
-- **The markup gate** at the door, rejecting mangled tool-call writes (H-71).
+- **The markup gate** at the door, rejecting mangled tool-call writes.
 - **Legacy design tokens and avatars** are owned in
   `packages/core/assets/legacy` and embedded into the product. Regeneration
   and mandatory drift checks need no sibling checkout. This describes the existing views, not the UI target: UI.md requires

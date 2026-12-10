@@ -1,6 +1,6 @@
 // What a reader actually sees in the past-24-hours results card, rendered from
 // the real component against the real projection
-// (`crew:projects/r39/RECENT-RESULTS-CONTRACT.md` §3–§4).
+// (`docs/RECENT-RESULTS-CONTRACT.md` §3–§4).
 //
 // Server-rendered rather than driven in a browser, for the same two reasons as
 // `work-result.test.mjs`: the reachability rule is a property of the device
@@ -49,7 +49,7 @@ function reading(tickets, { acceptance = () => NOT_REQUESTED } = {}) {
   };
 }
 
-const BOOK = 'https://goodplumb.co.uk/book';
+const BOOK = 'https://example.test/book';
 
 describe('the past-24-hours results card', () => {
   it('titles itself and says which window the rows describe', () => {
@@ -87,8 +87,8 @@ describe('the past-24-hours results card', () => {
   it('offers a recorded result as the one action, and a file as readily as a URL', () => {
     const url = reading([ticket({ id: 'H-1', evidence: [{ kind: 'url', ref: BOOK, role: 'result' }], completion_account: account('feature', 'Deposits.') })]);
     assert.deepEqual(url.actions, [BOOK]);
-    const file = reading([ticket({ id: 'H-4', evidence: [{ kind: 'file', ref: 'crew:projects/r39/RECENT-RESULTS-CONTRACT.md', role: 'result' }], completion_account: account('documentation_content', 'Written down.') })]);
-    assert.match(file.text, /file crew:projects\/r39\/RECENT-RESULTS-CONTRACT\.md/);
+    const file = reading([ticket({ id: 'H-4', evidence: [{ kind: 'file', ref: 'docs/RECENT-RESULTS-CONTRACT.md', role: 'result' }], completion_account: account('documentation_content', 'Written down.') })]);
+    assert.match(file.text, /file docs\/RECENT-RESULTS-CONTRACT\.md/);
     assert.doesNotMatch(file.text, /No result recorded/);
   });
 

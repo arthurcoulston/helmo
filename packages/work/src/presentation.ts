@@ -30,7 +30,7 @@ export function questionFingerprint(q: Question): string {
 /** The same binding for an action request. Kept separate from
  *  `questionFingerprint` rather than generalised into it, because that
  *  function's output IS the consent token on every card currently drawn
- *  (H-1053) and a shared canonical form would change it for decisions. */
+ *  and a shared canonical form would change it for decisions. */
 export function actionFingerprint(a: ActionRequest): string {
   const canonical = JSON.stringify(['action', a.situation, a.action, a.why_human, a.if_unanswered ?? '']);
   return createHash('sha256').update(canonical).digest('hex').slice(0, 16);
@@ -67,10 +67,8 @@ export function ask(q: Question): PresentedAsk {
 const when = (t: Ticket) => t.closed_at ?? t.updated_at;
 const seq = (t: Ticket) => Number.parseInt(t.id.replace(/^\D+/, ''), 10) || 0;
 
-/** One page of closed history, newest first. The archive used to be the whole
- *  terminal record in one response — 3,513 tickets and 17.5 MB of rows on the
- *  store that found it — which is a document that grows without limit as the
- *  installation ages (H-3512 M1, issue #32). Paged with the store's own
+/** One page of closed history, newest first. An unpaged archive grows for
+ *  the life of the installation. Use the store's existing
  *  limit/cursor shape rather than a dated window, because `ListFilter` already
  *  pages that way and one mechanism is easier to reason about than two.
  *
@@ -111,14 +109,9 @@ export function archiveReading(all: Ticket[], archive: ArchivePage = {}) {
   return { cursor, limit, returned, closed_total, next_cursor: cursor + returned < closed_total ? cursor + returned : null };
 }
 
-// ---------- one page of a ticket's event log (R-58 / H-3897) ----------
+// ---------- one page of a ticket's event log ----------
 
-/* The event log was served whole, oldest first, with no limit — and on the
- * record that found it that is a document with no ceiling. Measured in
- * ~/.helmo on 2026-11-03: 31,870 events; H-3582 alone holds 132 of them
- * totalling 12,020,662 bytes, and one single `updated` event is 476,798
- * bytes. A `history` read of that ticket is two orders of magnitude past
- * anything a tool response carries.
+/* Return a bounded page of event history.
  *
  * Two separate defects, both fixed here:
  *
@@ -127,33 +120,22 @@ export function archiveReading(all: Ticket[], archive: ArchivePage = {}) {
  *    resuming work needs. Pages run newest first.
  *
  * 2. SIZE. A count limit does not bound bytes, because one event can be
- *    larger than any page budget: p50 is 511 bytes, p95 9,201, p99 40,637,
- *    max 476,971. So a page is bounded by BOTH a count and a byte budget,
+ *    larger than any page budget. A page is bounded by count and bytes,
  *    and anything too large for the budget is elided to a marker naming its
  *    size, its digest and the command that prints it — never silently cut,
  *    and never able to stall the walk.
  *
- * The weight is not always in one big string, and a first pass that only
- * capped strings was measured letting a 63,518-byte event through: its
- * `diffs.evidence` was 61,068 bytes of items each individually small. So
- * there are two passes, and the second one is the one that holds the budget:
- * the standing per-string cap, then — only if the event is still over on its
- * own — the largest remaining subtree, whatever shape it is, until it fits.
+ * The weight is not always in one big string. Cap strings first, then elide
+ * the largest remaining subtree if the event still exceeds the budget.
  */
 
-/** Events per page. Twenty at the measured p50 of 511 bytes is ~10 KB, so
- *  the count governs ordinary history and the byte budget governs the tail. */
+/** Count bounds ordinary history and bytes bound the tail. */
 export const EVENT_PAGE = 20;
 
-/** Bytes a page of events may serialize to. Half of the 46,695-byte largest
- *  result observed served inline (H-3897), because the rest of a `history`
- *  response is the ticket's own state and that half is bounded separately. */
+/** Serialized byte budget for a page of events. */
 export const EVENT_PAGE_BYTES = 24_000;
 
-/** Bytes a single string value inside a payload may carry before it is
- *  elided. Above every note the record holds — 20,929 notes, p95 1,075
- *  bytes, longest 8,284 — so this never touches the field a reader came for,
- *  and only the body diffs that made the log unservable.  */
+/** A string above this byte limit is replaced with a retrievable marker. */
 export const EVENT_VALUE_BYTES = 10_000;
 
 /** A value withheld from a page because it did not fit, with everything a
@@ -176,12 +158,7 @@ export interface ElidedValue {
  *  weighs. The full marker — digest, opening, and the command that prints the
  *  value — sits in place inside the payload where the field was, which is
  *  where a reader actually meets it.
- *
- *  It was whole markers here at first, and that was measured wrong: on the
- *  heaviest ticket of the record the duplication was 10,712 bytes, 17 copies
- *  of markers already in the same response, and it alone put a `history` read
- *  5,249 bytes OVER the ceiling both halves had been budgeted to fit inside.
- *  A budget that leaves out the reading is not a budget. */
+ *  Keep the index compact so it does not duplicate the bounded payload. */
 export interface ElidedIndex {
   path: string;
   bytes: number;
@@ -397,10 +374,7 @@ export function eventPage(
   const page: HelmoEvent[] = [];
   const elided: ElidedIndex[] = [];
   const over_budget: number[] = [];
-  // The array's own brackets and commas are bytes on the wire too. Counting
-  // only the events let five pages of the real record out at up to 9 bytes
-  // over, which is harmless in itself and a reading that does not match what
-  // `JSON.stringify` returns, which is not: `bytes` is asserted against that.
+  // Include the array's brackets and commas in its serialized byte count.
   const framed = (total: number, count: number) => (count === 0 ? 2 : 2 + total + (count - 1));
   let sum = 0;
   for (const raw of newestFirst.slice(cursor, cursor + limit)) {
@@ -455,14 +429,9 @@ export function valueAtPath(payload: Record<string, unknown>, path: string): str
   return textOf(node);
 }
 
-// ---------- a ticket's current state, bounded (R-58 / H-3897) ----------
+// ---------- a ticket's current state, bounded ----------
 
-/* The other half of H-3897, and the larger one: 145 of the 162 observed
- * spills and 75.2% of their bytes were the ticket's own state, not its log.
- * Measured over a copy of the record on 2026-11-03: 3,945 tickets, state
- * p50 4,338 bytes, p95 14,491, p99 32,629, max 272,387 — and of the 19 MB
- * that is, 11.4 MB is `body`, 3.3 MB `evidence` and 2.1 MB
- * `product_acceptance`.
+/* Bound both the state and the event log in served responses.
  *
  * The body is PAGED and the rest is ELIDED, and the difference is deliberate.
  * A body is one authored document read in order, so a page plus a cursor
@@ -471,7 +440,7 @@ export function valueAtPath(payload: Record<string, unknown>, path: string): str
  * want at all, so it is withheld as a marker naming its size, its digest and
  * the command that prints it.
  *
- * What neither of those answers is WHICH END of a 236 KB body is the truth.
+ * Neither location in a long body is automatically current authority.
  * Nothing here decides that, because it is not a presentation question: the
  * first page is a commission that may be a year stale, the last is a progress
  * note with none of the obligations it was written under, and picking either
@@ -482,9 +451,7 @@ export function valueAtPath(payload: Record<string, unknown>, path: string): str
  * page the whole body, which is at least a thing it can do and be told about.
  */
 
-/** Bytes of the body one page carries. Measured against a non-body state of
- *  p95 8,114 bytes, so an ordinary ticket's whole state fits in STATE_BYTES
- *  with its body intact and nothing is withheld from 95% of reads. */
+/** Bytes carried in one body page. */
 export const BODY_PAGE_BYTES = 12_000;
 
 /** Bytes a bounded state may serialize to, when the state is the whole of
@@ -495,24 +462,8 @@ export const STATE_BYTES = 20_000;
  *  its own reading, plus the page of events. A response carrying both halves
  *  divides this between them (`eventBudget`) rather than adding two
  *  independent numbers and hoping.
- *
- *  Two corrections got it here, both from measuring the real record rather
- *  than reasoning about the constants. 20,000 state plus 24,000 log is
- *  44,000, under the 46,695 observed served — and two of the seven heaviest
- *  tickets still came back over, because the two READINGS and the response
- *  ENVELOPE are bytes neither budget counted. Dividing one budget fixed the
- *  readings' duplication but not the arithmetic: at 44,000 the worst real
- *  response was 47,128, so the log's own reading and the envelope cost up to
- *  3,128 bytes on top of whatever is budgeted here.
- *
- *  So the figure is not reasoned about at all any more: `getTicketReading`
- *  MEASURES what it is about to return, log reading included, and trims the
- *  page until it is under this. 40,000 leaves 6,695 bytes under the observed
- *  ceiling for the one thing the store cannot see — the surface's own
- *  envelope — which is a few hundred bytes on every surface that has one.
- *
- *  `eventBudget` remains the first estimate, because starting from a good
- *  guess means the trim usually never runs. */
+ *  Measure readings with the payload and reserve room for the surface's
+ *  own response envelope. Independent budgets do not guarantee the sum fits. */
 export const RESPONSE_BYTES = 40_000;
 
 /** The least a log page is ever given, however heavy the state beside it. A
@@ -524,10 +475,7 @@ export const EVENT_PAGE_FLOOR_BYTES = 8_000;
 export const eventBudget = (stateBytes: number): number =>
   Math.max(EVENT_PAGE_FLOOR_BYTES, Math.min(EVENT_PAGE_BYTES, RESPONSE_BYTES - stateBytes));
 
-/** Bytes a single string in a state may carry before it is elided. Above the
- *  longest the record holds — 193,550 strings, p99 335 bytes, longest 8,316
- *  (`product_acceptance.completion.note`) — so the cap never touches a field
- *  a reader came for, only the arrays that made the response unservable. */
+/** Elide a single state value rather than letting it exhaust the response budget. */
 export const STATE_VALUE_BYTES = 10_000;
 
 export interface BodyPageRequest {
@@ -683,13 +631,9 @@ export function ticketState(
   };
 }
 
-// ---------- what the work produced (R-42 / H-2969) ----------
+// ---------- what the work produced ----------
 
-/** The three roles an evidence item may state. A set, not a union switch:
- *  `kind` already taught this file that a JSON column outlives the enum
- *  guarding it — the personal store holds a `kind: "test"` written around the
- *  tool boundary (H-884) — and `role` is written into that same column. An
- *  exhaustive switch would throw, or worse default, on the first one. */
+/** Recognized roles. Stored evidence can contain values outside the current write schema. */
 const ROLES = new Set(['result', 'supporting', 'review']);
 
 /** One evidence item's place in the result display, as an index into the
@@ -703,16 +647,16 @@ const ROLES = new Set(['result', 'supporting', 'review']);
 export interface ResultRole {
   at: number;
   /** The frozen fallback placed this item, because no purpose was recorded for
-   *  it (contract §2.4). The display says so; it never presents a guess as a
+   *  it. The display says so; it never presents a guess as a
    *  record. */
   inferred?: true;
-  /** A later append restated this ref's role (contract §2.3). */
+  /** A later append restated this ref's role. */
   corrected?: true;
 }
 
 /** What one ticket's evidence says it produced. Reachability is absent on
  *  purpose: whether a ref opens is a property of the device doing the looking,
- *  so the client decides it (contract §2.5) and this projection stays the same
+ *  so the client decides it and this projection stays the same
  *  answer for every reader. */
 export interface ResultDisplay {
   /** The result the surface offers as the action, or null when none is
@@ -723,20 +667,15 @@ export interface ResultDisplay {
   others: ResultRole[];
   supporting: ResultRole[];
   review: ResultRole[];
-  /** Items whose purpose is not recorded and which the fallback cannot place.
-   *  These are the 2,153 closed personal-estate tickets that read as having
-   *  produced nothing: they have evidence, and nobody wrote down what it was
-   *  for. */
+  /** Items whose purpose is not recorded and which the fallback cannot place. */
   unstated: ResultRole[];
 }
 
-/** Read a ticket's evidence as a result display, per
- *  `crew:projects/r39/RESULT-ROLE-CONTRACT.md`.
+/** Read a ticket's evidence as a result display.
  *
  *  The defect this replaces decided what the result WAS from how the ref was
  *  SPELLED: `Results()` promoted every `kind: "url"` item to the result and
- *  demoted a commit or a file to review evidence. On the personal store that
- *  described 2,153 closed tickets as having produced nothing. Purpose is now
+ *  demoted a commit or file to review evidence. Purpose is now
  *  read from `role` where an agent recorded it, and only guessed — labelled —
  *  where nobody did. */
 export function resultDisplay(evidence: Evidence[]): ResultDisplay {
@@ -787,14 +726,13 @@ export function resultDisplay(evidence: Evidence[]): ResultDisplay {
   return { primary, others, supporting: sort(supporting), review: sort(review), unstated: sort(unstated) };
 }
 
-// ---------- what got done in the past 24 hours (R-44) ----------
+// ---------- what got done in the past 24 hours ----------
 
 /** The only types that supply a category for a ticket closed before the
- *  account existed, per `crew:projects/r39/RECENT-RESULTS-CONTRACT.md`. The
+ *  account existed. The
  *  map is deliberately partial: `build` is absent because a build is Feature,
  *  Improvement or Bug fix depending on what it did, and only its author knows
- *  which. Guessing one of the three would put words in their mouth on 2,000+
- *  closed records at once. */
+ *  which. Leave the category unstated instead of inferring it from the type. */
 const COMPATIBILITY_CATEGORY: Record<string, CompletionCategory> = {
   research: 'research',
   planning: 'planning_design',
@@ -836,8 +774,7 @@ export interface ResultRow {
    *  opposite call to the one the whole-record document makes — deliberately.
    *  There, the client already has the row's `evidence` array and a second
    *  copy would buy nothing. Here the rows are a separate bounded section, and
-   *  carrying each one's whole array to reach two items would put the heaviest
-   *  evidence list the real record holds (118 items) into a six-row card. The
+   *  carrying each one's whole array would let unrelated evidence inflate the card. The
    *  non-result roles are absent for the same reason: this card never draws
    *  them, and an index into an array it does not carry is a trap. */
   results: ResultItem[];
@@ -875,12 +812,12 @@ export interface RecentResults {
  *  reserved ticket is work handed to them that they have not started, and an
  *  open one in their workstream is work they MIGHT take next. Reading either as
  *  current work is how a condensed roster starts saying an idle agent is busy
- *  (H-3091).
+ * .
  *
  *  Title and id only: this is the link out of a glance view, and the Work
  *  record is where the rest of a ticket lives. The map is prototype-free, so a
  *  seat named `constructor` cannot answer for one that does not exist
- *  (H-3004). */
+ * . */
 export function seatWork(tickets: Ticket[]): Record<string, { id: string; title: string }[]> {
   const held: Record<string, { id: string; title: string }[]> = Object.create(null);
   for (const t of tickets) {
@@ -895,7 +832,7 @@ export function seatWork(tickets: Ticket[]): Record<string, { id: string; title:
  *  route answering a reader and the window selecting rows cannot disagree: a
  *  bound the route accepted and the projection would have rejected becomes a
  *  silent fallback to the day window, which answers a different question than
- *  the one asked (H-3206 §7.8).
+ *  the one asked.
  *
  *  A refusal carries the sentence the route repeats, because the reader has to
  *  learn WHICH bound was refused and what it was compared against. An
@@ -1008,7 +945,7 @@ export function recentResults(
   };
 }
 
-// ---------- what the team did over the day and the week (R-44 H-3090) ----------
+// ---------- what the team did over the day and the week ----------
 
 /** One bucket on the time axis, as a local clock reads it.
  *
@@ -1190,7 +1127,7 @@ function boundaries(asOfMs: number, timeZone: string, unit: 'hour' | 'day', coun
   return starts.reverse();
 }
 
-/** The two ranges Arthur asked for: a day in hours, a week in days. Named here
+/** The activity ranges: a day in hours and a week in days. Named here
  *  because the store read has to be bounded by the same arithmetic the buckets
  *  are cut by, and a second copy of "24" is a second thing to keep true. */
 export const ACTIVITY_RANGES = { day: { unit: 'hour', count: 24 }, week: { unit: 'day', count: 7 } } as const;
@@ -1211,9 +1148,8 @@ export function activityWindowStart(asOf: string, timeZone: string): string {
 
 /** Both ranges of the activity reading, from the raw timestamped record.
  *
- *  Buckets are cut on the local clock of `timeZone` — Arthur asked for a day
- *  and a week, and a day is a thing a clock says, not 86,400,000 ms counted
- *  back from now. The newest bucket of each range is therefore partial, and the
+ *  Buckets follow local calendar time in `timeZone`, where a day does not
+ *  necessarily last 86,400,000 milliseconds. The newest bucket of each range is therefore partial, and the
  *  window starts at the start of the oldest bucket rather than exactly 24 hours
  *  or 7 days back; `window_started_at` says where it really starts.
  *

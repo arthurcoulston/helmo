@@ -1,12 +1,6 @@
-// Good Plumb's building-request handoff (H-2343, company-only carry). A client
-// reading their project plan can ask Good Plumb for help building it; the
-// product keeps one request per project against the exact plan version they
-// read and tells them it was received. This pass is what puts it in front of
-// someone: each pass reads the oldest request nobody has picked up, files one
-// Builder assignment for it, and reports the assignment back. The same shape
-// as the project-start handoff (H-2178).
-// Identifiers only: the client's note and the plan's words are read through
-// plumb-admin's building_requests, never copied into the ticket.
+// Poll the optional building-request adapter and file one assignment per
+// request. Keep the qualified assignment reference for idempotent reports.
+// The queue receives identifiers, not client-authored content.
 import { existsSync, readFileSync } from 'node:fs';
 import { atomicJson, keychainSecret, signedPost } from './intake-preparation.js';
 
@@ -44,16 +38,16 @@ export function validateBuildingRequest(value: unknown): BuildingRequestEnvelope
 export function buildingAssignmentBody(e: BuildingRequestEnvelope): string {
   const path = `clients/${e.orgSlug}/projects/${e.projectSlug}/directive.md`;
   return (e.isTest ? 'TEST ORGANIZATION: not a real client. Read the request back to prove the path, then close; no response to the client is owed.\n' : '')
-    + `Building request ${e.requestId}: the client asked Good Plumb for help building ${e.orgSlug}/${e.projectSlug} `
+    + `Building request ${e.requestId}: the client asked for help building ${e.orgSlug}/${e.projectSlug} `
     + `at ${e.requestedAt}, while reading plan version ${e.versionNumber} (org ${e.orgId}, project ${e.projectId}, `
     + `version ${e.versionId}, content hash ${e.contentHash}). ${e.hasNote ? 'They left a note.' : 'They left no note.'}\n`
-    + `Read the request, their note and that exact version's words with plumb-admin building_requests `
-    + `(org ${e.orgSlug}, project ${e.projectSlug}, words true), or at goodplumb commit ${e.gitRef} `
+    + `Read the request, their note and that exact version's words with the installation's project admin tool for building requests `
+    + `(org ${e.orgSlug}, project ${e.projectSlug}, words true), or in the project repository at commit ${e.gitRef} `
     + `(\`git show ${e.gitRef}:${path}\`). A later revision does not replace the version they asked from.\n`
     + `You are the accountable first recipient: triage it, bring in whoever the response needs, and arrange the team's reply `
     + `about next steps through the existing process. The client has been told only that we received it and will get back to them.\n`
-    + `The request is not plan approval: it starts no research or build, bills nobody and commits Good Plumb to nothing. `
-    + `Any message, price or commitment to the client needs Arthur's authorization on the record.\n`
+    + `The request is not plan approval: it starts no research or build, bills nobody and makes no commitment. `
+    + `Any message, price or commitment to the client needs the operator's authorization on the record.\n`
     + `No client text belongs in this ticket.`;
 }
 

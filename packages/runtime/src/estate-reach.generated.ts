@@ -1,6 +1,6 @@
-// VENDORED — do not edit. Source: the crew repo, tools/estate/services.json
+// VENDORED — do not edit. Source: the supplied installation registry
 // Refresh: node scripts/vendor-estate-reach.mjs
-// Drift is a test failure: npm test (skipped, loudly, with no crew checkout)
+// Drift is a test failure: npm test (skipped, loudly, without an explicit registry)
 //
 // Where each estate surface is reached: composed surfaces carry a desk
 // `url` and shell `path`; desk-only surfaces repeat their loopback URL.

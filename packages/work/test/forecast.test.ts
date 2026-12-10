@@ -64,10 +64,10 @@ describe('bounded autonomous runway', () => {
 
   it('names a boundary it cannot time and sorts it behind one it can', () => {
     const result = forecast([
-      { id: 'untimed', title: 'untimed', owner: 'mason', duration_hours: null, human_boundary: 'Publishing needs Arthur' },
-      job('timed', 'ward', 1, 2, { human_boundary: 'Sending needs Arthur' }),
+      { id: 'untimed', title: 'untimed', owner: 'mason', duration_hours: null, human_boundary: 'Publishing needs the operator' },
+      job('timed', 'ward', 1, 2, { human_boundary: 'Sending needs the operator' }),
     ]);
-    expect(result.first_human_boundary).toEqual({ id: 'timed', after: { low: 1, high: 2 }, reason: 'Sending needs Arthur' });
+    expect(result.first_human_boundary).toEqual({ id: 'timed', after: { low: 1, high: 2 }, reason: 'Sending needs the operator' });
   });
 
   it('keeps a measured floor when only part of the work is unknown', () => {

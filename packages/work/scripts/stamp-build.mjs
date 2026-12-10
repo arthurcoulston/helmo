@@ -18,8 +18,8 @@
    A DIRTY TREE IS RECORDED, NOT REFUSED. `tsc` compiles the working tree, not
    the commit, so on a dirty tree the sha does not certify the artifact. A
    refusal would only push people to build without the stamp; saying so is what
-   a reader needs. crew:tools/publishing/sync.mjs made the same call for the
-   deploy record it writes, and crew:tools/estate/builds.mjs reads `dirty` here
+   a reader needs. the installation-side tooling made the same call for the
+   deploy record it writes, and the installation-side tooling reads `dirty` here
    and reports it.
 
    Usage:

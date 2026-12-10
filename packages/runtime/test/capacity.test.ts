@@ -167,7 +167,7 @@ describe('capacityDecide — genuine exhaustion (matrix 4)', () => {
 
   it('schedules its own resume past the horizon instead of asking a human', () => {
     // A weekly cap resetting in two days. This is the branch that used to be
-    // `blocked`, and blocked meant waiting for Arthur.
+    // `blocked`, and blocked meant waiting for Operator.
     const d = capacityDecide({
       choices: [{ choice: claude, snapshot: snap([99], [48]), refreshed: false }],
       isLoopRun: true,

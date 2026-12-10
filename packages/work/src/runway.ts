@@ -1,4 +1,4 @@
-/* Autonomous runway: what the team will do next without Arthur, and roughly how
+/* Autonomous runway: what the team will do next without the operator, and roughly how
    long it can keep going (R-43, H-3089).
 
    `forecast()` next door owns the arithmetic and deliberately cannot admit work
@@ -15,7 +15,7 @@
      is null and the forecast says so; no hour is derived from a priority, a
      title or a type's reputation.
 
-   What this file will not do is infer a boundary. The one place it says "Arthur
+   What this file will not do is infer a boundary. The one place it says "the operator
    is needed here" is a ticket's own recorded blast radius: a claim authorises
    work up to `records`, and `sent`/`published` is the step he keeps. That is a
    field somebody set, not a guess about what the work will turn out to need. */
@@ -119,7 +119,7 @@ const tenths = (n: number) => Math.round(n * 10) / 10;
  *  p25–p75 rather than the full spread on purpose: both ends are measured, and
  *  both are resistant to the one record that was claimed and then left for
  *  three weeks. That record's elapsed time is true and is not how long the work
- *  took, and letting it set the high end would hand Arthur a longer runway than
+ *  took, and letting it set the high end would hand the operator a longer runway than
  *  the team has — the error that matters here, because it is the one that reads
  *  as "no need to check in". */
 export function durationBands(samples: DurationSample[]): {
@@ -154,11 +154,11 @@ const CAN_DRAW: Set<SeatState> = new Set(['working', 'awaiting']);
 /** Why the ready queue, or the authority it enforces, would refuse this ticket
  *  right now — the first matching reason, most decisive first. A ticket can be
  *  both held and gated; reporting both would make the card argue with itself
- *  about which one Arthur has to lift. */
+ *  about which one the operator has to lift. */
 function exclusion(t: Ticket, stream: WorkstreamInfo | undefined, owner: string | null, seats: SeatReading[], asOf: string): { reason: ExclusionReason; detail: string } | null {
-  if (t.status === 'awaiting_human') return { reason: 'missing_human_input', detail: 'Sitting with Arthur for an answer' };
-  if (t.action) return { reason: 'missing_human_input', detail: 'Waiting on an action only Arthur can take' };
-  if (t.needs_human) return { reason: 'missing_human_input', detail: t.sitting ?? 'Needs a sitting with Arthur' };
+  if (t.status === 'awaiting_human') return { reason: 'missing_human_input', detail: 'Sitting with the operator for an answer' };
+  if (t.action) return { reason: 'missing_human_input', detail: 'Waiting on an action only the operator can take' };
+  if (t.needs_human) return { reason: 'missing_human_input', detail: t.sitting ?? 'Needs a sitting with the operator' };
   const hold = t.capacity_hold;
   if (hold && (!hold.release || hold.release.until <= asOf)) return { reason: 'hold', detail: hold.reason };
   if (t.not_before && t.not_before > asOf) return { reason: 'date_gate', detail: `Gated until ${t.not_before}` };
@@ -180,12 +180,12 @@ function ownerOf(t: Ticket, stream: WorkstreamInfo | undefined): string | null {
   return t.assignee ?? stream?.seat ?? null;
 }
 
-/** A recorded step Arthur keeps. A claim covers work up to `records`; sending
+/** A recorded step the operator keeps. A claim covers work up to `records`; sending
  *  and publishing are his, so a branch that ends in one has a boundary whatever
  *  else is true of it. */
 function boundaryOf(t: Ticket): string | undefined {
-  if (t.blast_radius === 'sent') return 'Sending needs Arthur';
-  if (t.blast_radius === 'published') return 'Publishing needs Arthur';
+  if (t.blast_radius === 'sent') return 'Sending needs the operator';
+  if (t.blast_radius === 'published') return 'Publishing needs the operator';
   return undefined;
 }
 

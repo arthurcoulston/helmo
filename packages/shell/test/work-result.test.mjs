@@ -1,11 +1,9 @@
-// What a reader actually sees for each row of §3 of
-// `crew:projects/r39/RESULT-ROLE-CONTRACT.md`, rendered from the real
-// component against the real projection.
+// Render the result-role cases through the component and projection.
 //
 // Server-rendered rather than driven in a browser for two reasons. The
-// reachability rule in §2.5 is a property of the DEVICE doing the looking, and
+// reachability rule is a property of the DEVICE doing the looking, and
 // `verify-ui.mjs` always looks from loopback, where every ref is reachable and
-// case 6(b) cannot happen. And this checkout may not be built: building a
+// the off-device case cannot happen. And this checkout may not be built: building a
 // shared installation deploys it to every consumer loading its `dist`, so the
 // proof that may run here is the one that runs from source.
 import assert from 'node:assert/strict';
@@ -49,13 +47,13 @@ function reading(evidence, { from = VIEWING } = {}) {
   };
 }
 
-const CONTRACT = 'crew:projects/r39/RESULT-ROLE-CONTRACT.md';
-const BOOK = 'https://goodplumb.co.uk/book';
+const CONTRACT = 'docs/SAMPLE-REVIEW.md';
+const BOOK = 'https://example.test/book';
 
 describe('the result a ticket produced, as a reader sees it', () => {
   it('§3.1 shows a file as the result, as prominently as a URL', () => {
     const r = reading([{ kind: 'file', ref: CONTRACT, role: 'result' }]);
-    assert.match(r.text, /Result file crew:projects\/r39\/RESULT-ROLE-CONTRACT\.md/);
+    assert.match(r.text, /Result file docs\/SAMPLE-REVIEW\.md/);
     assert.doesNotMatch(r.text, /No result recorded/);
     assert.doesNotMatch(r.text, /No product result linked/);
   });

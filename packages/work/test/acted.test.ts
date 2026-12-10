@@ -1,7 +1,7 @@
 // POST /acted, the second write route on the dashboard (R-42 I13). Its
 // refusals are pinned here rather than trusted to the one button that calls
 // it, for the same reason POST /answer's are: the estate shell carries this
-// origin to Arthur's phone, and a route is reachable by anything that can
+// origin to a remote browser, and a route is reachable by anything that can
 // reach the origin.
 //
 // The thing this file is really protecting is the distinction. A decision
@@ -45,7 +45,7 @@ function acting(): { store: Store; id: string; fingerprint: string } {
   return { store, id: t.id, fingerprint: actionFingerprint(store.getTicket(t.id).action!) };
 }
 
-const ctx = (store: Store) => ({ operator: 'arthur', nonce: 'n0nce', sameOrigin: new Set(['http://127.0.0.1:4400']), store });
+const ctx = (store: Store) => ({ operator: 'operator', nonce: 'n0nce', sameOrigin: new Set(['http://127.0.0.1:4400']), store });
 const headers = (over: Record<string, string> = {}) => ({
   'content-type': 'application/json',
   [ANSWER_HEADER]: 'n0nce',
@@ -67,7 +67,7 @@ describe('the report route', () => {
     expect(acted).toHaveLength(1);
     expect(events.filter((e) => e.event_type === 'answered')).toHaveLength(0);
     // No words were typed, so none are invented — and the record says so
-    // rather than claiming Arthur described what he did.
+    // rather than claiming Operator described what he did.
     const did = (acted[0]!.payload as { did: string }).did;
     expect(did).toContain('no words added');
     expect(did).toContain(request.action);

@@ -1,7 +1,6 @@
 /* What the four approved status colours MEAN, in one place.
 
-   Arthur's direction (H-2978@dev.rev): important things stand out, slightly
-   desaturated, few severity levels. So there are four roles and no more —
+   Use four muted severity roles —
    information/in progress, success/healthy, attention/needs you, and
    failure/urgent intervention — and the mappings below are the only place that
    decides which state is which. Each area composes these; none of them carries
@@ -155,8 +154,7 @@ export function acceptanceRole(state: string, reason?: string): StatusRole | nul
  *  dependency wait stays neutral, so why is this one coloured? Because the
  *  neutral rule is about DELIBERATE pauses, which is why the five states above
  *  are neutral, and a blocked loop is one that has downed tools and will not
- *  restart on its own. Arthur confirmed it: a loop needing his intervention is
- *  amber (H-2987@dev.rev). */
+ *  restart on its own. A blocked loop that needs intervention is amber. */
 export function loopStateRole(state: string): StatusRole | null {
   if (["BACKOFF", "WEDGED", "CRASHED"].includes(state)) return "failure"
   if (["BLOCKED", "LIMIT", "UNKNOWN"].includes(state)) return "attention"
@@ -172,7 +170,7 @@ export function loopStateRole(state: string): StatusRole | null {
  *
  *  So `awaiting` and `stopped` are neutral — nothing to do and a deliberate
  *  stop are the fleet working — and `unknown` is amber, because a state that
- *  could not be read is a reading Arthur has to take himself. */
+ *  could not be read is a reading the operator has to take himself. */
 export function agentStateRole(state: string): StatusRole | null {
   if (state === "failed") return "failure"
   if (state === "blocked" || state === "unknown") return "attention"
@@ -212,7 +210,7 @@ export function incidentNoticeRole(moment: string, happeningNow: boolean | null,
  *  record rather than a fault in the run. Colouring either is how ten of ten
  *  rows go amber and the signal stops being one.
  *
- *  `over` is amber because a cap is ratified and only Arthur ratifies a new
+ *  `over` is amber because a cap is ratified and only the operator ratifies a new
  *  one, so a breach is his to settle. `unreadable` is red because the shim
  *  refuses to launch a seat whose profile or roster skill it cannot read (rc
  *  78, apparatus): that loop is already down. */
@@ -229,7 +227,7 @@ export function contextFileRole(state: string): StatusRole | null {
  *  launcher turns this one away (rc 78, apparatus) rather than start a
  *  half-instructed session, so the loop is already down — the same reading
  *  `unreadable` gets for a file. `advisory` is amber because the defect is a
- *  profile sentence and only Arthur settles a profile; no launch is stopped.
+ *  profile sentence and only the operator settles a profile; no launch is stopped.
  *  `honoured` takes no colour: a contract this configuration delivers is the
  *  system working. */
 export function requiredContextRole(state: string): StatusRole | null {
@@ -277,7 +275,7 @@ export function requiredItemRole(kind: string, source: string): StatusRole | nul
  *  `seat_identity` is red: the effective AUTHOR at that cwd is a `@crew.local`
  *  address, so this runtime's committer convention has been written into git
  *  config and every commit from that seat attributes the work to an agent
- *  rather than to Arthur — the H-3898 defect, at rest and unconditional.
+ *  rather than to the operator — the H-3898 defect, at rest and unconditional.
  *  `unset` and `unresolvable` are amber: nothing is broken for a session that
  *  never commits, but the launcher has no identity to pin and will not invent
  *  one, so the field is left to whatever the session does — the condition

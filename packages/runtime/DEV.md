@@ -26,8 +26,8 @@ supported completion command: it records the attempt, requests the bounded
 drain, and verifies the replacement. The aggregate app health check consumes
 Runtime's explicit `ok`: stale supervisor bytes or a WEDGED loop fail it,
 while deliberate STOP, IDLE and SEAT_HELD states remain healthy controls.
-Renamed from Capstan 2026-08-05 (H-53); Helm event history before then carries
-the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
+Renamed from Capstan 2026-08-05; Helm event history before then carries
+the old name, and the `capstan-dev` workstream merged into `rev-dev`.
 
 ## Architecture (src/)
 
@@ -36,48 +36,37 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   idle or halt. The iteration prompt ("work ONE ticket to a natural stopping
   point") lives here. Its first sentence declares the run a Rev loop rather
   than a summon, before tool or routing context can be misread; it then gives
-  the workstream's budget when set
-  (helm-cli `workstream`: remaining budget, helmo H-55) — disclosure
-  before planning, and a steering fetch failure never stops the loop.
-  Zero is Helmo's uncapped sentinel (H-267): the prompt says there is no cap
+  the workstream’s remaining budget before planning. A steering fetch failure
+  never stops the loop.
+  Zero is Helmo's uncapped sentinel: the prompt says there is no cap
   and keeps runnable work runnable; only positive finite budgets carry
   exhaustion guidance.
   Steering covers EVERY stream the seat has work in, not just the one it
-  watches (H-954): `seatStreams` lists the tickets assigned to the seat, and
+  watches: `seatStreams` lists the tickets assigned to the seat, and
   the watched stream plus their streams are what `steeringText` speaks for,
   each budgeted stream named individually with its own close-out cue. Only
   streams with a budget appear in the preamble; routed streams without one
-  add nothing and naming them in every iteration is prompt noise (H-1127).
-  **The prompt carries no prose from outside git** (H-1186, Arthur's ruling
-  2026-09-08): the store's workstream `goal` and the roster's per-loop
+  add nothing and naming them in every iteration is prompt noise.
+  **The prompt carries no prose from outside git**: the store's workstream `goal` and the roster's per-loop
   `prompt` tail were both free text — uncapped, unreviewed — appended to
   every iteration. Both are gone: `steeringText` speaks numbers in fixed
   wording, and `loadRoster` rejects any loop key outside `LOOP_KEYS`, so a
   prose channel cannot reappear under any name. A seat's words are its
-  constitution and roster skills, which the crew's context check measures.
-  `workstream = "*"` makes a loop store-wide (H-92,
-  built for bosun): wake is unscoped but fires on MOTION ONLY (changed_since, never
+  constitution and roster skills, which a context check can measure.
+  `workstream = "*"` makes a loop store-wide: wake is unscoped but fires on MOTION ONLY (changed_since, never
   ready_count — the whole store's standing backlog would wake a judge every
   poll forever), no steering fetch at all — its prompt carries none of the
   close-out framing steering is written for — and it defers to the
-  constitution instead of naming a stream or the ONE-ticket rule. Per-loop `idle_floor_s` holds wakes after
-  an unproductive pass, and since H-1072 it holds them for `'*'` loops ONLY:
-  motion accumulates but cannot re-wake the loop until the floor elapses
-  (H-336: a live desk session woke ward ~$1/2min against an empty queue;
-  H-545: bosun's own sweep records were the motion that woke it, 16 straight
-  iterations to the burn breaker). A store-wide loop also idles after a
+  constitution instead of naming a stream or the one-ticket rule. Only store-wide
+  loops consult `idle_floor_s`. Motion accumulates but cannot re-wake them until the floor elapses
+  after a busy pass as well. A store-wide loop also idles after a
   *productive* clean pass. Its idle cursor deliberately remains at the
   pre-session snapshot: a filing can land after the session's final queue read
   but before Rev's post-session snapshot, and advancing through that event
   would acknowledge work no triager ever saw. Motion during a store-wide pass
   is therefore delivered at least once on the next wake. The loop may buy one
   bounded reconciliation pass for its own writes, then advances on the quiet
-  pass; the idle floor still caps that cost. Before this, the floor
-  only ever gated wakes, and a produced pass used to `continue` straight
-  into the next one, so bosun's pass-closing sweep record, which drew a
-  done_without_evidence finding that the next pass disposed of, ran it back to back
-  at ~$0.40 a pass (H-2164). One sweep covers the whole store; only someone
-  else's motion justifies another. Motion is still what wakes a store-wide
+  pass; the idle floor still caps that cost. Motion is still what wakes a store-wide
   loop, so the floor is still what caps its burn. A scoped loop no longer
   needs one: it wakes on a readiness edge, and work newly ready for the seat
   is by definition not the churn the floor was built to absorb. The key is
@@ -85,24 +74,22 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   from every scoped loop in the instance roster. The first successful poll after
   a process start bypasses a surviving `IDLE_AT`: the floor spaces passes from
   the same process, but must not make a restarted seat sleep on queued work
-  (H-995). A scoped pass retains its pre-session cursor when Work's atomic
+ . A scoped pass retains its pre-session cursor when Work's atomic
   post-session snapshot finds a readiness edge during that pass, so the first
   idle poll offers work the session never saw; the following pass advances
   normally if it declines that work. Work treats an assigned, in-progress
   ticket whose blocker or other executable gate opened as the same one-shot
-  readiness edge, without putting held work in the open claim queue (H-2851).
+  readiness edge, without putting held work in the open claim queue.
   BOTH prompts tell a no-change
   pass to end WITHOUT filing or noting — its own exhaust is fresh motion, so a
   no-change record re-wakes the loop it closes. The scoped prompt says it in
   the terms a scoped seat actually meets (queue empty, or every ticket blocked,
   time-gated, or with the human) and carves out an unasked human question,
-  which triage duty still requires; only the '*' prompt carried the
-  instruction until H-740.
+  which triage duty still requires.
   Both prompts split a ticket only into independently useful deliverables,
   never to fit an iteration; the parent stays open with its owner until its
-  scope is delivered or deliberately changed (replacing H-1057's close-as-plan
-  rule). Both prompts also require every considered ready ticket to be acted
-  on rather than remain invisibly declined (H-1071): link its real blocker and
+  scope is delivered or deliberately changed. Both prompts require each considered ready ticket to be acted
+  on rather than remain invisibly declined: link its real blocker and
   owner, hand it on, date it to a real event or cancel it. The human is asked
   only for a reserved decision not already made. A resumed ordinary claim that
   cannot advance until another ticket is done may be linked and set back to
@@ -137,7 +124,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   Store-wide `'*'` loops are excluded, and for them a note that changes
   nothing on the ticket is not a disposition.
   An IDLE sentinel keeps the wake cursor on its first line and a bounded reason
-  on its second (H-954): either no executable work exists in the seat's scope,
+  on its second: either no executable work exists in the seat's scope,
   held work is non-executable, or a session left executable work untouched.
   The view and `/health.json` expose that reason; it stays local so observing a
   wait cannot create Helmo motion and wake the same seat again. A SEAT_SHARED
@@ -146,7 +133,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   (`shared_with`) and CLI (`SHARED SEAT:`) show it on a live loop, and it
   clears with the holds: a marker is re-read at process start and while idle,
   holds are read before each launch, and a failed read leaves the marker as it
-  was (H-2900). SEAT_HELD is only ever left by an older process,
+  was. SEAT_HELD is only ever left by an older process,
   which stood down instead; a current loop clears it.
   Multiple roster loops may explicitly share an accountable `seat`: each
   keeps its own state directory and `rev:<loop>` session identity, while
@@ -156,9 +143,9 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   Their `cwd` paths must be separate writable workspaces; the roster refuses
   two workers of one seat whose `cwd` is the same real directory (a symlink
   alias included), nested one inside the other, or inside one git worktree
-  and so one index (H-671, `writableDestination` in config.ts), and refuses a
+  and so one index (`writableDestination` in `config.ts`), and refuses a
   `'*'` pool.
-  **Pool workers launch on a claim, not a choice** (H-574). A loop sharing its
+  **Pool workers launch on a claim, not a choice**. A loop sharing its
   seat skips `launch-admit` and, just before `run-start` (after every capacity
   exit, before the probe decision), calls helm-cli `launch-claim --workstream W
   --assignee <seat> --launch-id <id> [--project P] [--tickets H-1,H-2]` written by the worker
@@ -176,7 +163,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   workspace, and points at the ticket's last recorded step. A restart after a
   crash settles the dead launch's journal and keeps the claim the same way, so
   a child that outlived its loop can write nothing after the resume. That
-  fences the record, not the workspace (H-685): every journaled session's shell
+  fences the record, not the workspace: every journaled session's shell
   writes its process group id to `<entry>.group` before it execs the CLI, and
   while that group is still running the restarted worker logs
   `launch-session-running` and launches nothing — polling like the seat guard,
@@ -184,7 +171,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   gone (`launch-session-ended`). It never kills the session: its generation is
   still current, so what it finishes is valid. A group it cannot signal counts
   as running; a group id whose leader started well after the dispatch is a
-  later process that inherited the id. **A claim whose reply was lost** (H-686)
+  later process that inherited the id. **A claim whose reply was lost**
   — the CLI failed, or the process died after asking — may have committed, so
   its `intent` entry is never settled blind, at restart or in process: the
   next claim asks again under THAT launch id and logs `claim-reconciled`.
@@ -192,7 +179,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   if the first ask never landed, or refuses `launch_claim_stale` /
   `stale_generation` once it has moved on (`how: 'stale'`), which alone
   settles the entry `quarantined` and lets the launch take a fresh id. A
-  receipt that does not match the worker's scope (`how: 'mismatch'`, H-671)
+  receipt that does not match the worker's scope (`how: 'mismatch'`)
   is an answer too, never re-asked: a claim it granted to this launch is put
   back and the launch denied. Until
   Helmo answers the worker polls with no IDLE marker and no iteration spent:
@@ -200,7 +187,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   claim never worked goes back to `open` (seat reservation kept), released as
   the launch's own generation: a session that never started (`apparatus`), a
   failed pre-dispatch revalidation, a suppressed replay, or a journal write
-  that failed. **A workflow-bound claim** (H-687) is never released: its
+  that failed. **A workflow-bound claim** is never released: its
   attempt has spent its one launch admission, so an open ticket would be
   refused to every worker that drew it; those paths log `claim-kept` instead.
   Nor is a kept claim's admission quarantined — not at restart, not when its
@@ -215,7 +202,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   store without `launch-claim` denies every pool launch — without the atomic
   claim two workers race the same ticket. Nothing ready means `launch-idle`
   and no session. `project` is the worker's lane and `tickets` its exact
-  allowlist (H-671) — what keeps two workers in ONE project off each other's
+  allowlist — what keeps two workers in ONE project off each other's
   work; Rev refuses a receipt naming a different allowlist or a ticket outside
   it, and the roster refuses one ticket in two allowlists. A worker of that
   seat with no allowlist is given the union as `exclude_tickets` (derived at
@@ -241,7 +228,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   from the ready observer. If its acceptance snapshot moves, Work atomically
   makes the handoff stale and clears the sitting; the complete ready-backlog
   comparison then records the ticket without inventing a release mutation.
-  **A role is addressed as a role** (H-676). The first worker usually keeps
+  **A role is addressed as a role**. The first worker usually keeps
   the role's name, so `stop`/`resume`/`pace`/`team` resolve through
   `controlTargets` (config.ts): a seat with more than one loop, or a seat no
   loop is named after, reaches every worker of it, and `--worker` narrows it
@@ -255,10 +242,10 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   assigned by seat, never by loop name — a pool worker's own name is no
   assignee anything wakes on. `status --json` prints each loop's `seat`,
   `pool`, `workstream`, `project`, `tickets` and `lane` beside its state, for consumers outside
-  Rev (gp-crew's handoff guard) that must answer "can this role take this
+  Runtime that must answer "can this role take this
   ticket"; the human table is unchanged because estate tools parse its header.
-  **Workflow launch admission** is the last gate before a session is spent
-  (H-2561, helmo H-471): `launchAdmit` asks helm-cli `launch-admit --workstream
+  **Workflow launch admission** is the last gate before a session is spent.
+  `launchAdmit` asks helm-cli `launch-admit --workstream
   W --assignee A --launch-id <identity>`, and Helmo picks the
   seat's ready candidate, checks it, and records the admission in one
   transaction — so the verdict cannot drift between the check and the launch.
@@ -308,29 +295,28 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   each iteration it writes the session's metered spend back to the
   claimed ticket for a pool worker, or the most-touched ticket for a
   free-roaming loop, via session-filtered helm-cli event queries and
-  `record-spend` (H-19, H-878), so desk writes under the same actor name cannot
+  `record-spend`, so desk writes under the same actor name cannot
   capture the loop's charge — as the rev
   actor, since Rev is the meter, not the spender — net of anything the agent
-  self-reported in the window (`actor-spend`, H-57): a session lands in the
+  self-reported in the window (`actor-spend`): a session lands in the
   totals exactly once. Each guess is cancelled on the ticket that carries it
-  and the meter lands on the primary alone (H-187) — a session-wide
+  and the meter lands on the primary alone — a session-wide
   correction once left a ticket at −62k beside a neighbour's +80k guess.
 - Known Claude usage bars follow the configured numeric exhaustion threshold;
   a `critical` severity below that threshold remains a warning. Actual Codex
   reached-cap evidence and unknown critical bar kinds remain binding. Routing
   and pre-launch capacity use the same `usageLimitExhausted` predicate.
 - `usage.ts` — usage bars per provider. Claude: the undocumented
-  `api.anthropic.com/api/oauth/usage` (H-278; security design approved in
-  H-280, landed-code check is H-298), polled by the supervisor every 10 min
+  `api.anthropic.com/api/oauth/usage`, polled by the supervisor every 10 min
   into `~/.rev/usage.json`. Parse the `limits` array, not the top-level
   `five_hour` / `seven_day` objects: it is self-describing and it NAMES the
   model a scoped weekly cap belongs to, which is the only way the Fable cap is
   legible rather than an opaque codename. Codex: no network poller and no credential
-  (H-479) — every `codex exec` run writes its rate-limit standing into its own
+  — every `codex exec` run writes its rate-limit standing into its own
   rollout file under `$CODEX_HOME/sessions`, and the shim lifts the freshest
   block into `~/.rev/usage-codex.json` after each run. Before selecting a
   provider, Rev also reads bounded tails of the twenty newest rollouts in
-  today's/yesterday's folders, so local desk meetings count too (H-892).
+  today's/yesterday's folders, so local desk meetings count too.
   Only parsed shared-Codex usage survives; Spark's separate bucket is ignored.
   Parsed Codex credit capacity survives with it: a fresh positive balance (in
   credits, never dollars) or explicit unlimited allowance keeps the account
@@ -342,21 +328,19 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   header read both. Every failure is soft — keep the last numbers, mark
   stale, back off; nothing in rev may wait on a usage bar. A failed poll keeps
   the last good `fetched_at`, so `lastGoodReadUsable` judges by age: the kept
-  read admits a capacity `continue` until USAGE_MAX_AGE (H-740), but never
+  read admits a capacity `continue` until USAGE_MAX_AGE, but never
   justifies a wait and never ranks routing headroom.
-- `ancestry.ts` — abandoned-tree detection (H-281). Every loop and the
+- `ancestry.ts` — abandoned-tree detection. Every loop and the
   supervisor stamp their ancestor chain at start and self-terminate (loop:
   exit between iterations; supervisor: drain) when any link dies or is
-  reparented. A direct ppid check is NOT enough — the 2026-08-28 swarm
-  (~28 orphaned dev trees, some racing the live store for six days) died at
-  the SHELL above the tsx wrapper, leaving every inner ppid link intact. A
+  reparented. Checking only the direct parent can miss the loss of a shell above a
+  wrapper while every inner parent link stays intact. A
   launchd-parented supervisor has an empty chain that can never break, so
   deliberate daemons go through `rev service`, never nohup. Drains also
   escalate: past `drain_grace_seconds` a straggler is SIGKILLed rather than
-  waited on forever (a hung drain ends in an operator kill -9 and orphans) —
-  and the escalation takes the straggler's session group with it (H-1089),
+  waited on forever, and escalation takes the straggler's session group with it,
   because the loop alone is not the whole seat.
-- `health.ts` — fleet-down detection (H-448). A failing wake-check is modelled
+- `health.ts` — fleet-down detection. A failing wake-check is modelled
   as "no news, try next poll", which is right for contention and wrong for
   anything permanent; past `wedge_cap` consecutive failures the loop is marked
   WEDGED and an alarm is raised. **The alarm cannot go through Helmo** — Helmo
@@ -374,20 +358,20 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   by+at+pid tuple before unlinking so it cannot erase a replacement owner.
   `pace` from the CLI records `pid=0` (`NO_OWNER_PID`): the command exits as
   soon as it writes, so an agent's park is held by its one-hour `expires_at`
-  and never counted as orphaned (H-738; a CLI pid released it on the next poll).
+  and never counted as orphaned.
 - `burn.ts` — reads the token-log back as a per-loop rolling window (hour and
   day) for the breaker. A file scan, not an in-memory total, because the two
   burns it exists for both spanned process restarts; the window is floored at
   `.burn_floor` (stamped at loop start) so a resumed loop starts clean instead
-  of tripping again on money already accounted for (H-412). New token-log
+  of tripping again on money already accounted for. New token-log
   entries carry `duration_ms`; each window counts the fraction of a session
   whose interval overlaps it, while legacy duration-less entries retain their
-  point-in-time behavior (H-3129).
-- `team-now.ts` — the condensed roster behind Overview's Team now card (R-44
-  H-3091): Rev's state words rolled up from SESSIONS to accountable AGENTS, in
+  point-in-time behavior.
+- `team-now.ts` — the condensed roster behind Overview's Team now card. It rolls
+  session state up to accountable agents in
   six display states. See "The condensed roster" below for the mapping, the
   roll-up order and where the reasons come from.
-- `team.ts` — the Team projection (H-3001): what each seat is CONFIGURED to
+- `team.ts` — the Team projection: what each seat is CONFIGURED to
   carry into a session, and what the token-log says its sessions spent. The
   inventory measures the files the roster itself names — the constitution and
   each roster skill, which is `systemPrompt`'s own composition — with
@@ -408,18 +392,11 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   load on the first measurement, so no command that never asks for context pays
   for them. `view.ts` adds `state()` to the document, rather than team.ts
   deriving loop state a second time and letting two surfaces disagree.
-- `required-instructions.ts` — whether what a seat's constitution says the
-  session STARTS WITH is in what gets composed (R-56 H-3896). The incident: a
-  profile sentence like "When you start, load crew `doctrine/leadership.md`
-  and the chapters it lists" is a requirement written in prose, while delivery
-  is a roster `skills` entry written somewhere else, and for every launch
-  before 2026-10-31 the two disagreed with nothing going red. A pointer
-  delivers no bytes, and the seat that needed two doctrine bodies and got none
-  read exactly like a seat that needed nothing. `context-coverage.ts` could
-  not catch it either — it proves what WAS composed arrived, and has no notion
-  of what was REQUIRED.
-  So the requirement is derived from the same bytes the launcher already
-  reads. Each backticked `doctrine/*.md` in the constitution is classified by
+- `required-context.ts` compares what a seat must start with against what
+  the launch composes. A path reference in a profile does not supply those
+  bytes. Coverage can confirm delivery of composed files but cannot identify
+  an obligation missing from composition. Derive the obligation from the
+  same profile the launcher reads. Each backticked `doctrine/*.md` in the constitution is classified by
   its own SENTENCE, not its paragraph: "When you start, load …" is required at
   launch, "At an assignment, read …" is a legitimate on-demand read.
   "And the chapters it lists" closes the set over the named file's own
@@ -432,7 +409,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   beside the fail-closed checks for a missing constitution or skill: rc 78
   `apparatus`, with the exact roster line that fixes it in the message.
   What an undelivered body MEANS depends on WHO described the launch, and the
-  first cut missed that (H-3912). On the ROSTER route a `[loops.<seat>]` entry
+  first cut missed that. On the ROSTER route a `[loops.<seat>]` entry
   is the declaration of what arrives, so an omission in it is a defect in the
   declaration: refuse, naming the line. `rev session-spec` is also reached a
   second way — `--cwd --constitution`, for a seat with no roster loop, which
@@ -452,24 +429,19 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   A sentence matching NEITHER anchor is reported and does not refuse, and the
   reason is scope rather than leniency: it claims nothing about launch, so
   there is nothing for the launcher to breach, while refusing it would stop
-  every seat in every installation whose profiles are worded differently —
-  the GP roster has five, none of them a seat this incident is about. The
-  wording defect is caught where it can be fixed without a fleet going down:
-  crew's check fails red on the same sentence at rest.
-  Detection already existed at rest — `crew:tools/context-check/delivery.mjs`
+  seats whose profiles are worded differently. Static checks can report the
+  same wording without stopping launches.
+  Detection already existed at rest — installation-side checks
   asks the same question of the configuration, so estate CI goes red before a
   seat's next launch does — and the two derivations are deliberately the same
   semantics in two runtimes, because a launcher that trusted an external
   checker would be delivery-by-prose again. Change one, change both; the cases
   on each side are the same cases.
-- `context-coverage.ts` — whether that configured account is still TRUE
-  (R-45 H-3581). team.ts says what the roster would supply; it cannot say
-  whether that still matches what a session was handed, and the audit behind
-  this feature (`crew:projects/r50/CONTEXT-COVERAGE.md`, H-2952) found the
-  account goes stale silently — a host CLI upgrade that renames the retained
-  request shape, or a roster change that adds a skill, invalidates part of it
-  with nothing going red. So it is a check that runs, not prose that was true
-  once. It adds no collector: the roster, the launch journal and the host CLI's
+- `context-coverage.ts` — whether that configured account is still true.
+  `team.ts` says what the roster would supply. This check compares that
+  configuration to what the host recorded at launch. Changes in the host’s
+  retained data shape or in the roster can invalidate earlier readings.
+  It adds no collector: the roster, the launch journal and the host CLI's
   own transcript are all records that already exist.
   Five assertions against the most recent SETTLED launch on a path, in order,
   each one's failure being its own repair instruction: the session carries an
@@ -479,10 +451,10 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   verbatim inside that launch's prompt. The last one is an exact byte
   containment test and never a first-line or opening-paragraph match: an
   edited file whose opening survived would otherwise be called the same file
-  (H-3581). When the bytes differ, the finding is that they differ plus the
+ . When the bytes differ, the finding is that they differ plus the
   evidence limit — the host record retains the prompt whole and no per-source
   hash, so WHICH source moved is not determinable from it, and that is what
-  R-55's per-source record answers.
+  the per-source record answers.
   Four distinctions, for the same reason team.ts has three. CURRENT against
   HISTORICAL: `current` is composed from today's files and `historical` is one
   launch's own records, as separate blocks never averaged into a verdict.
@@ -502,7 +474,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   one bounded read) and in its own block so a failed check cannot affect the
   run that produced it; `coverageReading` is the whole-fleet reading and embeds
   team.ts's own `seatContext` under `current.inventory` rather than restating
-  the cap rules — a second copy of those here would be H-3009 again. It
+  the cap rules. It
   composes the prompt a second way, because `shim.systemPrompt` throws on a
   missing source and a missing source is one of the states to report; the two
   compositions are held byte-identical by a test, since drift between them
@@ -513,7 +485,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   present record would be reported missing. `HOST_RECORD_BYTE_CEILING` bounds
   a transcript that holds no request shape at all; the launch's own shape is in
   the first entries and the read stops there. The id is held to the uuid shape
-  before it becomes part of a path (`HOST_SESSION_ID`, H-3599): it comes from
+  before it becomes part of a path (`HOST_SESSION_ID`): it comes from
   the host CLI's own `session_id`, but it reaches the reader through this
   installation's launch journal, and an id that is not a session id is reported
   as a malformed join key rather than as a missing record — different repairs,
@@ -521,13 +493,13 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   document either: `historical.provider_session_id` is filled in only once the
   id has been observed AND held to its shape, because building `historical`
   from the journal entry first put the raw string one field away from an
-  assertion carefully reporting nothing but a character count (H-3612).
+  assertion carefully reporting nothing but a character count.
   Codex is looked up under `~/.codex/sessions` (`CODEX_HOME` when set). Its
   opening rollout has the host's own envelope as the first user message and
   Rev's stdin as the second; only a second message made wholly of `input_text`
   parts is evidence. A missing, truncated or changed shape stays stale.
 - `startup-context.ts` — what one launch ACTUALLY received, written at the
-  moment it was handed over (R-55 H-3573). context-coverage.ts names its own
+  moment it was handed over. context-coverage.ts names its own
   two limits in its code, and both are this module's contract: the host's
   transcript is prunable and not versioned with our releases, so a host path is
   not retention; and that transcript retains the prompt WHOLE with no
@@ -569,7 +541,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   A reading resolves EVERY `retention` field it prints, per source and for the
   iteration prompt, not only the aggregate counts — the per-source line is the
   one a reader uses to find out WHICH file is gone, and it used to echo the
-  receipt and say `retained` beside a top-level `lost` (H-3641). The stored
+  receipt and say `retained` beside a top-level `lost`. The stored
   receipt still says what was true when it was written; the resolution is the
   reading's, which is why `ReadingReceipt` is a separate type.
   COMPLETE against PARTIAL against FAILED recording: a recording failure must
@@ -591,30 +563,26 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   walks the SEATS THAT HAVE RECEIPTS, not `roster.loops` — a seat retired while
   its receipts were still inside the horizon lost its blobs to a roster walk,
   and those receipts then read `lost`, reporting a store defect that was the
-  prune's own doing (H-3641). Three shapes it refuses rather than walks: an entry
+  prune's own doing. Three shapes it refuses rather than walks: an entry
   in the store whose name is not a sha256, a shard that is not two hex
   characters, and an entry that is not a regular file — a symlink wearing a
   valid blob name is reported, never unlinked and never counted as content the
   store holds, because the names in a trust boundary are not the store's own
-  (H-3701). All three are reported under `skipped`. And `PRUNE_WRITE_GRACE_MS`
+ . All three are reported under `skipped`. And `PRUNE_WRITE_GRACE_MS`
   holds anything written in the last hour, because `retain` returns before the
   receipt naming it exists and that gap belongs to a launch in flight; a
   `retain` that deduplicates against bytes already there touches their mtime
   for the same reason, since a reuse writes nothing and would otherwise leave
-  an aged blob droppable in the window before the new receipt lands (H-3701).
-  **Operating it** (R-55 asks for this by name). The operating owner is the
-  `estate-ui` seat, which owns this module, its retention constant and its
-  repair; Ward holds the posture of the blob store itself (H-3637). Capture
-  asks nothing of an operator — it runs at every supported launch, and a
-  launch that could not be recorded is the only launch with no receipt.
+  an aged blob droppable in the window before the new receipt lands.
+  **Operating it.** Capture runs at every supported launch. If the launch
+  could not be recorded, it has no receipt.
   INSPECT with `startup-context`, which carries one `status` word for the
   whole reading and exits non-zero on anything short of `ok` — so whatever
   runs it learns the finding without parsing the JSON. `failed` is a receipt
   whose recording failed or content missing inside the horizon; `degraded` is
   a `partial` receipt. Partial counts because a store obstructed on EVERY
   launch records `partial` forever, and a probe that stays green through that
-  cannot see the failure it exists for (H-3641 finding 7; it did stay green
-  in 2026.10-30, measured). `recording.errors` names what failed, and `lost`
+  cannot see the failure it exists for. `recording.errors` names what failed, and `lost`
   against `expired` separates a defect in the store from the policy doing its
   job. A selector that named one thing and matched nothing — `--launch` or
   `--ticket` — is a one-line refusal and exit 1, not an empty reading; a bare
@@ -632,22 +600,17 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   the control is visible in `events.log` rather than merely asserted. It never
   throws — the same bargain `logretention.ts` makes, since retention must not
   be able to take the fleet down. `--prune [--apply]` is the same walk on
-  demand, dry until the word. Before this caller existed nothing enforced
-  `RETENTION_DAYS` but an operator typing the command, which made the 90-day
-  horizon the privacy clearance rests on nominal (H-3641 finding 3, the bound
-  Ward set on H-3642). ROLL BACK by
+  demand, dry until the word. ROLL BACK by
   selecting the retained release and restoring its entry-point pins: a release
   without this module neither reads nor writes either store, so both are left
   behind inert and no downgrade deletes them.
 - `context-trace.ts` — what one SESSION's context actually was, per model
-  invocation (R-55 H-3724). The two modules above answer about the launch:
+  invocation. The two modules above answer about the launch:
   context-coverage asks whether the configured account still holds, and
   startup-context records what the launch was handed. Neither can say what
   reached the model on the fortieth call — what had been added since, what the
-  host had dropped, and how big any of it was. The audit behind
-  context-coverage recorded that as "No record" on every path, and that was too
-  pessimistic: both host CLIs keep a per-invocation ledger and both record
-  compaction. This module reads them, and it adds no collector either.
+  host had dropped, and how big any of it was. This module reads the host
+  CLIs' per-invocation ledgers and compaction records without a collector.
   Two adapters, because the two hosts are partial in DIFFERENT places, and that
   difference is the finding.
   **Claude** (`api-request`, `api-request-shape`, `api-request-blob`, from
@@ -656,37 +619,16 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   the hashes appended — so the list, the additions AND the removals are
   reconstructable without the host ever writing one out. Each configuration of
   system prompt and tool schemas is a `shapeHash` re-emitted whenever it
-  changes, so a session's instruction and tool timeline is readable: one mason
-  loop session grew from 12 tools at 23KB to 24 at 75KB as deferred schemas
-  loaded. What it does NOT hold is the content of every message it references —
-  measured at 41% of 3,332 referenced messages across fourteen loop sessions.
-  The retained blobs skew to what the host SYNTHESIZES (system reminders,
-  recalled memory, injected instruction files), and ordinary turns are left to
-  the transcript's own `user` and `assistant` entries.
-  The first reading of this record called that remainder joinable "only by
-  position" and declined the join. It was wrong, and `recovery` is the
-  correction: every assistant transcript entry carries `requestRef`, the
-  api-request id whose reply it is, so what a request ADDED is the PREVIOUS
-  request's reply group — its assistant message assembled from that group's
-  blocks in `apiBlockIndex` order, then the user message built from the tool
-  results that followed. An EXPLICIT key, not a position. On those fourteen
-  sessions it resolves 1,957 of 1,957 unretained messages, so a session is
-  100% readable rather than 41%.
-  It is still an inference, and the record carries its own validation set: the
-  host retains a blob for SOME of those slots too, so each reconstruction is
-  compared against what actually went out, block hash by block hash. Measured:
-  the reply-group slot count agreed on every group of all fourteen sessions, an
-  ASSISTANT message reconstructs byte for byte 154 times out of 154, and a USER
-  message does so 65 times out of 97 — because the host appends system-reminder
-  text to a user message, and sometimes wraps a block, on the way out. Those
-  are counted by failure mode in `recovery.modes`, and two of them are why
-  `additions` stays `partial` even when nothing is unresolved: a reconstruction
-  is what the host wrote down, not what it sent. One more trap the validation
-  set caught — the transcript keeps a tool call as the MODEL wrote it, and the
-  host rewrites some inputs before the wire and records that form beside it in
-  `wireToolInputs`; reconstructing from the model's form reports a command the
-  next call's context never held.
-  GP H-2595 adds a second, hash-verified recovery path for compact summaries
+  changes, so a session's instruction and tool timeline is readable. It does
+  not hold every referenced message. A request can reference injected context
+  retained as blobs and ordinary turns recorded in transcript entries.
+  The transcript's requestRef identifies the previous request's reply
+  group. Reconstruct the assistant reply in apiBlockIndex order, then
+  reconstruct the user message from the tool results that followed.
+  Retained blobs can validate reconstructions by hash. Host reminders
+  and rewritten blocks can still make an addition partial. Use
+  wireToolInputs to track rewritten tool arguments when available.
+  A separate hash-verified path recovers compact summaries
   and preserved assistant turns that the previous-request join misses. It uses
   this record alone and enables only when every retained native blob calibrates
   the host convention: SHA-256 of sorted-key JSON with recursive cache_control
@@ -704,9 +646,8 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   the brief asks for. What it does not hold is the message array of each underlying API
   call: it records turns and items, so `invocations` is `partial` and no
   per-call count is computed. A `world_state` with `full: false` is a DELTA
-  carrying only the keys that moved; the first version of this reader read one
-  as a configuration and reported a tool list of 35 as a tool list of 0, so a
-  delta is recorded as a change point and never read as an inventory.
+  carrying only the keys that changed. Record it as a change point rather
+  than treating it as a complete inventory.
   Five distinctions, the same discipline as its two neighbours. INVOCATION vs
   SESSION: every figure is per call, and no session total is presented as what
   one call received. PRESENT vs RECOVERABLE vs
@@ -733,8 +674,8 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   index: a read surface with its own parse of the record could answer over a
   different join from the one `recovery` measures, and the measurement is the
   only reason to trust the half of a session the host retains no blob for.
-- `context-query.ts` — the operator read surface over that trace (R-55 H-3724
-  requirement 6). The module above answers the INVENTORY question: what does
+- `context-query.ts` — the operator read surface over that trace. The module
+  above answers the inventory question: what does
   this record hold, per required category, with a state and a reason. That had
   to be settled first — a view built over an unknown boundary shows gaps it
   cannot explain — but it is not the question an operator asks. Three functions
@@ -761,12 +702,8 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   A payload's own JSON is never its text: ANY item carrying
   `encrypted_content` and no plaintext field is unreadable whatever its kind,
   and so is one with no text in any field this reader knows — named with the
-  keys it does carry. Fell to the `compaction` item a resumed rollout OPENS
-  with, which was labelled `retained` with 64KB of ciphertext as its content
-  and counted in the readable bytes, on 58 rollouts on this machine. The
-  item's own size is still reported, because 64KB of a context that cannot be
-  read here is the figure most worth having; `part_bytes` counts only what
-  could be read.
+  keys it does carry. Report the size of unreadable content separately.
+  `part_bytes` counts only content that could be read.
   The renderers make C0/C1 control bytes VISIBLE (`\u001b`), as their last act
   over everything they print, applied to the whole rendering so a field added
   later cannot forget it. A record holds whatever a session's tool results
@@ -798,15 +735,10 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   holds those items plus whatever was recorded since, the dropped items are
   named as dropped in the answer's gaps with the last call that held them, and
   a `contextFind` span ENDS at the first boundary after the part entered.
-  Reading the file from item 0 instead reported 216 parts for a call the host's
-  own usage record puts at 24,837 input tokens against 204,655 for the one
-  before it. Which compaction applies is read off the rollout's own ORDER (how
-  many calls it had recorded at the boundary), not off the item index: the host
-  writes the boundary after the call whose window ended on the same item count,
-  so `index <= call.before` handed the call BEFORE the compaction the context
-  of the one after it. A part a boundary dropped before any call had been given
-  it — one call's own output — is reported as in no call, in the structure and
-  not only in the rendering.
+  Order calls and boundaries by the host's recorded call sequence, not by
+  item index: a call before a boundary still has its own pre-boundary context.
+  An output dropped before becoming an input is reported as belonging to no
+  call.
   The TIMELINE reads a boundary by that same order, and three things follow
   from it. The row carrying a compaction is the first call whose context was
   the replacement list, which is where claude's timeline puts its boundary
@@ -824,173 +756,53 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   and where the real pair is, because a `--json` consumer has that string and
   not the row. What a boundary dropped is counted as the parts the call
   before it HELD, never the file's item count: at a second boundary that count
-  includes everything an earlier boundary already took out, and 8 of the 20
-  compacted rollouts on this machine have two or more.
-  A rollout can be a TAIL of its thread rather than the whole of it. The host
-  writes every record in `paginated` history mode, and three of the 867 codex
-  records on this machine carry a `session_meta.history_base`: it names the
-  thread and the ordinal this file picks up at — the file's own first entry
-  carries that same ordinal — so the entries before it are in a different
-  rollout of the same thread id and no part of this one holds them. Every
-  reading showed what the file has as if it were the whole context: `--at 0`
-  listed 5 parts for a call the host's own usage record puts at 91,273 input
-  tokens (88,192 of them cached), 2 parts against 77,407, and 0 parts against
-  243,044, and the boundary row said `the 0 parts the call before it held left
-  the context` on a row whose own token pair reads 243,044 -> 24,819. A
-  compaction ENDS the shortfall rather than deepening it — the host writes its
-  replacement list into THIS file, so from the first boundary on the context is
-  wholly here — which is why one rule, `codexBaseInForce`, both states the gap
-  and makes `codexPartsAt` refuse to count a drop against a call whose own
-  context is elsewhere: counting the parts the file holds is not a floor there,
-  it is a wrong figure. The statement is on all three readings (the call, the
-  row it begins at plus the timeline's gaps, and a search, where a miss is "not
-  in this segment" and not an absence), and the trace reports `additions` and —
-  where the record holds no boundary at all — `evolution` as `partial` on such
-  a record instead of `observed`. `end_ordinal_exclusive` is read with its
-  sign: a base of zero names no entries before this file, and reading it
-  without the sign would put the caveat on all 867 records instead of 3.
-  That earlier segment is RESOLVED and READ rather than named, because a thread
-  id is not a path and requirement 6 wants a part followable to its origin.
-  `readCodexBaseSegment` identifies it by the CUT and nothing else: the base
-  carries a byte offset as well as an ordinal, and the parent's own byte length
-  through exactly the entries this file picks up after equals that offset on 3
-  of 3 here. Neither a name nor a session id can do it — every segment of a
-  thread carries the thread id as its `session_meta.session_id`, and the
-  filename match fits the child itself — and the parent file runs PAST the cut,
-  by 10, 11 and 9 entries of an aborted turn written seconds before the resume,
-  so ordinals at and after the base exist in both files with different content.
-  A candidate that does not hold exactly that cut is refused by name, and two
-  that both do are refused rather than chosen between: a reading spliced from
-  the wrong record would be worse than the stated gap it replaces. Every
-  candidate is `resolve`d BEFORE the dedup, not after: the siblings beside the
-  record keep `dirname(recordPath)`'s spelling, so a relative `--record` put
-  one parent in the list twice — `X.jsonl` and `/abs/X.jsonl` from the store
-  walk — and two spellings of one file were refused as two records holding the
-  cut, which cost the reading to every operator who `cd`'d into the store. The
-  stated thread id is gated to a UUID before either lookup, like the null case:
-  `findCodexRecords` refuses a non-id, but the sibling scan matches by
-  `includes()`, so a `history_base.thread_id` of `""` or `"rollout"` named
-  every `.jsonl` in the directory and read each one to the stated offset.
-  What is carried in is the segment's LIVE items — its last replacement list
-  plus what it recorded after that boundary — by the same two rules a call's
-  context is read by here, because a parent that compacted holds items its own
-  boundary already dropped: 476 in the prefix of one of the three, of which 101
-  were live. `codexBaseInForce` stays the structural fact and `codexBaseShort`
-  is the fact PLUS no reading, so every "cannot be counted here" now fires only
-  where nothing was resolved. `--at` lists those items in their slots with the
-  record they were read from on each part, `codexPartsAt` counts them (so a
-  later boundary's drop figure is the real one), `--find` searches them with
-  their span, and the timeline says they are context on its first row and not
-  additions. Measured on the three that existed when this was built: `--at 0` went from
-  0, 5 and 2 parts to 415, 106 and 103, and ward's own probe over the 33
-  compacted boundaries then present reads `bad=0` where two rows previously
-  refused their drop. A fourth segment (2026-10-30T08-24-07) has since been
-  written and reads by the same rules, and the compacted boundaries are now
-  57: every count in this section is as of its own measurement and not a
-  standing total of a store that grows daily. A chain is followed to
-  `BASE_HOPS` segments and names what is still outside it; a hop that does not
-  resolve leaves `short` saying so rather than presenting what was read as the
-  whole context.
-  A part's BYTES are still what the host wrote for it, and on these three the
-  live items sum to 1.0, 1.4 and 1.5MB against its own per-call figures of
-  243,044, 91,273 and 77,407 input tokens. The host's figure stays the only
-  size of a context: an image is one proven reason, since a carried-in message
-  here holds two base64 data URLs of 537,630 and 223,746 characters that reach
-  the model as image tokens. Such a part is NAMED with its size by
-  `contentPart` and never printed as its data — the same rule as the
-  `compaction` item's ciphertext, one level down, inside a message that is
-  otherwise readable.
-  The CONFIGURATION a continuation segment was given is carried over the same
-  cut. A segment need write no full `world_state` of its own — 1 of the 4 here
-  holds none at all, and the other three hold 1, 1 and 2 — so `--at` reported
-  `instructions: none in this record for this call` for a call whose
-  instruction blocks and tool inventory sit one hop away in the parent's last
-  full state before the cut. `resolveCodexBase` carries that state as
-  `CodexBase.config`, and `codexStateInForce` reads a call's configuration in
-  one order: this record's own last full state at or before the call, else the
-  carried one, else the record's own first. A compaction does NOT end the carry
-  here, unlike the items: a boundary replaces the item list and not the
-  configuration, so the inherited state is in force until this record writes
-  one of its own. `QueryInstructions.inherited` names the record it came from
-  (null on the ordinary case and on every claude reading, whose transcript is
-  one session's own file), `--at` prints `carried in from <record>` and says in
-  `gaps` that this record writes no full state, `--find` searches those blocks
-  and that inventory with the span of calls they were in force for — a needle
-  in them was unfindable while `--at` reported them, and `searched 0
-  instruction blocks` read as a record configured by nothing — and the trace's
-  `tools` coverage, still `unavailable` for the record itself, names the
-  earlier segment as where that inventory is rather than leaving an operator
-  looking for something already readable. A compaction not ending this carry
-  is now pinned on `--at` past the boundary and not only on `--find`'s span,
-  which is the reading an operator actually asks for — and the pin is FIXTURE
-  evidence only, for a structural reason worth knowing: on every real
-  continuation segment that compacted, the host writes its own full
-  `world_state` at the SAME item index as the boundary (262 and 500 on
-  2026-10-26, 0 on 2026-10-28, 111 on 2026-10-30), so no real call has ever
-  read an inherited configuration past one. The one segment with no full state
-  of its own records no boundary at all.
-  The host's own COMPLETENESS MARK on a message is read, reported and bounded.
-  `metadata.retained_source` sits on the rollout ENTRY, beside the payload, and
-  `codexItem` was handed the payload alone — so the whole of a response item's
-  entry metadata was dropped at parse time and no reader could name a field in
-  it, while 3,705 items of the 14,773 marked here carry a mark saying the host's
-  retained copy is not the whole message, across 892 of 962 records. The store
-  grows daily and these counts are as of 2026-10-31. `CodexItem.retained` holds
-  it and `QueryPart.retained_source` reports it, with the revision so an
-  operator can match a slot to the mark rather than to a position; `--at`
-  prints `retained_source.complete: false` on the slot and says once in `gaps`
-  how many parts carry it. It is a GAP and not a caveat, and the distinction is
-  measured rather than assumed: what the retained copy holds is nowhere in the
-  record, so it cannot be read here, but the copy printed is the record's own
-  and is whole — over the 460 items in a boundary's `replacement_history` whose
-  own entry is also in the file, at all 57 compacted entries and including the
-  11 marked incomplete across 6 boundaries, the two copies are byte-identical,
-  image data and all. So nothing is discounted by the mark. Only the host's
-  literal `false` is counted: a mark written without the field reads `complete:
-  null` — fixture evidence only, since every one of the real marks here carries
-  the field — and an item reached by a route that has no entry of its own —
-  a boundary's `replacement_history`, where not one of the 2,093 items here
-  carries a `retained_source` — reads `null` for the whole mark, which says
-  "the host wrote none where this was read" and never "the host marked it
-  complete". Claude writes no equivalent and reports `null` throughout. What
-  the mark is, where it can be seen: of the 15 marked items under 2,500
-  characters here every one carries an `input_image`, and the rest are text
-  past a size the retention does not keep.
-  `findCodexRecord` names the LATEST segment of a thread, because a resumed
-  thread's later rollout is the one the run went on in and the earlier ones are
-  reachable from it; `findCodexRecords` is the whole list. Both segments of one
-  thread here sit in the same day directory, so the previous ordering, the
-  directory's own, named no winner between a run's record and the record it
-  continued.
-  `preserved_messages` is what the HOST lists as preserved at a boundary, by
-  its own count, and is never called what the next call carried: on claude it
-  is a transcript-level list of entries, and against the one compacted record
-  on this machine 0 of the 5 messages the next request actually carried is
-  byte-equal to one of the 50 it lists. The parts figure on the same line is
-  the one that came off the request. Note this is a
-  FINER unit than `context-trace.ts`'s codex `invocations`, which counts
-  `turn_context` entries: a turn is a USER turn, so one loop iteration is a
-  single turn with a dozen calls inside it, and reading a context by turn
-  offered `--at 0` and nothing else over a real mason rollout whose context grew
-  from 15,908 to 37,468 input tokens across seven calls. Each answer names its
+  includes everything an earlier boundary already took out.
+  A rollout can begin partway through a thread. The host records the cut in
+  `session_meta.history_base`. If the preceding segment cannot be resolved,
+  report partial context and qualify search misses. A compaction makes the
+  context local from that boundary onward. Never infer a drop from a count
+  outside the segment.
+
+  `readCodexBaseSegment` resolves candidates by the thread UUID and exact byte
+  offset through the base ordinal. Normalize paths before deduplicating. Refuse
+  ambiguous candidates and do not assume entries after the cut on the parent
+  match the resumed segment. Follow at most `BASE_HOPS` segments. An unresolved
+  hop stays visible as a gap.
+
+  Carry the preceding segment's live items, not its entire history. `--at` and
+  `--find` retain the original source of each carried item. The timeline counts
+  them as context, not additions. The host's input token count is the context
+  size. Raw item bytes are not a token estimate. Image data URLs and compaction
+  ciphertext are named with their sizes but not printed.
+
+  The parent's last full `world_state` at the cut is inherited until the child
+  writes a full state of its own. Unlike message content, configuration
+  survives a compaction. `--at` identifies inherited instructions and
+  `--find` can search them. Tool coverage distinguishes a locally missing
+  inventory from an inventory readable in the preceding segment.
+
+  Codex stores `metadata.retained_source` on the rollout entry, apart from the
+  payload. `QueryPart.retained_source` reports the revision where available and
+  only a literal `complete: false` is counted as a gap. An absent mark stays
+  null, including on replacement items with no matching entry. An incomplete
+  mark limits what can be inferred about the original message, not what is
+  printed from the retained copy. Claude supplies no equivalent mark.
+
+  `findCodexRecord` picks the latest segment of a thread, from which preceding
+  segments can be resolved. `findCodexRecords` returns the list.
+  `preserved_messages` is a transcript-level count, not the next request's
+  parts figure. A user turn may contain several calls. Each answer names its
   own unit in `call_unit` rather than leaving a bare ordinal to be read against
-  the wrong one; reconciling the trace's `invocations` to the usage record is a
-  recorded residual on H-3724, and would restate figures the R-55 boundary
-  document measured. A rollout old enough to carry no usage record falls back
+  the wrong one. A rollout without a usage record falls back
   to the turn and says that is what it is.
   `host_tokens` is the host's own count for the call or null — never a
   tokenizer run here, and null on claude, whose request entry carries no usage
   at all.
 
 - `context-reached.ts` — whether a named SOURCE reached a session, how much
-  of it and which version (GP H-2518, R-64). startup-context stops at the
+  of it and which version. startup-context stops at the
   first call, and context-query names each acquisition by its argument, but
-  nothing joined a source to a session. The question that showed it was a
-  real GP run: the Builder launch that handed back H-2510 had tried to write
-  Prime's memory, and AGENTS.md routes `skills/memory-writing.md` and
-  `skills/authority.md` before such writes. Answering meant reading a `cat`
-  inside a five-part compound command and a `tail -30` by hand, and a nil
-  `--find` said nothing about what the nil was worth.
+  the source-to-session join is separate.
   `context-trace <seat> --launch <id> --reached [--source <path>]...` asks it.
   The sources are the receipt's composed and discovered files, its contract
   items, and each `--source`. It reads `contextEvolution` (verbatim) and
@@ -1000,18 +812,18 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   when a known version's whole text is in what came back: a Read is
   un-numbered first, and `cat` inside a compound command is whole when it is.
   `whole_body` is a whole file less its YAML frontmatter, which the claude
-  host strips from an instruction file it loads (the GP `CLAUDE.md`,
-  measured). It is never reported as `whole`. Otherwise the share of
+  host strips from some instruction files. It is never reported as `whole`.
+  Otherwise the share of
   substantive lines gives `partial`, or `none`. The command shape (`tail
   (piped)`, `cat in a 7-part compound command`, `read lines 4-7`) is printed
-  beside the verdict for the reader to weigh. On the H-2510 run a `tail -30`
-  of a 24-line file was correctly whole. Errored results are `failed`, and
+  beside the verdict for the reader to weigh. A tail command can still
+  return a whole short file. Errored results are `failed`, and
   writes are `write`; neither is a read.
   VERSION is matched against everything this machine can name: the receipt's
   retained copy, the file's last `VERSION_DEPTH` commits, and the working tree
-  now. A match names its label (`team@d2936ee9`). No match says so rather than
+  now. A match names its label (`project@01234567`). No match says so rather than
   borrowing today's file.
-  RETENTION is observed at each call (GP H-2588). Each delivery's `residence`
+  RETENTION is observed at each call. Each delivery's `residence`
   holds positive, negative or unknown observations. `losses` bounds a loss by
   its last observed presence and first complete negative call, with only the
   compactions actually inside that interval. A later reread or return does
@@ -1038,12 +850,11 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   Limits: a Grep/Glob over a file is not counted as a read of it; a command
   reaches a source only through a path token, resolved against each `cd` in
   the command and the seat's cwd, so a path built in a variable is not seen;
-  a heredoc's lines count as parts of the command, so a shape over one
-  (`cat in a 37-part compound command` on the H-2510 run) overstates the
-  parts and is a hint, never a verdict; and codex reach rests on context-query's per-call arithmetic, said in `gaps`.
+  a heredoc's lines can inflate the reported part count, so a compound
+  command's shape is a hint, not a verdict; and codex reach rests on context-query's per-call arithmetic, said in `gaps`.
 
 - `composition.ts` — a seat's context as PINNED LAYERS with an upgrade and a
-  rollback (GP H-2520, R-66). `systemPrompt` composes the roster's
+  rollback. `systemPrompt` composes the roster's
   constitution and skills live from disk. An edit to a shared profile
   therefore reaches every consumer at its next launch, and nothing recorded
   which version a seat was meant to carry. A lock (`composition/1`,
@@ -1080,7 +891,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   - a layer under a memory root.
   Nothing is written on a refusal, and a refused upgrade leaves the previous
   release current.
-  GP H-2536 adds `composition/2` for a consumer whose canonical sources live
+  The next version adds `composition/2` for a consumer whose canonical sources live
   in several repositories. Each layer may supply `repo`, relative to the
   lock directory; omission uses the lock's default `repo`. Upgrade pins each
   repository's checked-out HEAD independently and records the repository with
@@ -1092,7 +903,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   `composition/1` remains readable and retains its single-repository shape;
   cross-repository locks must declare `/2` so an old reader refuses them
   instead of silently reading every layer from the default repository.
-  GP H-2976 adds `composition/3`: `/2` plus `deliver: {path, front_matter}`,
+  The next version adds `composition/3`: `/2` plus `deliver: {path, front_matter}`,
   for a document a harness reads by a fixed path (a repository's AGENTS.md)
   rather than through a roster list. Upgrade also writes that ONE file: the
   declared front matter, then every layer output's body in layer order, one
@@ -1103,15 +914,10 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   reader refuses rather than leaving the delivered file stale.
 
 - `context-acquired.ts` — where an ACQUIRED input in a context came from
-  (R-56 H-3818). A run's context is three different things wearing one shape:
+. A run's context is three different things wearing one shape:
   what was CONFIGURED (context-coverage accounts for that), what the run
-  WROTE, and what it FETCHED. The third is by far the largest — 36 command
-  results are 111,342B of the 252,221B readable on one measured mason call,
-  and 22 are 151,851B of 303,384B on one bosun call — and until this module it
-  reached every reading as an anonymous bucket of tool output. The record does
-  hold the answer, one indirection away: a result names its REQUEST by the
-  host's call id and carries nothing else, so the source is in a different
-  part of the same context. This module is that join and nothing else; it
+  WROTE, and what it FETCHED. A result names its request by the host's call
+  ID. This module joins the two to identify the source of the result. It
   parses no record and reads no file, and both harness readers hand it blocks
   they already have.
   ONE RULE, and the reason the join can be trusted: a source is named from the
@@ -1123,55 +929,19 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   — the call was made, and what it reached for is not legible here. Adding a
   field to `SOURCE_FIELDS` is how a new tool becomes legible, and leaving one
   out costs a label, never a wrong answer.
-  A request that names no single thing can still NAME ITSELF. Most of what
-  the field test left as `tool` is queries that take filters rather than an
-  id — `{assignee: "bosun"}`, `{project: "R-45"}`, `{}` — and 1,017,091B of
-  the measured cohort's acquired context reached an audit as 0 distinct
-  sources because of it. `argumentSet` renders the whole argument set as one
-  canonical key (keys sorted, so two calls differing only in the order the
-  host wrote them are one source; values JSON-quoted where they would
-  otherwise run into the next pair; `()` for a call with no arguments, which
-  is the identity of the unfiltered call). `basis` is `argument_set`, the
-  KIND STAYS `tool` — naming it anything better would mean reading the tool's
-  name — and `source_field` is null, because the source is every field and no
-  single one. The bound on it is length: `ARGUMENT_SET_CHARS` (300) separates
-  a filter, which repeats, from content, which is unique to its call and
-  would report one source per call and say nothing. Scalars and arrays of
-  scalars only; a nested object is a structure and flattening it would invent
-  an identity rather than read one. Over the cohort this named 209 of the 217
-  `tool`-kind inputs and 1,009,173 of their 1,017,091B; the 8 that remain are
-  writes carrying a long body or ref, and they keep `no_source_field`.
-  The length bound was challenged by both reviewers (H-3836, H-3837) and
-  MEASURED rather than tuned, which settled it the other way. The limit is
-  real: a free-text argument field inside an otherwise repeatable argument set
-  makes a query its own source, and ward's live instance is a 93-char
-  `ScheduleWakeup` `reason`. The repair proposed for it was to read the tool's
-  own `input_schema` — which `--verbatim` already exposes — and elide a string
-  property carrying neither `enum` nor `pattern`. Applied to the 87-read-run cohort of 2026-10-30
-  by `crew:agents/mason/workspace/scripts/h3818-freetext-cost.py`, that
-  rule collapses 18 distinct sources over 945,412B of named mass, because
-  `helmo_list_tickets` declares `assignee`, `workstream`, `project`, `type`
-  and `lane` as plain strings: `assignee=bosun`, at 496,705B the heaviest
-  query source on the fleet, becomes `assignee=<free text>`. It recovers ONE
-  source over 545B. And it does not fix its own motivating case — all four
-  `ScheduleWakeup` rows stay distinct, because what makes them unique is a
-  numeric `delaySeconds` the rule keeps. So the bound stays as it is, the
-  limit is disclosed on the kind row (`singletons`, below) and in the cohort
-  gap list, and nobody re-derives this from first principles next time.
-  Measured, the whole free-text mass is four rows and 1,375B — 0.012% of the
-  cohort's fetched bytes.
-  The join also found a fact about the host that nothing here recorded before:
-  CLAUDE REWRITES A REQUEST between the model's turn and the call it sends.
-  The transcript's assistant entry holds `head -40 MEMORY.md && …`; the
-  api-request blob for the same `toolu_` id holds `cd /Users/…/memory &&
-  head -40 MEMORY.md && …`, and it drops arguments left at their default
-  (`replace_all: false`). On one 71-call mason run, 10 of the 18 requests the
-  record holds in both places differ. So the BLOB is what the call carried and
-  is what this reads; the transcript is what the model said. A reader that
-  takes the transcript as the context is wrong about more than half of its
-  shell commands.
+  A request with no single identifiable source can still carry a canonical
+  argument set. `argumentSet` sorts keys and quotes scalar and array values
+  to keep distinct filter sets distinct. The empty set identifies an unfiltered
+  call. Oversized and nested arguments stay unnamed. The kind remains
+  `tool`, the basis is `argument_set`, and `source_field` stays null. A
+  free-form scalar can still produce a singleton, which the report shows.
+  Some hosts rewrite requests between the transcript and the API request.
+  Read the request blob when available, including its working directory and
+  omitted default arguments, rather than assuming the transcript is exact.
+  In a synthetic example, the blob adds `cd /Users/example/project &&`
+  before a command that the transcript shows without a directory.
 - `context-inventory.ts` — what EVERY run in a window was given, and in how
-  many of them (R-56 H-3802). The two modules above read ONE run. This one
+  many of them. The two modules above read ONE run. This one
   reads a POPULATION, and the population is the hard half: a report whose
   denominator is the runs it managed to parse reads as completeness while
   hiding every run it could not join.
@@ -1185,7 +955,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   its first request; calling that unreadable would hide a failure mode behind
   a tooling one), `empty_poll` (a pool poll that claimed nothing and settled
   `complete` with no ticket, dispatch or session; listed, but outside every
-  item denominator and the not-read count, GP H-2702). A seat that launched
+  item denominator and the not-read count). A seat that launched
   nothing is a ROW, because a configured
   agent that stopped running is the thing a fleet report must not lose.
   `inventory` aggregates the readable runs. Every CONFIGURED item counts a run
@@ -1198,19 +968,19 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   window, and `share` — the only percentage — is withheld unless the whole
   population was read and no channel in it was unknown. Unknown is not zero,
   and a run nobody could read is not a run that held nothing.
-  Attribution is one-directional: R-45's configured inventory puts a NAME to a
+  Attribution is one-directional: the configured inventory puts a NAME to a
   chunk the host retained, and is never evidence that a source was loaded. A
   source on that list that matched nothing is `configured_unseen`, which is a
   finding with three possible causes and the reading names all three: it
   stopped being delivered, it has been edited since every run in the window,
   or it is under the containment floor below and so is only ever named as a
-  whole chunk of its own (ward on H-3836). `attribution_basis` says how strong the name is — `sha` and
+  whole chunk of its own. `attribution_basis` says how strong the name is — `sha` and
   `contains` are proofs against retained bytes, `prefix` matched only a part's
   opening and is marked for discounting, `shape` names a host STRUCTURE and no
   source at all. `contains` has a 64-byte floor on the variant
   (`CONTAINMENT_FLOOR_BYTES`): a handful of bytes is held by almost anything,
   so a short instruction file would otherwise be named in bundles it was never
-  part of (H-3817). `sha` is whole-chunk equality and needs no floor. Every basis compares against the source as it reads TODAY, so
+  part of. `sha` is whole-chunk equality and needs no floor. Every basis compares against the source as it reads TODAY, so
   a file edited since a run matches nothing from it and is reported unnamed
   rather than as the current file; the version recorded is the chunk's, never
   the present one.
@@ -1225,23 +995,15 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   EVERY source it carries plus its unaccounted remainder, and the bytes split
   across them without loss. The REMAINDER is split the same way, at the seams
   this installation can read, because one shape label for a bundle is a label
-  for its first piece (R-56, H-3818 increment 5). The two hosts bundle
+  for its first piece. The two hosts bundle
   differently and both seams are legible: claude writes a first-call part as
   several CONTENT BLOCKS (`QueryPart.segments` carries them, with each block's
   own serialized size), and codex takes one stdin, so the seat's composed
   instructions and the iteration prompt arrive as ONE item joined by
   `ITERATION_PROMPT_SEAM` — exported from `shim.ts`, which writes it, so the
-  separator has one spelling. Read whole, a claude part opening with a
-  `<system-reminder>` put this installation's own iteration prompt under the
-  host's reminder label: category 1 counted as category 2, on every claude run
-  of every seat, 1,989–2,439B per run. The same split fixes the codex figure,
-  which was the chunk's leftover after the profile matched and read 47% light
-  (1,128B against the prompt's real 2,118B).
-  A piece's bytes are its own serialized size, the unit the part's `bytes` is
-  in; they sum to a little under the part — its `{"role":…,"content":[…]}`
-  envelope and the array's framing, a measured 31B on a four-block part — and
-  that difference is left uncounted rather than smeared across the pieces to
-  make a total balance.
+  separator has one spelling. Splitting by these boundaries keeps launcher
+  input distinct from host reminders. Piece sizes are serialized byte counts.
+  The surrounding envelope and array framing stay unallocated.
   The launcher prompt is recognised by the OPENING this installation composes
   (`ITERATION_PROMPT_OPENING` and its legacy form, the same two constants
   `summon-trace.ts` matches records against), never by a phrase: the phrase
@@ -1271,45 +1033,13 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   a prompt, a read that failed, a source this installation configured: none of
   those are loads and none reach an item row.
 
-- `summon-trace.ts` — which host records are NAMED SUMMONS, and on what basis
-  (R-55 H-3724 requirement 6). Every other trace here joins a record to a
-  launch THIS installation made, through the launch journal's
-  `provider_session_id`; a summon has no launch, because the operator opens the
-  session himself and the estate is never told. So the join comes out of the
-  record: his own opening words ("summon mason") and the canary the summoned
-  role reproduces in what it says back. Two claims about two different moments,
-  kept apart — one SUPPLIED, one CONFIRMED — which is why a summon has to
-  record nothing new and costs him nothing at the moment he starts one.
-  `skills/summon.md` deliberately keeps that moment free of tool calls, so a
-  design that registered the summon would have had to spend the one thing the
-  protocol protects.
-  Three readings it refuses, each measured on the 14,135 records of this
-  machine rather than supposed. A canary is NOT a summon: 86 loop records
-  reproduce one, so the journal is consulted first and authoritatively, and an
-  iteration prompt in the record settles it too — journalling came later than
-  the fleet and 3,230 records carry no entry to join to. A role named with no
-  canary IS still a summon: 8 of 122 sittings here, reported as `protocol:
-  absent` rather than demoted. And one sitting is not one record: 165 opener
-  matches came from 142 sittings, because a resume copies the transcript.
-  A canary reproduced with nothing naming a role is its own state,
-  `spoke_as_role`, never a summon — of 37 such sittings here some are summons
-  he phrased without a role name ("Arthur summons you into a meeting") and
-  others are probe sessions something else launched under a seat's own cwd,
-  which arrive with that profile and reproduce its canary while being nobody's
-  summon. One observable cannot separate those.
-  Ordered cheap first, and the order is the design rather than an
-  optimisation: the journal settles a record in a map lookup, the opening words
-  come from the head of the file, and only a record that is neither reads
-  whole. The whole scan is ~5s over 4,698 records.
-  The ceiling is stated on every scan: a summon through the crew-summon MCP
-  (phone, web) runs on the provider's side and writes NOTHING on this machine,
-  so an away-from-desk summon is not partially traced — it is absent.
-  The renderers are pure functions in the same module, so what an operator sees
-  is what the acceptance asserts. They print each distinct caveat ONCE with how
-  many parts carry it — a call with 72 reconstructed parts printed the same two
-  sentences 72 times, which is how a real qualification comes to be skipped.
+- `summon-trace.ts` associates a named summon with a local host record.
+  The launch journal identifies supervised launches. In other records the
+  opening request identifies the requested role and a canary confirms the
+  protocol separately. Resumed transcripts with the same opener count once.
+  Provider-hosted activity that leaves no local record cannot be observed.
 - **Every Team read goes through `readBounded`, and that is the whole guard
-  (H-3004).** The inventory includes every `CLAUDE.md` and `AGENTS.md` found
+ .** The inventory includes every `CLAUDE.md` and `AGENTS.md` found
   walking up from a seat's cwd — files no roster entry names, in trees any agent
   on this machine can write — so the open is what decides, not a stat a later
   open could race. `O_NOFOLLOW` refuses a symbolic link, because the walk used
@@ -1320,38 +1050,23 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   Two ceilings sit above it. `MEASURE_BYTE_CEILING` bounds what one request
   pulls into memory. `TOKENIZE_WORK_CEILING` is the one that matters: a byte
   ceiling does not bound the tokenizer, because js-tiktoken's BPE merge loop is
-  quadratic in the UTF-8 byte length of a single chunk — so 16KB of one repeated
-  character costs 22s, 32KB of spaces 94s, and 256KB whose every run is 1KB
-  still costs 23s. `tokenizeWork` sums the squares of those chunks' byte
-  lengths, which is what the cost is proportional to (30-90ms per million,
-  across every shape measured).
-  **It gets the chunks by running the encoding's own pattern, and that is the
-  load-bearing part (H-3007).** The first version estimated them, splitting runs
-  on space, tab, CR and LF; the pattern's whitespace branch is `\s`, so 16KB of
-  U+3000 alternating with LF is one chunk where the estimate saw 8,000 runs of
-  one character. It passed, was counted, and held the member route 39s with
-  `/overview` blocked behind it. Any hand-written split has that failure mode one
-  Unicode class at a time, and measuring characters rather than bytes has it
-  again for CJK. Taking `patStr` off the encoder closes both: the bound is
+  quadratic in one chunk's UTF-8 byte length. `tokenizeWork` sums the squares
+  of the chunk sizes. It takes `patStr` from the encoder rather than guessing
+  where chunks split. The bound is
   computed over the same cuts `encode` makes. It is js-tiktoken's own internal
   field, so `chunkPattern` throws if a version stops exposing it, and a unit
   test asserts it is there.
   A file past either ceiling — or one the tokenizer throws on, which `<|endoftext|>`
   in any instruction file used to do — is reported `unreadable` with its byte
   count and the reason, never with a token count, so it cannot silently shrink
-  the total it belongs to. Both ceilings sit well clear of real configuration:
-  this installation's largest instruction file measures 41,272 against a ceiling
-  of four million, and all 23 encode in 33ms together.
-- **Both ceilings bound a FILE; the document gets its own pass (H-3011).** A
+  the total it belongs to.
+- **Both ceilings bound a FILE; the document gets its own pass.** A
   request waits for a document, and an installation's seat count multiplies
-  whatever the per-file ceiling admits — ward measured ten seats sharing six
-  worst-admitted files holding `/api/v1/team` 14.6s with `/api/v1/overview`
-  blocked 14.2s behind it, on every poll, past this surface's own 10s deadline.
+  whatever the per-file ceiling admits and can delay unrelated reads.
   `measurePass()` is threaded from `teamDocument` through every `seatContext`
   and does two things the per-file ceiling cannot.
-  It measures each unique path ONCE. `crew:AGENTS.md` is on all ten seats'
-  walks, so the live document was tokenizing it ten times a request: 24
-  inventory entries, 13 unique files. The key is `resolve`, which normalizes
+  It measures each unique path once even when multiple seats share it.
+  The key is `resolve`, which normalizes
   `.`, `..` and repeated separators without touching the filesystem —
   deliberately **not** `realpath`, which would collapse a symlink onto its
   target and let whichever a seat asked for first answer for both, serving a
@@ -1362,33 +1077,22 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   per file. Measurements take turns on `pass.turn` for that reason: `encode` is
   synchronous so concurrency bought nothing, and under `Promise.all` every file
   read `work` as 0 before any other had spent any — a budget nothing could
-  exceed. The budget is six worst-admitted files, which is where ward measured
-  1.4s; this installation's whole document is 361,534, a sixty-sixth of it, and
-  measures in 465ms including the one-time rank load. Past the budget a file is
-  `unreadable` naming the budget, never a token count.
-  The two halves are red-proved separately: without dedupe, ward's own shape
-  runs past the budget and the e2e case fires on the refusal; without the
-  budget, distinct worst-admitted files time the request out at 10s; without
-  either, both.
+  exceed. A file that exceeds the budget is reported as unreadable, not
+  given an estimated count. Tests exercise shared paths and the document
+  limit separately.
 - **The Team routes answer a failed read 500, like every other route.** They
-  read files, so they answer from a promise, which takes a throw out of
-  `serve.js`'s own handler catch — so `answer()` has to repeat that status
-  rather than choose one. It chose 503 at first, and a broken roster made
-  `/api/v1/team` disagree with `/api/v1/runtime` and `/api/v1/overview` about
-  what had gone wrong. The app's acceptance suite asserted against that
-  already; it lives in `@helmo/cli`, a workspace no proof of this page had
-  measured, so the root tally said 602/602 while the suite was red (H-3004).
+  read files asynchronously, so their rejection handler explicitly sends 500.
+  The composed CLI acceptance suite checks that all three routes agree.
 - **A seat is looked up with `Object.hasOwn`.** `roster.loops` and `PERIODS`
   are plain objects, so `/api/v1/team/members/__proto__` answered 200 with a
   phantom member and `?period=__proto__` dated the window to NaN and answered
-  503 instead of falling back (H-3004).
-- `capacity.ts` — plan capacity and runaway detection, pure (H-185), consumed
-  by the loop before subscription-provider runs (H-186). Metered providers
+  503 instead of falling back.
+- `capacity.ts` — plan capacity and runaway detection, pure, consumed
+  by the loop before subscription-provider runs. Metered providers
   retain the legacy dollar and transient-limit gates; declaring a provider
   `billing = "subscription"` makes its fresh plan bars the capacity gate.
-  It exists because a breaker metering *notional* dollars stopped a loop for
-  7h08m on a full backlog while both accounts had a third of their weekly
-  allowance spare (H-178, 2026-09-29). Three quantities it refuses to
+  Notional spend is not an availability signal for a subscription. The runtime
+  keeps three quantities separate and refuses to
   substitute for one another: plan capacity (the provider's own percent bars —
   the only one that says whether more work is possible), notional metered
   equivalent (token-log dollars — accounting, and the axis a runaway shows on),
@@ -1404,9 +1108,8 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   cost with the preceding five parseable iterations of the same loop on the
   same runtime and refreshes the same plan window to measure percentage-point
   movement. The cost-rate backstop applies
-  only at $5 or more: this clears the three confirmed $1.71-$2.55 transitions
-  from cheap queue passes to real builds while retaining the historical $5.17
-  blowout; the measured plan-point ceiling remains absolute. Runtime filtering
+  only at $5 or more so a small absolute cost cannot trip it on the ratio
+  alone. The plan-point ceiling remains absolute. Runtime filtering
   precedes the five-entry limit, so cheap Codex probes do not dilute a Claude
   baseline. Untagged history cannot establish a same-runtime baseline;
   known zero costs still count, and unknown costs are skipped. A trip writes
@@ -1440,8 +1143,8 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   from user scope, cwd or a copied command. Owns non-interactive
   flags, constitution injection (fail-closed), `cleanEnv()` (strips parent
   CLAUDE/ANTHROPIC/CODEX env — the auth-leak fix; don't weaken it) and
-  `sessionEnv()` over it (the seat's git committer identity, H-787 — the
-  variables rev SETS are `sessionEnvOverrides()`, separable because a spec
+  `sessionEnv()` over it. The actual overrides, including Git committer identity,
+  are in `sessionEnvOverrides()`, separable because a spec
   printed to stdout must never carry the caller's own environment), the session
   **process group**, per-session
   token metering, transient-API detection, and the strict MCP surface (sessions
@@ -1449,15 +1152,15 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   loop's actor identity in `env` — an `mcp_extra` server that wants to know who
   is writing gets it as a per-call parameter from the agent, or from its own
   `env` block in the loop's JSON, never from `HELMO_ACTOR`, which `cleanEnv()`
-  does not carry into the session, H-324): claude via `--strict-mcp-config`,
-  codex via the whole-table `-c mcp_servers={...}` override (H-479) — and that
+  does not carry into the session): Claude via `--strict-mcp-config`,
+  codex via the whole-table `-c mcp_servers={...}` override — and that
   override is argv, so an `mcp_extra` server's `env` block is `ps`-readable by
   every local user for the session's lifetime where claude's copy is a 0700
   scratch file; a loop that may run on codex must not carry a secret there
-  (documented in `examples/roster.toml`, H-1417). Codex
+  (see `examples/roster.toml`). Codex
   gotchas the adapter encodes, all verified on codex-cli 0.150.1: the prompt
   goes in on stdin (`exec -`) because argv is ps-readable and size-capped;
-  `--ignore-user-config` is always passed (H-520) — fleet behavior must not
+  `--ignore-user-config` is always passed — fleet behavior must not
   change when the operator tweaks `~/.codex/config.toml` (auth.json and
   session rollouts are unaffected); anything a run needs beyond the MCP table
   arrives as `-c` overrides from `[providers.<name>.config]` in the roster
@@ -1471,22 +1174,21 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   (openai/codex #19309), so results are gated on the event stream, and a
   failed run's tail carries a `rev: codex failed — exit N, turn …, error
   event: …` line even when the agent sent a final message, which used to
-  hide the reason entirely (H-2164); codex under
+  hide the reason entirely; codex under
   plan auth reports no dollar cost, so cost is notional from the roster's
   `[providers.codex.prices]` — absent prices, the burn breaker is blind to
   that provider and the token-log shows `cost_usd=?`.
-  Astra additionally needs a current CLI: 0.150.1 was rejected by the server;
-  Homebrew 0.153.2 passed a real Astra run on 2026-09-04 (H-892). Updating the
-  desktop app alone does not update the CLI Rev invokes.
+  Runtime invokes the CLI on its configured path. Updating a desktop app
+  does not update that CLI.
 
   Real agent CLIs are spawned asynchronously and their pipes are drained as
-  they run (H-387). Retention is capped at 128 MiB per stream: crossing that
+  they run. Retention is capped at 128 MiB per stream: crossing that
   bound terminates and reports a resource failure, while launch errors retain
   their OS code, nonzero exits remain child failures, and malformed/truncated
   wire output is named rather than mistaken for a clean run. Rev retries none
   of these automatically because the session may already have acted — except
   Claude's signal-ended and API-deadline cases, where that same fact argues the
-  other way (H-2071, H-1773).
+  other way.
   `claude --output-format json` writes its result only at exit, so a session
   group stopped mid-turn leaves no JSON and read as apparatus: the loop
   blocked and the claim went back as if nothing had run. `interruptedBy()`
@@ -1496,56 +1198,54 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   Truncation with no signal is still apparatus. codex and mock never had this:
   neither parses one JSON blob, so a signal there already reaches
   `res.status ?? 1` and classes as a failure.
-  **Every session is its own process group** (`SESSION_GROUP`, H-467). Without
+  **Every session is its own process group** (`SESSION_GROUP`). Without
   it the agent CLI shares the group of the loop and the supervisor above it, so
   anything that signals that group — launchd stopping the job, systemd killing
   the cgroup, a Ctrl-C or hangup on a shell-started fleet — lands on the agent
-  mid-turn. It died `rc=143` after its file writes and before its Helmo close,
-  and the next iteration met artifacts no ticket accounted for; twice against
-  ward, once against bosun, once against mason. Detached, the signal reaches
+  mid-turn. It can exit after writing artifacts but before recording them.
+  Detached, the signal reaches
   only the loop process. The cost is deliberate and worth naming: a SIGKILLed
   loop now leaves its session running to completion as an orphan — one
   session's tokens, spent finishing and closing its own work, which is the
   trade this bug was about. A journaled launch's replacement waits for that
-  orphan rather than running beside it (H-685, under the pool section). After a CLI returns normally, the shim terminates
-  background children still in that session group (H-1013); this cleanup is
-  unreachable when the loop is killed while awaiting its session, so H-467's
+  orphan rather than running beside it. After a CLI returns normally, the shim terminates
+  background children still in that session group; this cleanup is
+  unreachable when the loop is killed while awaiting its session, so the
   close-out protection against external group signals still stands. Mock
   sessions use the same async spawn as real CLIs, so drain tests
   exercise delivery of signals during a session. `test/shim.test.ts` proves both
   sides with real process groups.
 
-  **`sessionSpec()` is that composition as data** (H-1152), so a consumer that
+  **`sessionSpec()` is that composition as data**, so a consumer that
   is not a loop can run a seat's session without a second copy of the recipe.
-  Its one caller today is the Meetings room, where Arthur types instead of the
+  Its one caller today is the Meetings room, where the operator types instead of the
   queue: same cwd, same skills, same Helm surface, same model routing. Two
   things it does NOT do the way a loop does. The exported `env` is
   `sessionEnvOverrides()` only, plus `env_strip` as the rule for the rest — a
   spec goes to stdout, and `sessionEnv()` copies the fleet's whole environment.
   And the actor's session stamp is a required argument, never defaulted:
-  `rev:<seat>` is the seat stamp `seatDecide` reads (H-558), so a consumer that
+  `rev:<seat>` is the seat stamp `seatDecide` reads, so a consumer that
   signed by omission would make its Helm writes read as the loop's own hold.
-  Ward's H-1151 ruling names the meeting form: `meeting:<thread id>`.
+  Attended clients can use a distinct stamp such as `meeting:<thread id>`.
 
   **The one place that cost is not paid is the supervisor's drain escalation**
-  (H-1089). A redeploy drains; a loop mid-iteration defers its SIGTERM past
+ . A redeploy drains; a loop mid-iteration defers its SIGTERM past
   `drain_grace_seconds`; the supervisor SIGKILLs it — and the detached CLI
   reparented to init and kept working while the returning fleet spawned a
   SECOND session for the same seat, on the same ready queue, as the same Helmo
-  actor, in the same working trees. It happened to mason on 2026-09-07 and cost
-  H-1086 a trustworthy gate run. So the escalation now enumerates the loop's
+  actor, in the same working trees. Escalation therefore enumerates the loop's
   own session groups *before* the kill (after it, the children are init's and
   unfindable) and ends them: `sessionGroupsOf` / `endSessionGroup` in
   `shim.ts`. Only true group LEADERS are signalled — a child sharing its
   parent's group is skipped, because signalling that group would reach the loop
-  and the supervisor, which is the broadcast H-467 exists to prevent. Past the
+  and the supervisor. Isolating the process group prevents this broadcast. Past the
   grace the session has already had its finishing time; two seats is the worse
   failure. Proven in `test/supervisor.e2e.test.ts` — a mock that records its
   pid and outlives any grace must be gone once the drain completes.
 
 - `ladder.ts` — pure decision functions for the failure ladder (transient ≠
   failure ≠ apparatus). Unit-tested; change with tests.
-- `supervisor.ts` — the fleet (v1, H-18): one child process per roster loop,
+- `supervisor.ts` — the fleet: one child process per roster loop,
   respawn decided by `respawnDecide` in the ladder (halt sentinel → await
   clearance; healthy clean exit → fresh spawn; crash/short-lived → exponential
   backoff, BACKOFF sentinel). Drain = SIGTERM cascade. Each loop explicitly
@@ -1555,17 +1255,16 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   paths honor the pending drain too. Idle, parked, capacity, transient and
   throttle waits exit promptly rather than adding their wait to the drain.
   The top-of-loop `setImmediate` still gives queued signals a turn before a
-  new iteration (H-1109), including paths whose awaits resolve synchronously.
+  new iteration, including paths whose awaits resolve synchronously.
   Deferral used to rely on `spawnSync`; once real CLIs streamed asynchronously,
   the old handler instead exited immediately, orphaning the detached session
   beside the returning fleet. Synchronous mocks hid this failure. A wedged
   session is still bounded by `drain_grace_seconds`; the supervisor enumerates
-  and ends its detached group when killing the runner (H-1089). Group isolation
-  still protects sessions from external broadcast signals (H-467, above).
+  and ends its detached group when killing the runner. Group isolation
+  still protects sessions from external broadcast signals.
   Child stdout/err goes to state/<loop>/console.log; supervisor decisions to
   state/supervisor/events.log. 'supervisor' is a reserved loop name.
-  An installation may also opt this same poll into the narrow Good Plumb
-  intake-preparation adapter with `intake_preparation_origin` and
+  An installation may opt this poll into the intake-preparation adapter with `intake_preparation_origin` and
   `intake_preparation_checkout`. `intake-preparation.ts` signs outbound
   claim/heartbeat/failure/result requests with the macOS Keychain service
   `plumb-intake-executor-secret`, validates the occurrence identity and exact
@@ -1605,7 +1304,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   attempt back as retryable. Refused claims fail as not retryable; Git or
   network errors as retryable. Each non-idle pass is a `refinement-commit`
   event.
-- `refinement-preparation.ts` is the H-1523 preparation protocol adapter,
+- `refinement-preparation.ts` is the preparation protocol adapter,
   disabled by default in the supervisor. It consumes the separate signed
   `/api/refinement-preparation/*` contract. A claim carries one meeting's
   organization/project, directive version/content hash, submitted-feedback
@@ -1625,11 +1324,12 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   retains state, with Builder named in the content-free last-run record.
   `refinement-artifact.ts` supplies the concrete callbacks. The EXISTING intake
   poll invokes them only with `refinement_preparation_enabled = true`, the
-  existing intake origin/checkout, and all five explicit fields:
+  existing intake origin/checkout, and these explicit fields:
   `refinement_preparation_source`, `refinement_preparation_base_ref` (40 lowercase
   hex characters), `refinement_preparation_work_root`,
-  `refinement_preparation_sync_script`, `refinement_preparation_scan_script`.
-  Paths are absolute; the work root must be outside the source (including
+  `refinement_preparation_sync_script`, `refinement_preparation_scan_script`,
+  and `refinement_preparation_layout` (checkout-relative modules and prompt root).
+  Source, work root, and scan/sync paths are absolute; the work root must be outside the source (including
   real-path validation before artifacts). Incomplete enabled configuration
   refuses startup with a closed diagnostic. No defaults select a source or
   infer independent acceptance. Do not enable an unaccepted/unadopted snapshot;
@@ -1662,25 +1362,14 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   refusals map to protocol refusals, network ambiguity to owned recovery.
   No child stdout, credentials, provider body or client words enter status.
   The verify callback independently reads actual provider configuration.
-  Local integration runs the actual product builder/publisher and company
-  scanner/sync against disposable Git plus intercepted API/provider/keychain
-  access. Run `REFINEMENT_TEST_PRODUCT=<exact-product-checkout>` and
-  `REFINEMENT_TEST_PUBLISHING=<company-tools/publishing>` with runtime tests
-  `test/refinement-artifact.test.ts`; these integration cases are explicitly
-  skipped without both inputs. Give both as REAL paths, not a convenience
-  symlink into the company's home: the sync tool only acts when it is the main
-  module, and that check compares the argv path against a symlink-resolved
-  `import.meta.url`, so a linked path makes it exit silently without pushing
-  and the artifacts fail their remote-tip check instead. This proves local composition and recovery,
-  **not** live provider, deployed Durable Object, or publication authority.
-  Poll wiring, independent reviews/upstream merge and pinned runtime adoption
-  remain. No new roster setting, scheduler or live authority scope is enabled.
+  The integration test uses synthetic adapter modules, disposable Git, and
+  intercepted API calls. Installations test their own publisher separately.
 - A human answer reopens a Helmo ticket with `resolution: resume` regardless
   of whether its operational choice was resume, hold, or investigate. The
   supervisor clears `BLOCKED` only when `last_answer.chosen_option` is the
   `resume` choice (or the dashboard's `resume — rationale` recommendation);
-  ticket lifecycle state alone is not process-control authority (H-1320).
-- `redeploy.ts` — activating rev's own committed, tested fix (H-1046). A loop
+  ticket lifecycle state alone is not process-control authority.
+- `redeploy.ts` — activating rev's own committed, tested fix. A loop
   that lands one cannot restart the fleet from inside its own iteration, so it
   writes a REDEPLOY sentinel (`rev redeploy --ticket <id> --reason ...`); the
   supervisor honours it at its next poll with an ordinary drain, then exits
@@ -1691,7 +1380,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   just happened, never a fresh ask — the new supervisor clears it before any
   poll can read it, which is what stops a redeploy looping forever, and notes
   the landing on the requesting ticket. That note is best-effort by design, and
-  a **closed ticket is the ordinary case, not a fault** (H-1118): the loop that
+  a **closed ticket is the ordinary case, not a fault**: the loop that
   asks finishes its close-out during the drain it asked for, so it is done by
   the time a supervisor is back to write, and Helm rightly refuses writes on a
   terminal ticket. So the status is read first and a terminal one logged as
@@ -1706,29 +1395,22 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   put noise in the human's queue to record a success. Asking mid-work
   is safe because the drain's SIGTERM to the requester's own driver is deferred
   past the in-flight iteration like any other, so the restart lands after the
-  iteration ends with its run-end and metering intact. Measured on the live
-  fleet: ask 02:19:59Z, drain 02:20:38Z (the next poll), the last straggler's
-  iteration held it to 02:28:54Z, fleet back 160ms later.
+  iteration ends with its run-end and metering intact.
 - `service.ts` — reboot resilience: launchd plist (KeepAlive on crash only —
   a drain exits 0 and stays down) / systemd user unit. Units embed
   install-time PATH and REV_HOME because service managers strip env. Bound
   definitions also carry `HELMO_BINDING`; the stable launcher sets
   `HELMO_REQUIRE_BINDING=1` before handing over to a selected release.
   **The service identity is the resolved Rev home** (`serviceLabel()`,
-  `systemdUnitName()`, H-2210 then H-2452). It was the constant `dev.rev`, and
-  that one string is also the plist filename and the bootout/kickstart address —
-  so two fleets under one login fought over one job and one file, and the second
-  install silently replaced the first. H-2210 derived it from the home's
-  basename, which was still one identity for many installs:
-  `/tmp/customer-a/.rev` and `/tmp/customer-b/.rev` are both `.rev`. Redirecting
-  `HOME` does not separate them either — a plist *filename* lives under `$HOME`,
-  but launchd's namespace is the uid's (`gui/<uid>/<label>`), so two installs
-  under one account share one bootout and kickstart address whatever `HOME`
-  says. Hence:
+  `systemdUnitName()`). A constant label causes same-user installs to share
+  a service address and potentially replace each other. A label based on just
+  the basename also collides for homes such as `/tmp/customer-a/.rev` and
+  `/tmp/customer-b/.rev`. Changing `HOME` does not change launchd’s user-level
+  service namespace.
   - A **conventional home** keeps the label it is already bootstrapped under,
     by rule and not by name: a direct child of the **account's** home directory
     called `.rev` or `.rev-<suffix>` cannot collide with another such home.
-    `~/.rev` → `dev.rev`, `~/.rev-gp` → `dev.rev.gp` and systemd `rev-gp`. This
+    `~/.rev` → `dev.rev`, `~/.rev-sample` → `dev.rev.sample` and systemd `rev-sample`. This
     must hold whether `REV_HOME` is unset or explicitly the default, because the
     installed plist exports `REV_HOME=~/.rev` back to the process.
   - **Anywhere else** the label carries eight hex of a SHA-256 of the resolved
@@ -1759,16 +1441,15 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   refuse when its `REV_HOME` is a different installation's (`definedHome()`,
   `assertOwnService()`), naming both homes and the way out; the `rev service`
   CLI prints that refusal as an error rather than a stack trace. A definition
-  carrying no `REV_HOME` reads as unowned, which is what keeps a pre-H-2210
+  carrying no `REV_HOME` reads as unowned, which keeps a legacy
   install upgradeable.
   **Migration.** A non-conventional home's label gains its digest, so a service
   installed under the old basename-only name is still on disk and still loaded.
   `serviceInstall` retires it (`legacyServiceLabel()`, `retireLegacyService()`)
   — but only when that definition names *this* home, which is what makes the
   removal this installation's own business rather than a guess. Conventional
-  homes are unaffected: `~/.rev` and `~/.rev-gp` compute the same labels they
-  always did, verified against both live plists.
-  **A pinned definition names a launcher, never a release** (H-2511). A
+  homes keep their existing labels.
+  **A pinned definition names a launcher, never a release**. A
   definition is written once and nothing rewrites it, so the path it carries is
   frozen at install time. It used to be `process.argv[1]`, which under a release
   selection is a `cli.js` *inside* a release directory — so after `rev release
@@ -1807,19 +1488,19 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   `stalePinnedService()` finds it and `rev release upgrade|rollback` says so,
   where the promise is made, rather than leaving it for launchd.log.
   systemd gets `KillMode=mixed` and a timeout longer than rev's drain, so a stop
-  signals the supervisor rather than every process in the cgroup (H-467).
+  signals the supervisor rather than every process in the cgroup.
   launchd is different: it clamps `ExitTimeOut` at 60s even when the plist asks
-  for 660s (measured on Darwin 25.6, H-877). Its bootout/reinstall path is
+  for a longer timeout. Its bootout/reinstall path is
   therefore a hard stop after the largest available 60s window. Installation
   waits until that job has actually released its label before bootstrap, and a
   failed bootstrap restores the prior definition and job. The detached
   session process group is what lets an agent finish and close its work. Use
   `rev stop` when the whole machine must drain gracefully before service work.
-- `build.ts` — **what did this process load?** (H-2489). `snapshot()` reads a
+- `build.ts` — **what did this process load?**. `snapshot()` reads a
   code directory as it is now; `loaded()` holds what the running process read
   at startup; `compare()` says whether they are still the same bytes. See "What
   built `dist`, and what is RUNNING it" below — the two are never one claim.
-- `install.ts` — **which installation is this command about?** (H-2473). The
+- `install.ts` — **which installation is this command about?**. The
   shared core deed is checked before any Runtime command reads roster,
   control, release or service state. Repair commands skip release coherence,
   but never the deed's name/control/service fence.
@@ -1849,10 +1530,8 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
     *changes* the target: `REV_HOME` does that, and the flag is how you say you
     meant it.
   - **The assertion is made at the door, for every command including reads**
-    (`assertInstallation()`, called in `cli.ts` before the switch). It was a
-    parameter of `requireTarget()` until H-2526, which meant it held only where
-    a handler remembered to pass it — and the read surfaces, which are exactly
-    where a script puts an assertion, returned before reaching it and exited 0.
+    (`assertInstallation()`, called in `cli.ts` before the switch). This includes
+    reads that never invoke a mutation handler.
     One check before the switch is the same discipline as the `UNPINNED` list:
     a surface added later cannot forget it. It reads the target `unchecked`, so
     the two escapes from a broken selection stay reachable while still being
@@ -1870,7 +1549,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   - `bin/gp-rev.js` deletes an inherited `REV_LABEL`: it fixes the home, so the
     name must come from the home. Without that, a crew session running `gp-rev`
     would be refused every mutation it asked for, correctly.
-- `release.ts` — **changing which release an installation runs** (H-2493).
+- `release.ts` — **changing which release an installation runs**.
   Upgrade and rollback also durably rewrite a supplied installation deed's
   `release`; their unchanged path repeats that maintenance, so an interruption
   between the selection and deed renames is repaired by rerunning the command.
@@ -1913,20 +1592,13 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
     `UNPINNED` at the top of cli.ts and nowhere else — a handler passing
     `requireTarget` its `'unchecked'` argument never reaches that argument if
     the module gate stopped it first, which is exactly how `install remove`
-    shipped unreachable (H-2522).
+    shipped unreachable.
   - It changes one file and restarts nothing: a running process keeps the code
     it loaded. The command sends the operator to `release activate`, never to
     the outgoing CLI's ordinary redeploy or service-start paths.
-- `release-intent.ts` — **a release write has to say what it is for** (H-3376).
+- `release-intent.ts` — **a release write has to say what it is for**.
   `upgrade`, `rollback` and `activate` move the code an installation runs next,
-  and until now nothing in the product asked why. On 2026-10-21 two stray words
-  in a doctrine sentence became shell command substitutions inside an
-  autonomous loop iteration, and `rev release rollback` ran twice against the
-  live selection (H-3374). The two cancelled and nothing was damaged; a lone
-  `activate` would not have cancelled, and the substitution swallowed stdout so
-  no transcript showed any of it. H-3374 closed the quoting ACCIDENT with a
-  harness hook — which is config a session can be launched without. This closes
-  the CAPABILITY, in the product.
+  so require a recorded reason for unattended release changes.
   - **An attended run answers the question by being attended**; every other run
     must pass `--ticket <id>`. Attended is measured twice because either
     measurement alone is wrong: stdin is a terminal (the one thing separating a
@@ -1939,7 +1611,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
     deliberate acts that name themselves in a transcript. What happened here
     was named nowhere, which is the whole defect.
   - **The ticket is checked for shape and against no store.** Verifying it would
-    put the repair behind the fault (H-2493): these three verbs are the only way
+    put the repair behind the fault: these three verbs are the only way
     out of a broken selection, so the gate has to hold when everything else in
     the installation is down. The refusal says so, because an operator mid-repair
     needs to know the flag is not another thing that can fail.
@@ -1949,11 +1621,11 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
     cannot tell a run what it would have changed, and a verb added later cannot
     be dispatched without being gated. The guard class this replaces lived as an
     argument each handler passed, and held only where its author remembered
-    (H-2526). `--ticket` is consumed at the cli.ts door beside
+   . `--ticket` is consumed at the cli.ts door beside
     `--installation`, so `release upgrade --ticket H-1 <dir>` cannot hand the
     flag to the verb as its release directory, and `redeploy` reads the same
     one value. `status` is a read and is never gated.
-- `deployment.ts` — **the durable activation record** (H-2572), stored as
+- `deployment.ts` — **the durable activation record**, stored as
   `activation.json` beside the release selection. Built, published, selected,
   activating, running, failed, and rolled-back are distinct; every record
   carries exact component refs, effective installation identity and an owned
@@ -1964,13 +1636,13 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   identity and PID liveness, and keeps activation recovery visible even when
   the selection is unreadable. Activation code writes running only after its
   process probes supply their loaded refs, identities and identity write/readback.
-  `rev release activate` (H-2571) is the supported write path: it records
+  `rev release activate` is the supported write path: it records
   `activating`, reuses the redeploy sentinel so the current iteration closes
   before the bounded supervisor drain, and lets only the replacement supervisor
   record `running`. The detached restart watch records `failed` and recovery if
   no supervisor returns; identity conflicts refuse at the CLI door before any
   activation record or sentinel is written.
-  - **A restart is not a failure, and the record has to be told** (H-2985).
+  - **A restart is not a failure, and the record has to be told**.
     Nothing reconciled the receipt when launchd restarted the supervisor on its
     own, so it went on naming a dead pid, status read that as `NOT RUNNING`, and
     the recovery line it printed told the operator to roll back off a correctly
@@ -1979,21 +1651,17 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
     `recordRestart` closes the gap at the source: a supervisor starting outside
     an activation re-attests its own evidence, gated on `loadedFromRelease` —
     the loaded directory under `<release>/<component>/…` and that component's
-    selected commit, never a configured ref and never a dirty stamp (H-2432).
+    selected commit, never a configured ref and never a dirty stamp.
     `describeDeployment` is the second half for a record nobody re-attested: it
     reads the supervisor's `RUNNING` marker through the same predicate and the
     same liveness rule (`markerObservation`, shared with `sentinels.ts` so the
-    recycled-pid defence of H-154 is not written twice), and prints `RESTARTED`
+    recycled-PID check is not written twice), and prints `RESTARTED`
     rather than a false failure. Recovery prints only when something is wrong.
   - **A release that starts cannot assume its consumers moved with it**
-    (H-3103). Activation changes one file and restarts one process, so every
+   . Activation changes one file and restarts one process, so every
     entry point named by its full release path is still pointing at the release
-    being left. On 2026-10-09 the supervisor activated 2026.10-18 while
-    `roster.toml` still named 2026.10-17's Work CLI and MCP server: all five
-    loops launched, then failed every Helmo read as an incoherent release set,
-    four wedged, and the installation stayed that way for sixteen hours while
-    the record said `running`, liveness was up and `/health.json` was ok. None
-    of those three asks whether the consumers agree with the selection.
+    being left. A release can start while a consumer still points at the
+    old entry point.
     `releasePinProblems` (release.ts) does, and the supervisor refuses the
     start before anything reports `running`: it names every disagreeing path,
     the release each one is on, the file to edit, and exits 0 so the service
@@ -2008,17 +1676,17 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
     paths this process reads itself. The wider hand-written consumer set (two
     launchd argv, three desk and seat MCP configs, the operator's shell alias —
     three file formats, three of them outside any repo) is instance data no
-    release can reach, and `crew:tools/estate/release-pins.mjs` is what sweeps
+    release can reach, and installation-side checks is what sweeps
     it both directions.
 - `remove.ts` — **the one command that deletes an installation's records**
-  (H-2512). `rev install remove [--confirm]`. Every other removal rev has keeps
+ . `rev install remove [--confirm]`. Every other removal rev has keeps
   the data: `rev service uninstall` takes the definition and leaves the store,
   the controls and the selection byte-for-byte. That left the
   independent-installations contract with a line nothing could satisfy — the
   spec asks a release to prove that "uninstall of A, deleting only A's data,
   leaves B's store and controls untouched" — and the only removal an operator
   had was a hand `rm -rf` in a shell carrying the other installation's
-  `REV_HOME`, which is the H-2431 shape with no product refusal in the way.
+  `REV_HOME` without needing a separate product-side exception.
   - **It is a separate verb, not a flag.** `rev service uninstall --also-data`
     would make the difference between keeping and deleting every record a word
     someone can miss. The two removals are distinguishable at the command line.
@@ -2030,17 +1698,13 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
     for a parent dedicated to one installation (`/srv/installs/alpha/.rev` beside
     `/srv/installs/alpha/.helmo`, the shape the fixture proves) and wrong for the
     layout this product calls conventional: `~/.rev-b` beside `~/.helmo-b` makes
-    that parent the ACCOUNT HOME, so every path under `~` read as ours. Ward
-    found it in the H-2542 clearance, and the plausible route in is `cp -a ~/.rev
-    ~/.rev-b`, which brings `roster.toml` and its `helmo_db = ~/.helmo/helmo.db`
-    with it — the first installation's records, named by the second, inside the
-    boundary (H-2544). So a conventionally NAMED home gets a named set instead:
-    itself plus the Helmo family's homes beside it carrying the same tail
+    its parent the account home, which must not count as installation-owned.
+    A conventional home instead gets a named set: itself and the Helmo homes beside it carrying the same tail
     (`conventionalTail`, exported from service.ts because it is the same
     uniqueness the label rests on). A tail beginning `-roadmap` at a name
     boundary is reserved: `.helmo-roadmap[-…]` is another installation's
     roadmap home, so removal never pairs it as this installation's Helmo home
-    (H-2553). The name, not the location, decides — so
+   . The name, not the location, decides — so
     `.rev-a` and `.rev-b` are separate wherever they sit, and the rule is
     provable in a tmpdir rather than against the real account home. Any other
     name keeps the enclosing directory, because there is nothing to pair with;
@@ -2062,7 +1726,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
     being sound would leave an installation that can neither run nor be
     removed. That takes BOTH halves — the `'unchecked'` argument here and the
     `install` entry in cli.ts's `UNPINNED`. It shipped with only the first, so
-    the exemption was unreachable until H-2522.
+    the exemption applies to this path.
   - **A liveness read must not create what it reads.** `occupiedPid` goes
     through `stateDir`, which `mkdir`s — so asking it of an already-removed
     installation rebuilt that installation's Rev home, and the next plan had
@@ -2072,8 +1736,8 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
 - `sentinels.ts` / `config.ts` — sentinel files + roster loading. A loop's
   optional `skills = [...]` (paths) are appended whole to its constitution at
   spawn — how a Drive-touching loop carries crew `skills/file-stewardship.md`
-  (H-247); a missing skill fails the session closed like a missing constitution.
-  Providers (H-479): `[providers.<name>]` is an adapter plus the operator's
+ ; a missing skill fails the session closed like a missing constitution.
+  Providers: `[providers.<name>]` is an adapter plus the operator's
   tier→model table (and prices) — the machine copy of crew
   `skills/model-selection.md`; model names live in the roster, never in rev's
   code, so name churn is a roster edit. A loop says `provider` + `tier`
@@ -2102,14 +1766,12 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   reconstructing authority from current workflow state.
 - `view.ts` — read-only machine dashboard at :4500; `/health.json` is the
   machine-readable snapshot (loop states, usage) for aggregators like the
-  estate health page (crew tools/health, H-627) — consumers read it rather
+  estate health page (installation-side tooling) — consumers read it rather
   than re-deriving sentinel truth. `cli.ts` — run / status /
   stop / resume / pace / service / tail. `rev run`/`rev stop` with no argument
-  mean the whole machine (Arthur's ruling: the operator starts the machine,
-  not a named worker). `bin/gp-rev.js` is the Good Plumb operator entrypoint:
-  it fixes `REV_HOME` to `~/.rev-gp` before loading that same CLI, so every
-  verb stays shared while neither a shell override nor remembered flag can
-  cross estates. `command-name.ts` resolves the invoked name once for every
+  apply to the whole roster. Installation-specific wrappers may fix their
+  Runtime home before calling the shared CLI. `command-name.ts` resolves the
+  invoked name once for every
   caller-facing next command, including calls dispatched by the `helmo` front
   command; installed binary paths, service labels and `rev:` process log
   prefixes keep naming the actual runtime. Its displayed commands and roster
@@ -2124,49 +1786,23 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
 - The release CLI fixture clears inherited `INSTALLATION_RELEASE` and product
   identity/store variables before applying explicit fixture overrides, and its
   `HOME` is the disposable parent of `REV_HOME`. Redirecting `REV_HOME` alone
-  leaves an inherited absolute selection writable (H-2579). The regression
+  leaves an inherited absolute selection writable. The regression
   runs an unpinned command beneath a disposable pinned parent and requires the
   parent's selection to remain byte-for-byte unchanged.
-- **`npm test` runs two test files at a time, not eight (H-1347).** Vitest's
+- **`npm test` runs two test files at a time, not eight.** Vitest's
   default is `availableParallelism() - 1`, and this suite's parallel unit is
-  not a worker, it is everything a worker spawns: the five e2e files each
-  drive a real supervisor, real loops and a real Helm store. The cap is free
-  — measured on 159cb11, a quiet-ish machine, 225/225 green each time:
-  workers 8 → 83.8s wall / 111s CPU, 2 → 83.3s / 105s, 1 → 145.3s. Wall time
-  here is set by the slowest single file (`loop.e2e.test.ts`, ~80s), not by
-  how many run beside it, so two costs nothing and one costs a minute. What
-  the cap buys is resident weight: peak vitest processes 10 → 6.
+  not a worker alone. Each end-to-end worker can spawn a supervisor, loops,
+  and a real disposable Work store. The cap bounds how many such trees can
+  compete for resources while still allowing the longest suites to overlap.
 
-  Do not read that as the cure for a red CI run. On 2026-09-13 this suite
-  read red in CI with nothing wrong in it — both attempts failed, the first
-  killed at the runner's 600s cap and the retry failing seven tests, every
-  one a timeout and every one absurd (a 5s budget reported at 106000ms, a
-  450ms test at 106251ms). The same commit passes in 84s here. It was the
-  machine: that night `connectors` took **971s** for a build and a typecheck,
-  a step with no fan-out at all, and four of six repos ran red or flaky. The
-  cap bounds what this suite asks for; it cannot make a starved box compute.
-  What ends that class of red is CI not reading a machine already carrying
-  the live fleet — H-1352.
-
-  One red-under-load case was neither slowness nor a starved box. The
-  resume-failure case in `supervisor.e2e.test.ts` (H-1038) failed only on a
-  busy machine, and giving it more time made it worse: with its wait budget
-  raised from 20s to the whole 60s of the case it still timed out, at 55s
-  instead of 25s. It was racing, not waiting. The supervisor calls a resume
-  healthy once the restarted child has stayed alive for `min_uptime_seconds`,
-  and the fixture set that to 1s — while the loop under test needs two failed
-  runs and the burn breaker to die, a couple of seconds out. Idle, death won
-  and the case passed; loaded, liveness won, the resume was recorded healthy,
-  and the failure return the case asserts never came. The cure was fixture
-  shape, not budget: that case sets `min_uptime_seconds = 20` and now passes
-  at three times the load that broke it (H-1419). The healthy path can also
-  lose the race to an agent: bosun closed H-2152 from the answer before the
-  supervisor's min-uptime check, and Helmo refuses every write to a terminal
-  ticket, so completion retried and failed every poll for as long as the
-  supervisor ran. `completeAnsweredResume` now reads the status first and stands down
-  on a closed escalation (H-2164). So when a case is red only
-  under load, ask first whether it is waiting on something slow or racing
-  something fast. A timeout raised on a race only buys a longer red.
+  Limiting concurrency reduces resource use, but does not address a race.
+  A busy machine can expose a race between a restarted child meeting
+  `min_uptime_seconds` and the failure breaker ending the loop. The resume
+  failure test sets a minimum uptime long enough that the breaker wins.
+  An agent can also close an escalation before the supervisor records a
+  healthy resume. `completeAnsweredResume` checks for a terminal ticket
+  and skips the completion write. When a test fails only under load,
+  distinguish slow progress from a competing event before raising its timeout.
 - `node dist/cli.js routing` previews working-model selection without starting
   work. `usage --poll` refreshes Claude remotely and Codex from local rollouts.
 - `status` independently reads the complete ready backlog reserved to each
@@ -2181,7 +1817,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   ready work only beside a live eligible worker that is free: one carrying a
   launch (its session running, or this loop process between admission and the
   session's recorded end) has that work queued behind it. An unanswered claim,
-  an idle worker and an ended session's residue count as free (H-2905).
+  an idle worker and an ended session's residue count as free.
 - `node dist/cli.js trace H-n@installation` is the read-only exact-key
   diagnostic across Runtime launch journals and Work history. It requires a
   qualified ticket reference, emits closed metadata only, and keeps observed,
@@ -2198,7 +1834,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   coverage reading for every entry path, or one seat's. It exits non-zero when
   any path is `stale` or `error`, so whatever runs it learns the finding
   without reading the JSON. `--no-inventory` drops the tokenized per-file
-  measurement; the whole fleet with it measures ~2s here.
+  measurement.
 - `node dist/cli.js summons [--since <date>] [--limit <n>] [--root <path>]`
   lists the named summons this installation can see, each with the basis for
   its role claim, whether the protocol was performed, and every record of the
@@ -2219,15 +1855,14 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   With `--at <call>`, `--changes` or `--find <text>` the same command answers
   as the operator read surface instead: the parts of one call's context with
   their origins, the timeline of what entered and left, or where a string came
-  from. `--changes --notable` keeps only the calls with something to report
-  (three of 132 in one real session). `--chars <n>` and `--full` set how much
-  of each part comes back — the default is a bounded preview, because a 132-call
-  session's parts are the 30MB the JSON reading already was. `--json` hands over
+  from. `--changes --notable` keeps only calls with changes to report.
+  `--chars <n>` and `--full` set how much of each part comes back. The default
+  is a bounded preview so large sessions stay readable. `--json` hands over
   the structure. Two questions at once is refused rather than answered as one,
   and a call the session never made is refused with the range it did.
   `--verbatim` (with `--json`, and on `--at` or `--changes`) is the FULL-DATA
-  export an audit reads rather than the reading an operator reads (R-56,
-  H-3818). Every other field here is a rendering: a part's `text` prints an
+  export an audit reads rather than the reading an operator reads. Every other
+  field here is a rendering: a part’s `text` prints an
   image block as `[image]` and a tool call as a JSON line, a tool is three
   fields of its schema, and the codex instructions are the world_state keys
   that are prose. `--verbatim` adds, alongside them and without replacing
@@ -2244,12 +1879,8 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   content block clipped at the preview length is a rendering again — and it is
   refused without `--json`, because the terminal rendering has nowhere to put
   it and a flag that is silently a no-op is worse than one that says so.
-  Cross-checked against the host records independently of this reader on one
-  run per harness: 50/50 retained blobs and 17/17 tool definitions byte-equal
-  on a claude call of 122 parts (the other 72 are reconstructed, each carrying
-  its payload, its `via` transcript uuids and its measured caveat), and 82/82
-  recorded response items plus 42/42 replacement-history items byte-equal on a
-  codex call of 124.
+  The tests compare the exported payload with the corresponding host record
+  fields and keep reconstructed content distinguishable from retained content.
   `parts[].segments` is carried whatever the view too, and for a different
   reason: it is not content but STRUCTURE — a part's content blocks as the host
   wrote them, each with its own serialized size — and a part is often a bundle
@@ -2276,23 +1907,15 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   per-call account: inputs, bytes and DISTINCT sources per kind, which is what
   separates one file read forty times from forty files, and the terminal
   reading prints it above the parts.
-  Cross-checked by `crew:agents/mason/workspace/scripts/h3818-acquired-crosscheck.py`,
-  which re-derives the join from the record and shares no code with the
-  reader — its field table and its argument-set rule are RESTATED there, so
-  the two drifting reports a mismatch rather than agreeing by construction.
-  158 acquisitions and the per-call account agree with 0 disagreements over
-  three records: a 160-call mason run, a 21-call bosun run and an 11-call
-  codex rollout.
+  An independent cross-check should derive the join from the same record
+  without importing the reader's field or argument rules.
   Note the default reading is otherwise unchanged, and deliberately: an
   operator's terminal has no use for a second copy of every part, so
   `payload`, `definition`, `state` and `call_params` are all null without the flag — and
   codex's `gaps` NAMES the world_state keys it is not rendering whatever the
   view, so a reader who never passes `--verbatim` is still told they exist.
-  ONE NORM FOR AN AGENT RUNNING THIS, not a code rule (ward, H-3750): the
-  command stores nothing, but an agent running `--full` or `--find` puts the
-  record's content into its own transcript, and anything it quotes into a
-  ticket or a commit becomes a store. A sweep or a loop reports states, counts
-  and labels — never the text.
+  Full and search output can contain retained session content. In shared
+  summaries, report states, counts, and labels without copying that content.
   Note the dev tree cannot drive this command against a pinned installation:
   the release-coherence gate refuses before any projection runs. `env -u
   INSTALLATION_RELEASE node packages/runtime/dist/cli.js …` is the read-only way
@@ -2303,17 +1926,16 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   evidence ref per item that is itself a `context-trace --record <path> --at
   <ordinal>` command, so a figure drills straight down to the content behind
   it. No seat argument reads every configured one, including the seats that ran
-  nothing. The window defaults to the last seven days INTERSECTED with the R-56
-  cohort start (`COHORT_START`), because runs before it were launched by
-  releases whose context composition this report cannot vouch for; `--from`
-  takes a wider historical read deliberately and says so in `window.basis`.
+  nothing. The window defaults to the seven days ending at `--to` (or now).
+  Use `--from` to select a different starting point. The report names explicit
+  bounds in `window.basis` and reports missing records as gaps.
   Either bound is REFUSED by name if it is not a readable instant — one stderr
   line, exit 1, nothing on stdout. An unparseable bound is NaN and every
   comparison against NaN is false, so a mistyped `--from` used to drop the
   lower bound and report the whole journal at exit 0, and a mistyped `--to`
-  threw a RangeError at the operator (H-3817).
-  `seats[].runs` is the population as a MANIFEST rather than a count (R-56,
-  H-3818): every launch in the window with its state, its reason where it has
+  threw a RangeError at the operator.
+  `seats[].runs` is a manifest rather than a count: every launch in the window
+  with its state, its reason where it has
   one, and the record it was joined to. `population` is these rows counted,
   and a count is not reachable — a consumer going from "30 read" to the thirty
   records had to rebuild the journal join itself, which is the bespoke
@@ -2336,61 +1958,35 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   one file as two sources. `null` rather than an empty roll-up when it was
   not asked for: zero inputs is a measurement and "nobody measured" is not.
   Off by default because it reads every call of every record where the rest
-  of the report reads each record's first; on the 52-run cohort of
-  2026-10-30 that is ~3.5s for the whole fleet.
+  of the report reads each record's first.
   `runs_joined` is always read against `runs_total`, never against itself,
   and `runs_refused` names the read runs whose own export refused — a
   denominator of the runs that happened to parse reads as completeness, which
   is the failure this whole report is shaped against. Acquisitions come only
   from runs that were READ: a running, unjoined or unreadable run fetched
   what it fetched and none of it is here, and the cohort gap list says so.
-  Over the 52-run cohort of 2026-10-30 (50 read): 1,340 acquired inputs,
-  5,639,483B, 964 distinct sources — 788 command results at 2,125,724B from
-  753 distinct commands, 194 ticket reads at 2,012,718B from 72 distinct
-  tickets, 217 queries at 1,017,091B from 48 distinct filter sets (the
-  heaviest single source on the fleet is `assignee=bosun`, 35 calls and
-  316,085B), 80 file reads at 432,151B, 61 searches at 51,799B.
   Two figures on each kind row say how far to trust its `sources` count, and
   both were previously only reachable by arithmetic across two lists.
   `unnamed` is the part of the kind that named NO source — the calls whose
   arguments are content rather than an identity. It ADDS across the seats in
   the merge, unlike `sources`, because an input that named nothing belongs to
   one call of one run of one seat and there is nothing for two seats to share.
-  On the 87-read-run cohort of 2026-10-30 it is 20 inputs and 19,814B, 0.17% of the fetched
-  bytes, every one of them a write carrying a long body or ref over
-  `ARGUMENT_SET_CHARS` — the bound working, not a gap.
   `singletons` is the distinct sources this scope saw EXACTLY ONCE, and their
   bytes: how much of `sources` is a grouping and how much is a tail. It
-  differs by kind for an honest reason — a shell command run once genuinely is
-  one source, so `command` reads 1,524 of 1,550 and that is correct, while a
-  query that repeats should not. Like `sources` it is RECOMPUTED for the
-  cohort rather than added: a source each of two seats fetched once is two
-  inputs in the merge and no longer a one-off.
-  Cross-checked by `crew:agents/mason/workspace/scripts/h3818-cohort-crosscheck.py`,
-  which opens each record itself and derives the acquisitions a DIFFERENT way
-  — the record's distinct results, rather than the reader's walk of the call
-  chain counting an input in the call that added it — and agrees on inputs,
-  bytes, distinct sources and run counts for all five kinds. Note what that
-  check had to get right to agree: a part's bytes are the WHOLE result block
-  on claude (`type`, `tool_use_id`, `is_error` were in the context too) and
-  the whole item payload on codex. Measuring only the content reads 2-4%
-  light, which looked like a reader defect until both sides were printed.
-  Every item also carries the R-56 audit classification (revision 652,
-  H-3818): `categories`, `supplier`, `supplier_basis`, `entry`,
-  `entry_trigger`, `control`. A category is not a property of the content — it
-  is the SUPPLIER crossed with WHERE the item entered, which is why
-  `categories` is a set and not a field: `1` ours at startup, `2` theirs at
-  startup, `3` what the agent fetched, `4a` theirs mid-run, `4b` ours mid-run.
-  A source that enters both ways across a cohort carries both, because R-56
-  says in as many words that "the same logical source may enter through
-  different routes on different runs", and a row that had to pick is where
-  this would start being wrong. `unknown` is its own member for the reason
-  zero is not unknown anywhere else here.
-  Supplier and entry are kept APART on purpose — "a harness loading our
-  profile does not turn it into somebody else's content" — so our PROFILE.md
-  reads `us content, entered by host_injection`. Every `supplier_basis` names
+  varies by kind. Recompute it across the cohort rather than summing it:
+  once per seat is not once across all the seats.
+  For an independent cross-check, derive acquisitions from distinct results
+  rather than from a call-chain walk. Count each full result block or item
+  payload, not only its text. Compare inputs, bytes, sources and run counts
+  by kind. The audit classification records `categories`, `supplier`,
+  `supplier_basis`, `entry`, `entry_trigger` and `control`. A source can
+  enter through multiple routes, so categories are a set. Unknown is
+  distinct from zero.
+  Supplier identifies who provided content. Entry identifies how it arrived.
+  An installation-owned profile can enter by host injection.
+  Every `supplier_basis` names
   a fact the read can point at, and there is no value meaning "assumed":
-  `configured_source` (matched R-45's configured source by content),
+  `configured_source` (matched a configured source by content),
   `launcher_shape` (Rev's own iteration prompt, which this installation
   composes), `configured_server` (the tool's `mcp__<server>__` namespace is a
   server this installation registers — read from `mcpServers()`, the shim's
@@ -2421,32 +2017,12 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   Three readings of one mass, and adding any two double-counts: the acquired
   item rows group the fetched bytes by SOURCE, the roll-up groups them by
   KIND, and the residue account groups a call's context by CHUNK.
-  Cross-checked by `crew:agents/mason/workspace/scripts/h3818-category-crosscheck.py`,
-  which restates each rule against the record rather than importing it — the
-  namespace rule read out of `roster.toml` and the seats' own `mcp_extra`
-  files, a tool's timing from the shapes its calls point at, an acquisition's
-  arrival call from the request chain's `tail` where the reader diffs
-  consecutive contexts. 1,922 checks, 0 disagreements; and the check itself is
-  not vacuous — mutating `toolOrigin` to call every tool the host's reddens
-  148 of them, mutating `arrivals` to one per run reddens 105.
-  **A standing limit of the shape vocabulary, found by this reading and since
-  narrowed.** A chunk takes ONE shape label for whatever its named sources did
-  not account for, and a part can carry several things: measured on the
-  2026-10-30 cohort, claude's first user part carries the host's
-  `<system-reminder>` wrapper, the repository instruction file and Rev's own
-  iteration prompt as three content blocks of one part. CLAUDE.md got its own
-  row because it can be matched against the file on disk; the iteration prompt
-  has no file to match, so its bytes sat under "harness system reminders" and
-  two of our category-1 startup inputs read as one of theirs on that harness.
-  That is now REPAIRED by the seam split above (`QueryPart.segments` and
-  `ITERATION_PROMPT_SEAM`): the part is cut at the seams the host made
-  legible, the prompt is recognised by the opening this installation composes
-  rather than by a phrase, and a `launcher_prompt` row appears on BOTH
-  harnesses. What remains of the limit, and what the gap list now says, is
-  that a part with no legible seam is still one label for its whole remainder,
-  and that the cut leaves the part's own envelope and array framing uncounted
-  — 31B on a four-block part, so items plus residue sum to slightly under the
-  chunk total.
+  Independently check origin against the configured namespaces, and arrival
+  against the changes between host requests. A part can carry several
+  inputs. Recognize the launch prompt with `ITERATION_PROMPT_SEAM` and split
+  only where the host makes a boundary readable. Leave an unseamed remainder
+  under one label and account for framing separately. These limits are
+  reported as gaps, not attributed to a source.
   Reads only — the journal and the host's own records, no new store. The same
   norm as `context-trace` applies to an agent running it: `--json` carries the
   item labels and the paths, not the text, and a sweep reports counts and
@@ -2491,7 +2067,7 @@ the old name, and the `capstan-dev` workstream merged into `rev-dev` (H-62).
   Reads state, writes none. `--session` is required (see `shim.ts` above) and
   refuses a `rev:<seat>` value: that stamp is a loop's own, a loop never asks
   for a spec, and the answer gate in `work/store.ts` reads the prefix as an
-  unattended iteration (H-3622). A tier resolves through the roster's providers table — a meeting can ask for
+  unattended iteration. A tier resolves through the roster's providers table — a meeting can ask for
   `claude:high` while the seat's loop runs codex/frontier. A seat with no
   roster loop is composable by supplying `--cwd` and `--constitution`, the two
   facts rev has no business knowing; the spec then says `in_roster: false`.
@@ -2506,68 +2082,17 @@ always run, including in a cold clone with no sibling checkout. Missing
 sources fail instead of skipping. Explicit `ESTATE_TOKENS_CSS` and
 `ESTATE_AVATARS_SVG` overrides remain development-only options.
 
-These compatibility files do not govern the current application preset;
-`UI.md` remains the component and upgrade contract. The notes below describe
-the historical legacy adoption, not an external source dependency.
+`UI.md` governs the current application preset. The legacy Runtime view
+instead aliases the vendored CSS variables in its own `:root` block.
+`ESTATE_TOKENS` is inlined before that block and supplies dark values under
+`prefers-color-scheme`. Status text and links use CSS variables rather than
+literal colors. The token test catches literal hex values and aliases that
+refer to themselves.
 
-**Rev was the third adopter and the only one starting from nothing.** Helmo and
-the roadmap already had token layers to alias; rev's view had fifteen literal
-hex colours and no dark half at all — it served a white page at midnight. So
-here the seam had to be built rather than re-pointed: a `:root` block of
-aliases, and every rule below written against them. `ESTATE_TOKENS` is inlined
-ahead of that block, which is what brings the dark values in under
-`prefers-color-scheme` on a page with no theme switch.
+On narrow screens, `.tablewrap` scrolls wide tables without widening the
+document. Check both themes when changing the layout.
 
-Adopted: surfaces (`--page`), the grey ladder, `--hairline`. No radius ramp —
-nothing on this page is rounded.
-
-Status colours and the interactive `--link` blue were held back at first —
-shadcn's neutral base ships no status ramp, and its own `--accent` is a hover
-*surface*, not an interactive colour. Arthur's call on **H-771** was to put
-both in the estate's token set, so they alias like everything else now and
-rev's dark overrides for them are gone: the estate's ramp is themed.
-`--warn-text` moved one step in that swap. Rev carried `#b60`, 4.19:1 on white,
-and rev is the view that uses amber AS body text; the estate's light amber is
-`#a60` at 4.56:1 — the value this file's own note reported upstream when the
-health page measured it. That divergence is closed.
-
-Two things rev needed that the other two did not:
-
-- **Dark siblings for the status colours.** They were tuned for a white page
-  that no longer exists at night. `#b00` red and `#b60` amber both drop under
-  4.5:1 on the estate's dark surface, so each has a lightened step of the same
-  hue in the `prefers-color-scheme` block. Amber's dark step *is* the shared
-  `#fab219`; its light step stays rev's `#b60`, because the other two views use
-  amber as a wash behind a badge and rev uses it as small text, where `#fab219`
-  on white is unreadable.
-- **A fourth grey.** Rev distinguished `#999` and `#bbb`; two percent apart is
-  not a distinction anyone reads, so one faint step (`--ink-4`) serves both.
-
-**Two traps worth knowing.** An alias that comes out self-referential
-(`--hairline: var(--hairline)`) is *guaranteed-invalid* in CSS: the property
-ends up with no value, every rule using it is dropped, and nothing goes red —
-the page just quietly loses all its borders. That shipped for one render in the
-roadmap and only a pixel sample caught it. And a hex left behind in a rule is
-invisible to tsc and still renders — it is simply a colour picked for white
-being shown on near-black. `test/estate-tokens.test.ts` asserts against both.
-
-Rev also gained the `viewport` meta the other two views already had; without it
-a phone rendered the page at 980px, zoomed out to illegibility. Seven columns
-of machine detail still do not fit a phone and should not try to, so
-`.tablewrap` scrolls the table horizontally and leaves the heading and usage
-lines where they are.
-
-That wrapper was briefly filed as a defect and is not one (H-889). The estate's
-overflow detector used to flag any element whose rect reached past the
-viewport, which is every cell of a table that scrolls on purpose; it reported
-OVERFLOW on this page while printing, in the same line, that the document was
-390px wide in a 390px viewport. The detector now stops at the first ancestor
-whose `overflow-x` is not `visible`, so this page reads clean. Estate's `npm
-run smoke` drives it at 390px in both themes along with the other products —
-that check lives there because it needs a browser and this repo stays
-zero-dependency; run it after touching `view.ts`'s HTML or CSS.
-
-## The crew avatar sprite (R-11 H-714)
+## The crew avatar sprite
 
 `src/estate-avatars.generated.ts` is a second **vendored copy** on the same
 seam and for the same reason — core's `assets/legacy/crew-avatars.svg`, refreshed
@@ -2596,25 +2121,24 @@ for. A `<use>` at a symbol the sprite does not carry draws nothing: no console
 error, no failed request, a 200 on the page and a column that looks like a
 design choice. So the checks aim at that one shape — the id the view builds,
 the symbols the copy actually carries, and the sprite reaching the served HTML
-after `</style>` rather than inside it. Two traps inherited from the first
-adopter are in the estate's DEV.md: recognise a composed symbol by its *body*
+after `</style>` rather than inside it. Two rules keep the sprite complete: recognize a composed symbol by its *body*
 (`crew-frame-agent` matches the id shape exactly and is not a mark), and refuse
 a ragged sprite, because the view names `crew-${mark}-${kind}` from a roster it
 did not choose — roster keys are instance data in `~/.rev`, never in this repo.
 
 The all-pairs rule is structural, not a habit: ten members cannot have ten
-mutually distinguishable hues (H-713), so a mark must never stand without its
+mutually distinguishable hues, so a mark must never stand without its
 name. Exactly one function draws one and it takes the name it prints, and
 `.actor { white-space: nowrap }` is part of the same rule — the Loop column is
 the narrowest on the page and the first to wrap on a phone.
 
-## The condensed roster (R-44 H-3091)
+## The condensed roster
 
 `teamNowSnapshot()` in `view.ts` is the reading; `team-now.ts` is the judgment.
 It answers one question — which agents are working, awaiting work, blocked or
 stopped — and it rides the Overview document as `team`.
 
-**Six states, not four.** Arthur asked for Working / Awaiting work / Blocked /
+**Six states.** The view reports Working / Awaiting work / Blocked /
 Stopped. `failed` and `unknown` exist because folding them in would lose the
 two readings that matter most: an unexpected failure is not a blockage somebody
 decided on, and a state this build could not read is not a state. The mapping
@@ -2656,7 +2180,7 @@ writer in this repo actually writes.
 **A reading that cannot be taken is a reading, not a crash.**
 `teamNowSnapshot` catches it and answers `unavailable`; the card draws red and
 says so. Overview builds its whole document before writing a header, so
-throwing here would answer 500 for the entire page (H-3001). One honest limit:
+throwing here would answer 500 for the entire page. One honest limit:
 on the composed app an unreadable ROSTER never reaches this branch, because
 Overview counts the roster for its Team summary card first and answers 500 —
 asserted deliberately in `packages/cli/test/app-acceptance.test.mjs`. What this
@@ -2667,7 +2191,7 @@ The tickets on each entry are the claims the work record holds, passed in by
 `serve.js`: `seatWork()` in `packages/work/src/presentation.ts`, keyed by
 assignee. A claim is the only thing in that record saying an agent is working
 on something — reserved work is work handed to a seat, not work it is doing.
-The runtime never imports the work record (R-47 C1), which is why this one
+The runtime never imports the work record, which is why this one
 argument is passed rather than read.
 
 Proof: `test/team-now.test.ts` (the mapping against every state word `state()`
@@ -2680,75 +2204,41 @@ Runtime's, state word by state word), `packages/cli/test/app-acceptance.test.mjs
 `packages/shell/scripts/verify-ui.mjs` (all six states seeded and drawn, the
 disclosure opened, both themes, three widths, axe).
 
-## Where the Work link points (R-11 H-832, R-47 H-2801)
+## Where the Work link points
 
-`src/estate-reach.generated.ts` is the third **vendored copy** on the same
-seam, and the first whose source is the crew repo rather than the estate:
-`crew/tools/estate/services.json`, refreshed by
-`scripts/vendor-estate-reach.mjs`, drift-checked by `test/estate-reach.test.ts`.
-Unlike the other two it is derived rather than verbatim — a registry entry
-carries plist and log paths rev has no business holding — so the vendor script
-refuses a registry with no `reach` prefix or nothing navigable rather than
-emitting a table of localhost addresses that look fine on this Mac.
+Runtime links to Work in the unified app. The standalone compatibility view
+uses the loopback listener. Set `REV_HELMO_VIEW_URL` and
+`REV_HELMO_VIEW_REMOTE_URL` to supply different addresses for an installation.
+The current defaults live in `src/estate-reach.generated.ts`. To refresh
+that table from an operator-supplied registry, set `ESTATE_REGISTRY` and
+run `npm run vendor:reach --workspace packages/runtime`. Normal builds and
+tests do not look for a sibling repository.
 
-**A composed surface has two true addresses.** `url` is the product on its own
-port, right at the desk and dead from anywhere else; `path` is the same-origin
-path the estate shell composes it at. A `desk_only` surface instead has one
-loopback address and the vendor repeats it in both fields. Runtime's one link
-out now names unified `helmo-app` and appends `/work`: from `/run` that is the
-same app origin, while the standalone Runtime compatibility view reaches the
-app's loopback listener. `REV_HELMO_VIEW_URL` remains the explicit base for an
-isolated installation. `reachLink()` ships both addresses (`href` and
-`data-reach`), and `REACH_SCRIPT` swaps them only for a remote reader.
+## What built `dist`, and what is RUNNING it
 
-**The server cannot decide it**, which is the thing to know before deleting the
-script. The estate shell's proxy fetches this page itself, so the `Host` header
-rev sees is always its own port however far away the reader is. The same rule
-lives in `estate/src/lib/reach.ts` and `crew/tools/estate/registry.mjs`
-(`reachFrom`) — three runtimes, one registry deciding the addresses, and no
-service hand-keeping one of its own. With scripting off the href stays the desk
-address, which is every rev build before this one.
+### The artifact
 
-The checks aim at the silent shapes: a link shipped without the registry's
-address, the script placed above the anchors it rewrites (finds none, reports
-nothing, looks like a working page), and a surface renamed in the registry —
-which `reachLink` throws on, so it goes red in CI rather than on Arthur's phone.
-The far-origin half of the proof is a real browser: `estate/tools/reach.test.mjs`
-does it for the shell's own nav with `--host-resolver-rules=MAP estate.test
-127.0.0.1`, and rev's equivalent is the unit test running `REACH_SCRIPT`
-verbatim against a stubbed origin, because a browser harness is not a
-dependency this repo should grow for one link.
-
-## What built `dist`, and what is RUNNING it (H-2442, H-2489)
-
-### The artifact (H-2442, R-39 Q8)
-
-`dist/` is gitignored and `rev redeploy` restarts the fleet WITHOUT building,
-so the supervisor has always loaded an artifact with no provenance. On
-2026-09-30 `dist/cli.js` was built 2026-09-29 19:46 while the supervisor
-running it had started 2026-09-27 18:01 — the fleet was executing code that
-no longer existed on disk, and the iteration prompt every loop runs is
-compiled from `src/loop.ts`.
+`dist/` is generated, and a restart does not rebuild it. Compare artifact
+provenance with the selected release when diagnosing a running process.
 
 `npm run build` now stamps `dist/BUILD.json` through a `postbuild` hook, so
 there is no second step to forget. The stamp travels WITH the artifact rather
 than living in a central log directory: two installs of rev on one machine
-(the personal supervisor and `~/.rev-gp`'s) build into different checkouts,
-and a file keyed by repo basename could only ever describe one of them
-(H-2435, H-2436). `node scripts/stamp-build.mjs --check` fails when the stamp
+can build into different checkouts,
+and a file keyed by repo basename could only ever describe one of them. `node scripts/stamp-build.mjs --check` fails when the stamp
 is missing or older than the code beside it, and never counts itself as
 evidence of its own freshness.
 
 A dirty tree is RECORDED, not refused — `tsc` compiles the working tree, so
 the sha would not certify the artifact, and a refusal only produces builds
-with no record at all. crew's `tools/estate/builds.mjs --check` reads this
+with no record at all. An installation’s build checker reads this
 stamp and reports `dirty` as a failure there.
 
 Because building and restarting are separate acts here, a build alone does not
 change what the fleet runs: the supervisor keeps executing what it read at
 spawn until `rev redeploy`.
 
-### The running process (H-2489)
+### The running process
 
 Which is why the stamp can never be the answer to "what is the fleet running".
 The two come apart at every rebuild, and reading the stamp beside the code was
@@ -2789,20 +2279,20 @@ follow a module imported dynamically much later.
   changes.
 - Reboot resilience is opt-in: `rev service install` (launchd/systemd user
   service). First install changes what runs at login — operator's call, never
-  an agent's (H-874). Reinstall to activate a committed, tested fix is the
-  crew's call, not a question for the operator (Arthur, 2026-09-07, H-1046).
+  an agent’s. For routine activation of a tested fix, use the supported
+  redeploy command.
   On launchd, reinstall writes the new plist, boots out any loaded supervisor,
   then bootstraps it again; the command names that running work is
   interrupted rather than leaving the old job silently loaded. The everyday
   path for activating a fix is `rev redeploy`, not a reinstall: it needs no
   bootout, so it cannot race the 60s ceiling.
-- **Never `rev stop` from a loop session to activate a fix** (H-1046). Two
+- **Never `rev stop` from a loop session to activate a fix**. Two
   things bite at once: the drain blocks on the caller's own driver, which is
   deferring SIGTERM until the session returns, so it cannot finish while the
   caller is still working; and when it finally does, it exits 0 — the one exit
   launchd and systemd deliberately leave down. The fleet stops with nothing to
   bring it back. `rev redeploy` exists so that neither happens.
-- **A loop session reaches the harness only through `$REV_CLI`** (H-646).
+- **A loop session reaches the harness only through `$REV_CLI`**.
   `sessionEnvOverrides` sets it to this supervisor's own CLI, and the session
   inherits this supervisor's `REV_HOME`. A `rev` on PATH may be a different
   installation's alias that carries its own `REV_HOME`. A caller's prefix
@@ -2810,7 +2300,7 @@ follow a module imported dynamically much later.
   wrong. The iteration prompt therefore names only `node $REV_CLI redeploy`.
   Offering bare `rev` first, with `$REV_CLI` as the fallback, sent agents on
   a two-installation machine to the other fleet.
-- **A redeploy that never comes back must not be silent** (H-1046). The fleet
+- **A redeploy that never comes back must not be silent**. The fleet
   is the thing that would have noticed, so the exiting supervisor arms a
   detached `redeploy-watch` first: past `redeploy_deadline_seconds` it alarms
   out of band and files a priority-0 ticket to the human. It always files a
@@ -2819,15 +2309,10 @@ follow a module imported dynamically much later.
 - The supervisor never overrides a halt sentinel: STOP/HOLD/BLOCKED keep a
   loop down until an operator (or Helm answer) clears them; clearance is
   picked up within one poll.
-- **The iteration prompt loads the tools before the work** (H-448). An agent
-  picks its tool set from a guess about the session ahead, and "I might need to
-  file a ticket" is what you discover halfway through: 13% of loop sessions
-  since 2026-08-20 started without `create_ticket` — every loop, not one. One
-  of them found no tool for the job and reasoned its way into writing Helmo's
-  SQLite file by hand, wedging the whole fleet for forty minutes. The prompt now
-  names the tools to load up front and says plainly that a missing tool is never
-  grounds to go around Helmo.
-- **Never assert on the iteration prompt through rev's stdout** (H-2496). The
+- **The iteration prompt makes record tools available before work starts.**
+  Discovering a missing tool mid-run does not authorize direct writes to the
+  guarded store.
+- **Never assert on the iteration prompt through rev's stdout**. The
   console prints `res.outputTail.slice(-2000)` — a bounded tail, by design, on
   top of the shim's own 4000-char cap. The prompt is one long line, so as it
   grows its head falls out of that window, and an assertion reading stdout
@@ -2837,24 +2322,18 @@ follow a module imported dynamically much later.
   head of the prompt left the old steering test green. Mocks in
   `test/loop.e2e.test.ts` write `$REV_PROMPT` to `$REV_HOME/prompt.txt`
   (`CAPTURE_PROMPT`) and assertions read `promptOf(e)`.
-- **Production means work advanced, not bytes written** (H-412). The
+- **Production means work advanced, not bytes written**. The
   produced-check calls helm-cli `actor-activity --advancing`, so a note-only
   update does not count. It matters because `ladderDecide` returns `continue`
   on production and `continue` skips the wake gate entirely: an agent that
-  honestly recorded "nothing actionable" was certifying itself busy and buying
-  another full iteration. The filter is the floor, not the whole fix (H-740):
-  an update carrying an `evidence` diff IS advancing, so a scoped seat's honest
-  "still blocked, base still green" pass cleared it and bought the next
-  iteration anyway — observed on mason 2026-09-03, iterations 14 and 15 both
-  `produced=true action=continue` at ~$1.30 each against a queue blocked on
-  Arthur. Narrowing the filter would be wrong (the commit proving a build green
-  is exactly what a ticket should carry when work HAS advanced), so the fix is
-  the instruction: teach every seat the contract the ladder scores it against.
-  Known gap, latent rather than observed: a scoped loop's wake still fires on
+  records only another note cannot thereby trigger a continuation. An
+  evidence change does count as progress. Record new proof when work
+  advances rather than reattaching prior proof to describe an unchanged block.
+  Remaining caveat: a scoped loop's wake still fires on
   `ready_count > 0` alone, so a ready ticket the agent keeps declining re-wakes
   it each poll. That belongs to the wake gate.
 - **A long-lived Rev process keeps the Helmo path it read at startup**
-  (H-3530). `g.helmo_cli` comes from the roster once, at `loadRoster()`, and
+ . `g.helmo_cli` comes from the roster once, at `loadRoster()`, and
   nothing refreshes it — which is why the start-time `releasePinProblems` check
   is where a stranded path is refused: the supervisor is the one process a
   release change restarts. Inside an activation window the opposite holds, the
@@ -2865,37 +2344,31 @@ follow a module imported dynamically much later.
   share its prefix and mean a broken installation), and the two call sites that
   meet it in that window name it rather than their own failure. The
   produced-check logs `release-set-moved`, counts the iteration as no
-  production and goes on; it used to die there with a Node stack trace naming
-  the outgoing release, which is indistinguishable in a log from a fleet
-  genuinely executing stale code — 1,020 to 1,437 of them per loop console log
-  on 2026-10-25, and one mason iteration spent re-establishing that they were
-  benign. The supervisor's two poll-time Helmo calls — the blocked-loop resume
+  production and goes on. The supervisor's two poll-time Helmo calls — the blocked-loop resume
   check and its completion — log it in place of their own `*-failed` line and
   say once on the console that this process can no longer read Helmo at all,
   which is the larger true statement that `answer-resume-check-failed` on one
   unlucky loop was hiding. `consumeRuntimeRecovery` beside them is deliberately
   not wrapped: it reads local files only and can never meet this refusal.
-- **The usage poller never touches the token except in one header** (H-278/
-  H-280). Read from the keychain per poll and discarded when the call returns;
+- **The usage poller never touches the token except in one header.** The token
+  is read from the keychain per poll and discarded when the call returns;
   never held for the process lifetime, never written to disk, never in argv —
   which is why it uses `fetch` and not `curl`, since process args are readable
   via `ps`. `usage.json` holds PARSED values only: agents read that file into
   prompts, so no raw upstream text may pass through, and an error line carries
   our own words plus a status code, never a response body.
-- **A cap that resets beyond the horizon is a decision, not a retry** (H-402).
+- **A cap that resets beyond the horizon is a decision, not a retry**.
   `limitDecide` reads the usage snapshot on any transient condition: if a bar
   is at/over `limit_exhausted_percent` the wait runs to its actual `resets_at`,
   and if that is further out than `limit_block_horizon_seconds` the loop blocks
   immediately with the cap NAMED. Unidentifiable conditions keep the old
   twenty-attempt ladder. The shim no longer reduces a 429 to `API 429` — the
-  response body is what distinguishes an exhausted quota from a rate limit, and
-  discarding it is what made 2026-08-26 opaque for 34-42 hours.
+  response body lets it distinguish an exhausted quota from a rate limit.
 - **WEDGED is not a halt.** `halted()` deliberately does not include it: the
   fault is outside the loop and may clear, so it keeps polling. It sorts above
   RUNNING/IDLE in the status label because a wedged loop looks busy from the
   outside while drawing no work at all.
-- **An empty-handed iteration is a probe and runs on the probe model** (H-412;
-  crew `skills/model-selection.md`). A loop with `probe_model` in the roster
+- **An empty-handed iteration is a probe and runs on the probe model**. A loop with `probe_model` in the roster
   runs an iteration on it when the wake-check shows nothing ready AND nothing
   in_progress in the loop's own hands (`held_count`, from helmo) — that session
   can only read the queue and stop, and running it at the working tier is pure
@@ -2904,13 +2377,13 @@ follow a module imported dynamically much later.
   An unknown `held_count` (older helmo) never probes — real work misrouted to
   the small tier is the worse mistake — and store-wide loops never probe:
   their motion-only wakes ARE the triage work. A `[global] probe =
-  "provider:tier"` pin (H-625; live as `codex:small`, Arthur 2026-08-31)
+  "provider:tier"` pin
   routes every probe to that provider while its cap stands — the whole
   RunChoice swaps, so runtime, prices, config, toolset wording, and the
   transient path all follow the pinned provider. The pin yields to the
   loop's own `probe_tier` when the pinned cap is out, and never touches a
   mock loop (tests stay hermetic).
-- **Balance allowance before exhaustion, within the same tier** (H-892).
+- **Balance allowance before exhaustion, within the same tier**.
   Per-loop `routing = "headroom"` opts in; `rotation` lists at least two
   same-tier choices in preference order. `headroomRate` takes the minimum of
   `(limit_exhausted_percent - used_percent) / hours_until_reset` across the
@@ -2987,7 +2460,7 @@ follow a module imported dynamically much later.
   References: [Claude authentication](https://code.claude.com/docs/en/authentication),
   [CLI session limits](https://code.claude.com/docs/en/cli-reference),
   [settings precedence](https://code.claude.com/docs/en/settings).
-- **A provider choice is decided fresh each iteration, never sticky** (H-479).
+- **A provider choice is decided fresh each iteration, never sticky**.
   `choiceDecide` takes the rotation cycle at the iteration's position, skips
   any provider whose cap the fresh snapshot says is out (then fallbacks), and
   when everything is out returns the scheduled choice so the transient ladder
@@ -2997,20 +2470,18 @@ follow a module imported dynamically much later.
   ladder, so a network wobble never becomes a migration. The probe pass runs
   on the provider actually chosen. The actor identity, token-log, run-start
   event, and spend note all carry the provider/model actually used.
-- **The burn breaker is a ceiling, not a pacer** (H-412, H-2779). It checks only
+- **The burn breaker is a ceiling, not a pacer**. It checks only
   `continue` iterations — every other ladder action is already stopping — and
   trips to BLOCKED with a structured peer investigation. A productive loop's
   arbitrary iteration count is a signal to assess, never a permission request
-  sent to Arthur. Defaults (`burn_usd_per_hour` 30, `burn_usd_per_day`
+  sent to the operator. Defaults (`burn_usd_per_hour` 30, `burn_usd_per_day`
   75, `continue_cap` 15, per-loop overridable) sit above every figure in the
   token-log's history: a trip means new territory, never a busy afternoon.
   Spend is amortised uniformly across each session's recorded duration, so a
   ninety-minute iteration cannot land ninety minutes of cost inside one hour
-  merely because that is when it ended (H-3129). It
-  deliberately does NOT catch a small spin — ward's five iterations against a
-  one-ticket wake cost $5.70 — because that is a question of what counts as
-  production, not of spend.
-- **A ceiling in dollars only bounds work that is billed in dollars** (H-185).
+  merely because that is when it ended. It
+  does not classify whether low-cost repeated work is productive.
+- **A ceiling in dollars only bounds work that is billed in dollars**.
   `[providers.<name>] billing` says what an account IS — `metered`
   (pay-per-token) or `subscription` (flat plan). It defaults to `metered`
   everywhere, including the builtin claude and codex entries, so an estate that
@@ -3021,47 +2492,26 @@ follow a module imported dynamically much later.
   bars are what bounds it. The burn caps stay in the roster as the recorded
   ceilings they are, and a pay-per-token provider gets them back by saying so.
   The anomaly thresholds beside it (`anomaly_rate_multiple` 6,
-  `anomaly_min_usd` 1.00, `anomaly_abs_percent` 10) are calibrated against 597
-  rolling windows of a real token-log, not chosen: see the comments in
-  `capacity.ts` for why the rate axis is cost rather than tokens (the two
-  largest token ratios in that record cost *less* than their own means — they
-  are cache reads) and why the multiple needs an absolute floor beneath it
-  (6× a $0.12 mean is 72 cents, which is not a runaway).
+  `anomaly_min_usd` 1.00, `anomaly_abs_percent` 10) compare cost rather than token counts because cached input can increase
+  token volume without a corresponding cost spike. The absolute floor keeps
+  a large multiple on a small baseline from tripping the breaker.
 - Escalations must land as Helmo tickets, never only in logs; a BLOCKED loop
   that couldn't escalate prints loudly and relies on the dashboard. One live
-  summons per loop (H-401): a block checks for a standing non-terminal
+  summons per loop: a block checks for a standing non-terminal
   escalation before filing (best-effort — a duplicate beats silence). And
   `rev resume` resets the fail/limit streaks: a resume is a statement the
   cause was looked at, so the loop gets its full retry budget back rather
   than one retry that re-blocks in seconds and files a duplicate.
-- **A loop session commits as its seat** (H-787, Arthur's ruling). `sessionEnv`
-  puts `GIT_COMMITTER_NAME=<loop>` / `GIT_COMMITTER_EMAIL=<loop>@crew.local`
-  into every spawned session's environment, so `git log --committer=mason`
-  answers "what did that seat commit" in any repo without depending on an
-  agent having read an instruction. Author is the machine's own git identity
-  — Arthur stays responsible for the work, and blame keeps naming him — and
-  the harness's own `Co-Authored-By: Claude <model>` trailer is deliberately
-  left alone: it is the vendors' standard channel for tool provenance and it
-  is true. Use `sessionEnv(l)`, not `cleanEnv()`, at any new spawn site.
-- **Both identity fields are PINNED, and the author one had to become a pin**
-  (H-3898, R-57). `GIT_COMMITTER_*` outranks `git -c user.name=`, which is
-  exactly why a session writing `git -c user.name=mason commit` landed on the
-  AUTHOR instead and silently replaced Arthur — in the one field nothing
-  queries, so `git log --committer=mason` went on answering correctly. 70 such
-  commits across nine repos, three seats and two months went unremarked until
-  an unrelated audit read two of them, and the crew memory file written to
-  stop it saw the rate go UP (5 before, 31 after, 23 more from seats that
-  never carried it). `execution-policy.ts` owns the resolution and
-  `sessionEnvOverrides` projects it; an explicit `--author=` still wins,
-  correctly, because `git am` and `git cherry-pick` have to preserve an
-  outside contributor's author, so an audit over the resulting field is this
-  pin's pair rather than its substitute.
+- **A loop session commits as its seat.** `sessionEnv` gives the configured
+  loop its committer identity and preserves the operator's configured author
+  identity. Explicit authorship still works for imported commits and patches.
+  Use `sessionEnv(l)` at any new session spawn.
 - **`execution-policy.ts` — what the machine DOES when a session acts.** The
-  other half of R-57 from `required-context.ts`: that one is the contract for
+  other half from `required-context.ts`: that one is the contract for
   what a launch must DELIVER to a session, this one is the policy in force
   when the session commits, and a seat can satisfy either while failing the
-  other. One axis so far, authorship; the memory-destination (H-3899) and
-  capability write-scope (H-3900) axes land beside it under
+  other. One axis so far, authorship; the memory-destination and
+  capability write-scope axes land beside it under
   `SeatExecutionPolicy`, which is why that wrapper exists rather than the bare
   policy.
   - Resolved at the seat's REAL cwd via `writableDestination` — never a second
@@ -3087,39 +2537,31 @@ follow a module imported dynamically much later.
   - The pin is set only when BOTH halves resolve. A half-pin leaves the other
     field to whatever the session does while reading on the surface as
     enforcement, which is worse than an honest unpinned state. And nothing is
-    ever invented: eight of the 70 commits read "Arthur Coulston" with an
+    ever invented: the expected author name can appear with an
     address every name-based check reads as correct.
   - `gitConfigReader()` is one spawn per directory for both fields, memoized
-    for the reader's own lifetime — the Team surface polls and the ten crew
-    seats share one repository. Per READER and never per module: a
+    for the reader's own lifetime — the Team surface polls and multiple seats
+    can share one repository. Per READER and never per module: a
     process-lifetime cache on a long-running view is how a surface goes on
     reporting a setting that changed hours ago. `team.ts` makes one reader per
     document; the shim makes one per launch.
-  - **No refusal, deliberately.** A refusal in shared runtime code fires in
-    every installation that adopts the release, and `~/.rev-gp` carries nine
-    seats this estate neither owns nor may repair. Dry-run over every
-    `~/.rev*` roster before changing the predicate: all 19 seats across both
-    installations read `resolved`, one origin, pinned to Arthur, so the only
-    behaviour change is that `-c` no longer displaces it.
+  - **Report without refusing.** Identity observations describe the resolved
+    configuration without changing launch eligibility.
 - Liveness is identity, never a bare pid. A RUNNING marker records the command
   that owns it (`runningStamp()` — use it anywhere RUNNING is written), and
   `pidAlive` requires the live process to still be running that command. Pids
-  are recycled across a reboot: a stale marker whose number had been reused by
-  an unrelated process made the supervisor abort as "already running" through
-  57 launchd retries, with the whole fleet down and unable to converge (H-154).
+  are reused across reboots. Treating a reused PID as proof of identity can
+  prevent the supervisor from starting.
   A denied process probe is unknown, not dead: only ESRCH establishes absence.
   Unknown keeps the marker occupied for startup and cannot authorize signals.
   `redeploy` may submit its mailbox request on unknown, explicitly without a
   liveness claim; it neither signals the marked pid nor starts a process
-  (GP H-2554). Observe the owning supervisor's drain and replacement separately.
-- **A sitting owns its ticket, not the seat** (H-558). Before
+ . Observe the owning supervisor's drain and replacement separately.
+- **A sitting owns its ticket, not the seat**. Before
   spending an iteration the loop asks Helmo who holds in_progress work in its
   name (`seat-check`). A FRESH hold its own seat's workers did not claim is
   another live session sharing the crew name — an attended sitting or a
-  subagent — and working over it is how H-542 and H-560 were both trampled.
-  H-558 stood the whole loop down for it; that idled every worker of a role
-  for as long as an operator sat with one of them, so the loop now works
-  on and leaves exactly those tickets alone. Helmo is the fence: a claim
+  subagent. The loop leaves those tickets alone while continuing unrelated work. Helmo is the fence: a claim
   without an execution generation belongs to the session stamped on the event
   that claimed it (an attended claim carries none), and another session of the
   same name may only note it — any other write is refused `session_claim_held`
@@ -3133,35 +2575,26 @@ follow a module imported dynamically much later.
   holds (past `seat_stale_seconds`, default 24h — Helmo's own takeover
   convention) and unattributable claims are not named. Best-effort — a
   seat-check failure logs and proceeds, and Helmo's fence still holds.
-- Wake is MOTION for store-wide loops and READINESS for scoped ones (H-426
-  and H-92, rewritten by H-1072). A scoped loop wakes when Helmo's wake-check
+- Wake is motion for store-wide loops and readiness for scoped ones. A scoped
+  loop wakes when Helmo’s wake-check
   reports `newly_ready_count > 0` — currently-ready tickets carrying a
   readiness-causing event after the idle cursor — and no longer on
   `changed_since`, which fired on any event in scope and therefore on pure
-  noise. That noise is what made the idle floor necessary, and the floor is
-  what cost real work: ward idled 02:57Z, H-1053 was handed back to it 03:20Z,
-  and it woke 03:58Z on the timer. Three rules sit alongside the edge. The
+  noise. The readiness edge lets a handoff wake the seat without waiting
+  for the idle timer. Three rules sit alongside the edge. The
   restart pickup stands (first successful poll after process start counts
   standing ready work, so a seat that went down with work queued does not wait
-  for unrelated motion, H-995). An hourly resync wakes a seat that has been
+  for unrelated motion). An hourly resync wakes a seat that has been
   idle an hour with ready work in reach — a backstop for a readiness edge Rev
   never saw, never a debounce: the immediate path does not consult it, so it
   cannot delay a handoff. And an absent `newly_ready_count` falls back to the
   old rule, so a Rev running against an older Helmo degrades to the previous
   behaviour instead of wedging a seat.
-  THE OLD OBJECTION, and why it no longer holds: readiness was rejected here
-  because ready_count is a standing property, so a ticket a seat silently
-  declined would re-wake it every poll, forever. Two things changed. H-1071
-  makes every pass-over a recorded disposition, which takes the ticket out of
-  ready; and "newly ready SINCE THE CURSOR" means an untouched ticket cannot
-  wake a seat a second time even where H-1071 is not yet perfectly obeyed.
-  Neither half would be enough on its own.
-  A store-wide loop keeps `changed_since` exactly as it was — fresh filings
-  are bosun's work — and its wake-check must additionally carry NO scope at
-  all, assignee included. Helm ORs the scope clauses, so any one of them
-  narrows the whole store back down to tickets already assigned and silences
-  the fresh-filing signal these loops exist for. Cost us bosun's entire wake
-  path until H-138.
+  A standing ready count would repeatedly wake the loop for the same ticket.
+  The cursor limits wakes to new readiness events, and recording disposition
+  removes work from readiness where appropriate.
+  A store-wide loop uses an unscoped change cursor. An assignee or another
+  scope would omit new unassigned work.
 
 ## Neighbors
 
@@ -3175,19 +2608,19 @@ asks `@helmo/core/checkout` for the work record: the package of this workspace
 whose package.json declares the name `helmo`, and failing that a `helmo`
 repository cloned beside this checkout. That is one rule for both worlds, and it
 is why this suite no longer needs `REV_TEST_HELMO` inside the workspace —
-`../../helmo` named `packages/helmo` here, which has never existed (H-2638). That
+`../../helmo` named `packages/helmo` here, which has never existed. That
 prerequisite is declared to the release gate as `publish.cold.requires_env` in
 package.json, so its scratch clone is given the variable instead of failing at
-collection; see crew's PUBLISHING.md, "Works cold" (H-1400). Loop
+collection. Loop
 identities and constitutions live outside this repository and are referenced by
-the instance roster. Meetings (`~/projects/meetings`, R-31) is a consumer, not a
+the instance roster. An attended launcher is a consumer, not a
 dependency: it shells out to `session-spec` to run a seat's session under a
 human's typing instead of the queue, so a change to what a loop session carries
 changes what a meeting carries too — which is the point. In a larger estate, its
 own project map owns the remaining cross-project context.
 
 **The import boundary is now enforced, because the workspace stopped enforcing
-it** (R-47 C1, H-2639). In two repositories you could not import a repository
+it**. In two repositories you could not import a repository
 you had not installed. In the unified candidate `packages/work` is a package
 named `helmo`, so `import { Store } from 'helmo'` inside the runtime resolves
 through the workspace link and links the supervisor to the work record's source
@@ -3204,7 +2637,7 @@ spelling, dynamic import, require, re-export) and the ones it must leave alone
 Watched refusing: a deliberate `import { Store } from 'helmo'` at the head of
 `src/helm.ts` failed the build for exactly that reason before being reverted.
 
-The scan **lexes regex literals** before it reads strings (H-2647). It has to:
+The scan **lexes regex literals** before it reads strings. It has to:
 `const re = /it's/;` holds an apostrophe that is not a quote, and read as one
 it opens a string running to the next real quote in the file — the opening
 quote of an import below it — so that import is never seen. A `/` in operand
@@ -3220,7 +2653,7 @@ literal's `${...}`.
 
 # Recover a ticket stranded by a repeated owner checkpoint
 
-Before H-1646 an owner repeating `status: in_progress` retired its own
+A repeated `status: in_progress` once retired the owner’s
 generation and dropped its claim while the ticket stayed in_progress, so no
 later launch could resume it. `inspect-missing-claim|reconcile-missing-claim
 --worker NAME --record FILE --installation NAME` recovers exactly that strand.
@@ -3267,14 +2700,13 @@ one-step undo restoring the old incident state.
 
 # Prime team control
 
-`gp-rev team stop|resume <loop|all>` is the Good Plumb leadership surface. It
+`gp-rev team stop|resume <loop|all>` is the instance-bound team control command. It
 is admitted only for `REV_LOOP=prime`; its STOP records carry Prime provenance,
 and resume clears only those records while preserving every HOLD and BLOCKED
-marker. Test it only against disposable `REV_HOME` state until the GP release
-hold is independently cleared.
+marker. Exercise it against disposable runtime state.
 
 `gp-rev team interrupt <exact worker> --launch <exact launch> --installation
-<name>` explicitly interrupts one active launch (GP H-2630). Obtain the launch
+<name>` explicitly interrupts one active launch. Obtain the launch
 ID from that worker's startup receipt or launch journal. This command never
 expands a role to its workers, accepts a PID, or signals from the requesting
 CLI. An exact dispatching journal entry and the owning shim's active nonce
@@ -3330,10 +2762,10 @@ no one-step undo restoring an old execution identity. Software selection can
 roll back subject to the release migration contract, but the STOP obstacle
 remains until its recorded clearing event is verified.
 
-## Optional ticket workspace adapter (GP H-2619)
+## Optional ticket workspace adapter
 
 A loop's `workspace_runner` is a nonempty argv with an absolute executable,
-for example `["/usr/bin/python3", "/company/team/tools/fleet/ticket_workspace_run.py", "--repo", "team"]`.
+for example `["/usr/bin/python3", "/installation/tools/ticket_workspace.py", "--repo", "team"]`.
 It is disabled unless configured. It requires ordinary journaled, preclaimed
 work; unclaimed/probe and attended session-spec routes do not allocate a copy.
 Runtime appends `--ticket`, `--role`, `--session`, `--verify-writers` and `--begin`; the response
@@ -3354,7 +2786,7 @@ is a session failure, not a claim that the model never started. The protocol is
 cooperative ownership, not containment of escaped independent writers. Estate
 collectors still own host, borrower, unpublished-source and lasting-result checks.
 No roster is enabled or release adopted by this source change. Normal host
-collector/close and interrupted-recovery acceptance remains GP H-2619 work.
+Collector and interrupted recovery are responsibilities of the adapter.
 
 The adapter must implement `--verify-writers` as a fresh, positive-controlled
 workspace-wide host observation before reacquisition or completion. A stopped

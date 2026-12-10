@@ -19,9 +19,7 @@
    A DIRTY TREE IS RECORDED, NOT REFUSED. `tsc` compiles the working tree, not
    the commit, so on a dirty tree the sha does not certify the artifact. A
    refusal would only push people to build without the stamp; saying so is
-   what a reader needs. crew:tools/publishing/sync.mjs made the same call for
-   the deploy record it writes, and crew:tools/estate/builds.mjs --check reads
-   `dirty` here and reports it.
+   what a reader needs to distinguish an exact build from a local one.
 
    Usage:
      node scripts/stamp-build.mjs           # write dist/BUILD.json

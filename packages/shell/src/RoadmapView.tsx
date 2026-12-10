@@ -253,9 +253,7 @@ function columnsFor(open: Opener): RecordColumn<Row>[] {
 
 /* The seven statuses, in the order a reader asks about them: what is underway,
    what has the go-ahead and has not started, what is only proposed, then what
-   is held, watched, finished and dropped. Arthur's direction
-   (H-2953@dev.rev); this list is that decision, not a view's taste, and the
-   old five sections are gone with it.
+   is held, watched, finished and dropped.
 
    The first three draw whether or not they hold anything. Active and Proposed
    because they are the two ends of the pipeline and an empty one is news, and

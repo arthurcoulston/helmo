@@ -233,7 +233,7 @@ function overviewSnapshot(since) {
   // its own `as_of` and zone for the same reason the others fix theirs (R-44
   // H-3090).
   activity: activitySnapshot(), issues: issuesSnapshot(),
-  // What Arthur has been told about every incident (H-3216). Served with the
+  // What the operator has been told about every incident (H-3216). Served with the
   // Overview readings because this is where he looks first, and derived from
   // the incident record so that recording an incident IS notifying him — no
   // separate act an agent could skip, and no ticket parked out of the agents'

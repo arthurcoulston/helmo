@@ -777,7 +777,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       ? claimedWorkPrompt({ ticket: claimedTicket, worker: seatId(l), seat: seatName(l), cwd: l.cwd,
           resumed: resumedClaim, workflowBound: !!(admission.admissionId || admission.workflowAttemptId) })
       : l.workstream === '*'
-        // GP H-2710 (Arthur on H-2686): a bounded, time-ordered survey replaces
+        // GP H-2710 (the operator on H-2686): a bounded, time-ordered survey replaces
         // the open-ended "survey fresh activity", which list_tickets could only
         // answer by priority and age.
         ? `Use your Helmo tools to read your open and in-progress assignments, then ready and live work across all workstreams. Use helmo_recent_work, the compact survey, to scan a bounded set of recent completions (mode "completed") and changes (mode "changed"), grouped by roadmap initiative, including unattached work. Open a ticket's brief, evidence or history with helmo_get_ticket when its result, exception or relevance to a company outcome warrants it. Identify the outcome, accountable owner and next useful action. If nothing has materially changed and nothing is workable, end the session WITHOUT filing a ticket or writing a note: producing nothing is the idle signal this loop reads, and a no-change sweep record is itself fresh motion that wakes you again (H-545). Otherwise work within your remit to a natural stopping point, `
@@ -793,7 +793,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         ? `For this store-wide sweep, a note that changes nothing on the ticket is not a disposition. `
         : `For a scoped seat, prevent that unchanged ticket waking it again. `);
     // Deploying a fix the crew has already committed and tested is the crew's
-    // call, not a question for the operator (Arthur, H-1046) — and the bar the
+    // call, not a question for the operator (the operator, H-1046) — and the bar the
     // draw sets for returning to the human is exactly where a loop decides to
     // ask. One clause, at the point of the decision (doctrine agent-context §9).
     // $REV_CLI is the only form named: it is this supervisor's own CLI and

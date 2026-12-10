@@ -254,8 +254,8 @@ export function markerObservation(running: string | null, inspect: (pid: number)
 }
 
 // Node resolves its script to an absolute argv[1], but ps reports the command
-// line as typed: `node tools/fleet/gp-rev.mjs run builder` beside a marker
-// reading `/…/tools/fleet/gp-rev.mjs run builder`. Read as dead, that let a
+// line as typed: `node tools/example-launcher.mjs run builder` beside a marker
+// reading `/…/tools/example-launcher.mjs run builder`. Read as dead, that let a
 // second loop start beside a live one (H-3023). Accept the live script when
 // it is a trailing path of the recorded one (optionally reached through ./ or
 // ../) and the arguments are identical. Only slashes before the first space

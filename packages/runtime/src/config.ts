@@ -1,3 +1,5 @@
+import { validArtifactLayout } from './refinement-artifact.js';
+import { checkoutPath } from './checkout-path.js';
 import { readFileSync, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, isAbsolute, dirname, basename, resolve, sep } from 'node:path';
@@ -106,7 +108,7 @@ export interface Roster {
 // The two runtimes rev ships adapters for get their provider entry for free —
 // declaring [providers.claude] in the roster is only needed to add a tier
 // table or prices. Model names are deliberately NOT defaulted here: the
-// tier→model map is operator-owned roster data (crew skills/model-selection.md
+// tier→model map is operator-owned roster data (the installation’s model selection policy
 // is its human copy), so a loop may not say `tier = "mid"` until the roster
 // says what mid means for that provider.
 const BUILTIN_PROVIDERS: Record<string, Runtime> = { claude: 'claude', codex: 'codex' };
@@ -427,7 +429,10 @@ function resolveHome(p: string): string {
 export function validateRefinementPreparationConfig(g: GlobalConfig): void {
   const refuse = () => { throw new Error('Invalid refinement preparation configuration; Builder must inspect the opt-in.'); };
   if (g.refinement_preparation_enabled !== undefined && typeof g.refinement_preparation_enabled !== 'boolean') refuse();
+  if ([g.intake_preparation_prompt_root, g.refinement_executor_script, g.refinement_executor_dependency_dir]
+    .some(path => path !== undefined && !checkoutPath(path))) refuse();
   if (g.refinement_preparation_enabled !== true) return;
+  if (!validArtifactLayout(g.refinement_preparation_layout)) refuse();
   if (!g.intake_preparation_origin || !g.intake_preparation_checkout) refuse();
   try {
     const u = new URL(g.intake_preparation_origin!);

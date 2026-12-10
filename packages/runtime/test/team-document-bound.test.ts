@@ -66,7 +66,7 @@ describe('one measurement pass per document', () => {
     );
 
     // Four seats, four profiles, one shared ancestor: five measurements, not
-    // eight. This is the live installation's own shape — `crew:AGENTS.md` was
+    // eight. This is the live installation's own shape — `the repository’s AGENTS.md` was
     // being tokenized ten times per request (H-3011).
     const ancestor = join(shared, 'AGENTS.md');
     expect(encoded).toHaveLength(5);

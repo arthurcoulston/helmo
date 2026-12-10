@@ -28,7 +28,7 @@ const { recordContract } = await import('../../runtime/src/required-context.ts')
 const { contractEvidence } = await import('../../runtime/src/contract-receipt.ts');
 const { ContractReceipt, TeamView, contractState, evidenceState } = await import('../src/TeamView.tsx');
 
-const LEADER = 'You are one of three in the leadership of a many-agent team. When you start, load crew\n`doctrine/leadership.md` and the chapters it lists; that expertise is yours to carry.\n';
+const LEADER = 'You coordinate a small team. When you start, load\n`doctrine/leadership.md` and the chapters it lists; that expertise is yours to carry.\n';
 const INDEX = '# Leadership\n\n## Chapters\n\n- [agent-context.md](agent-context.md) — sizing and capping.\n';
 const sha = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
 
@@ -160,8 +160,7 @@ describe('a run that did not receive its required context', () => {
   });
 
   it('says a pre-contract launch may predate a fix rather than reading as a live defect', () => {
-    // The real ward shape: the roster names the bodies today, and the newest
-    // measured launch is from before that. Both facts have to be legible.
+    // Today's roster can require bodies absent from an older launch.
     const { evidence, section } = page({ suppliedOverride: ['PROFILE'], recordContractAtLaunch: false });
     assert.equal(evidence.delivery.basis, 'current');
     assert.match(section, /since been corrected/);

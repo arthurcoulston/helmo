@@ -4,7 +4,7 @@ import { Store } from '../src/store.js';
 import type { Actor, CapacityHold } from '../src/types.js';
 
 const actor: Actor = { name: 'mason', kind: 'agent', model: 'test', version: '1' };
-const human: Actor = { name: 'arthur', kind: 'human' };
+const human: Actor = { name: 'operator', kind: 'human' };
 const hold = (reason: string): CapacityHold => ({ reason, provenance: 'a test', reconsider_when: 'never' });
 const stores: Store[] = [];
 afterEach(() => { for (const s of stores.splice(0)) s.close(); vi.useRealTimers(); });

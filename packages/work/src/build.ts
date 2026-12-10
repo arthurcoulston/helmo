@@ -1,9 +1,8 @@
 // What build is this process RUNNING? (H-2490)
 //
 // H-2474 taught every Helmo surface to say WHICH installation it is talking
-// about. The Human and agent visibility row of
-// crew:projects/estate/specs/h2435-independent-installs.md asks the second
-// half: which VERSION of Helmo is that installation actually running. A
+// about. The second question is which version that installation is actually
+// running. A
 // surface that answers it from the artifact on disk answers it wrongly the
 // moment anybody rebuilds —
 //

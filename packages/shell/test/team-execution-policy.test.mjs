@@ -1,5 +1,5 @@
 // What a reader actually sees about execution policy, rendered from the real
-// component against the real resolver (R-57, H-3898).
+// component against the real resolver.
 //
 // Nothing here states a policy by hand: every fixture is a real git repository
 // on disk, read by `seatExecutionPolicy` — the same resolver the launcher
@@ -47,7 +47,7 @@ function repo(identity) {
 
 function loop(cwd) {
   return {
-    name: 'mason', seat: 'mason', peer_sessions: ['rev:mason'], workstream: 'estate-ui', cwd,
+    name: 'mason', seat: 'mason', peer_sessions: ['rev:mason'], workstream: 'sample-work', cwd,
     runtime: 'claude', model: 'claude-opus-5', constitution: join(cwd, 'PROFILE.md'),
     version: '0.7', pace: 1, idle_floor_s: 0, choices: [], fallbacks: [],
   };
@@ -56,7 +56,7 @@ function loop(cwd) {
 function policyFor(cwd, caps) {
   // GIT_CONFIG_GLOBAL/NOSYSTEM so the machine running the test does not supply
   // the identity the fixture is meant to state — a test that passes because
-  // Arthur's own `.gitconfig` answered proves nothing about a seat elsewhere.
+  // inherited user Git settings would not test the seat's configuration.
   const prev = { g: process.env.GIT_CONFIG_GLOBAL, s: process.env.GIT_CONFIG_NOSYSTEM };
   process.env.GIT_CONFIG_GLOBAL = join(tmpdir(), 'team-exec-no-such-gitconfig');
   process.env.GIT_CONFIG_NOSYSTEM = '1';
@@ -77,11 +77,11 @@ const text = (html) => html.replace(/<[^>]*>/g, ' ')
 
 describe('the execution-policy section', () => {
   it('shows the pinned author and the seat committer as two separate answers', () => {
-    const { cwd } = repo({ 'user.name': 'Arthur Coulston', 'user.email': 'arthur.coulston@gmail.com' });
+    const { cwd } = repo({ 'user.name': 'Operator Example', 'user.email': 'operator@example.test' });
     const policy = policyFor(cwd);
     assert.equal(authorshipState(policy), 'enforced');
     const out = text(render(React.createElement(ExecutionPolicy, { policy })));
-    assert.match(out, /Arthur Coulston/);
+    assert.match(out, /Operator Example/);
     assert.match(out, /mason <mason@crew\.local>/);
     assert.match(out, /cannot displace it/);
     // The real directory, not the spelled one: a reader who cannot see where
@@ -95,7 +95,7 @@ describe('the execution-policy section', () => {
     const policy = policyFor(cwd);
     assert.equal(authorshipState(policy), 'seat_identity');
     const out = text(render(React.createElement(ExecutionPolicy, { policy })));
-    assert.match(out, /attributed to an agent, not to Arthur/);
+    assert.match(out, /attributed to an agent, not to the operator/);
     assert.match(out, /seat identity/);
     // And not quietly: the alert is the failure status, which is what the
     // dashboard colours red.
@@ -113,10 +113,10 @@ describe('the execution-policy section', () => {
   });
 
   it('keeps both readings of an overridden field, so the override can be inspected', () => {
-    const { dir, cwd } = repo({ 'user.name': 'A. Coulston', 'user.email': 'arthur.coulston@gmail.com' });
+    const { dir, cwd } = repo({ 'user.name': 'O. Example', 'user.email': 'operator@example.test' });
     // A second origin: the global file this test otherwise points at nothing.
     const global = join(dir, 'fake-gitconfig');
-    writeFileSync(global, '[user]\n\tname = Arthur Coulston\n');
+    writeFileSync(global, '[user]\n\tname = Operator Example\n');
     const prev = process.env.GIT_CONFIG_GLOBAL;
     process.env.GIT_CONFIG_GLOBAL = global;
     process.env.GIT_CONFIG_NOSYSTEM = '1';
@@ -126,13 +126,13 @@ describe('the execution-policy section', () => {
       delete process.env.GIT_CONFIG_NOSYSTEM;
     }
     assert.equal(policy.authorship.author.name.state, 'overridden');
-    assert.equal(policy.authorship.author.name.value, 'A. Coulston');
+    assert.equal(policy.authorship.author.name.value, 'O. Example');
     // An override is a legitimate git configuration and takes no colour, but
     // both files are named: "whose config said this" is the first question
     // asked of an attribution nobody expected.
     assert.equal(authorshipState(policy), 'enforced');
     const out = text(render(React.createElement(ExecutionPolicy, { policy })));
-    assert.match(out, /A\. Coulston/);
+    assert.match(out, /O\. Example/);
     assert.match(out, /more than one config file sets it/);
     assert.match(out, /fake-gitconfig/);
   });
@@ -156,7 +156,7 @@ describe('the execution-policy section', () => {
     const dir = mkdtempSync(join(tmpdir(), 'team-exec-norepo-'));
     made.push(dir);
     const global = join(dir, 'fake-gitconfig');
-    writeFileSync(global, '[user]\n\tname = Arthur Coulston\n\temail = arthur.coulston@gmail.com\n');
+    writeFileSync(global, '[user]\n\tname = Operator Example\n\temail = operator@example.test\n');
     const prev = process.env.GIT_CONFIG_GLOBAL;
     process.env.GIT_CONFIG_GLOBAL = global;
     process.env.GIT_CONFIG_NOSYSTEM = '1';
@@ -178,7 +178,7 @@ describe('the execution-policy section', () => {
 describe('the row', () => {
   function data(policy) {
     const member = {
-      id: 'mason', name: 'mason', state: 'running', workstream: 'estate-ui', runtime: 'claude',
+      id: 'mason', name: 'mason', state: 'running', workstream: 'sample-work', runtime: 'claude',
       model: 'claude-opus-5', models: ['claude-opus-5'], routing: 'rotation',
       context: {
         composed: { profile: null, skills: [], framing: { tokens: 0, note: 'n' }, tokens: 0 },
@@ -208,7 +208,7 @@ describe('the row', () => {
   });
 
   it('says nothing on the row when the policy is enforced', () => {
-    const { cwd } = repo({ 'user.name': 'Arthur Coulston', 'user.email': 'arthur.coulston@gmail.com' });
+    const { cwd } = repo({ 'user.name': 'Operator Example', 'user.email': 'operator@example.test' });
     const html = render(React.createElement(TeamView, { data: data(policyFor(cwd)), period: 'week', onPeriodChange: () => {} }));
     assert.doesNotMatch(text(html), /author is an agent|author not pinned/);
   });
@@ -223,12 +223,10 @@ function settings(cwd, name, body) {
   writeFileSync(join(cwd, '.claude', name), body);
 }
 
-describe('the memory-destination axis, as a reader sees it (H-3899)', () => {
+describe('the memory-destination axis, as a reader sees it', () => {
   it('separates what the launcher closes from what only the cwd can close', () => {
-    // The reading that went unseen for 65 days. The launcher's own override
-    // covers every session it starts; a desk session or a summon here is
-    // closed by nothing, and a single answer for both is what let a switch at
-    // a repo root read as closed for a seat the host never read it for.
+    // The launcher override covers child sessions. A desk session without
+    // a cwd setting still has an open memory channel.
     const { cwd } = repo({});
     const out = text(render(React.createElement(ExecutionPolicy, { policy: policyFor(cwd) })));
     assert.match(out, /sessions this launcher starts host memory closed/);
@@ -296,7 +294,7 @@ describe('the memory-destination axis, as a reader sees it (H-3899)', () => {
   });
 });
 
-describe('the capability-scope axis, as a reader sees it (H-3900)', () => {
+describe('the capability-scope axis, as a reader sees it', () => {
   it("names the tools the work record withholds, and why each is refused", () => {
     const { cwd } = repo({});
     const policy = policyFor(cwd, loopCapabilities);

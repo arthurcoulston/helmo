@@ -354,9 +354,7 @@ console.log(JSON.stringify(args.includes('--end')?{workspace,state:'complete'}:{
   });
 
   it('a worker idle on a kept claim wakes when another seat writes on it, and only then', async () => {
-    // A deployed fleet hit this: the claim was kept waiting on review, the
-    // worker idled on it, and a Reviewer PASS and a coordinator's note on the
-    // claim itself left it asleep until a manual reload.
+    // A review note on a kept claim must wake its idle owner without a reload.
     const kept = `${BOUND}; if [ -f $REV_HOME/go ]; then ${FINISH}; elif [ ! -f $REV_HOME/noted ]; then touch $REV_HOME/noted; node ${HELM_CLI} update --ticket $T --note "candidate ready; waiting for review"; fi`;
     const e = setup((h) => worker('w1', h, kept, 'idle_floor_s = 0\n') + worker('w2', h, 'true'));
     const id = seed(e, 'Kept claim waiting on review');
@@ -1202,7 +1200,7 @@ describe('lane workers on one seat', { timeout: 90000 }, () => {
         gate_receipt: { path: '/tmp/gate.json', sha256: 'c'.repeat(64) },
         publisher_receipt: { path: '/tmp/publish.json', sha256: 'd'.repeat(64) },
         decision: 'Ten minutes deciding whether to accept the named material release risk.',
-        why_human: 'material_risk_exception: A material risk exception is reserved to Arthur.',
+        why_human: 'material_risk_exception: A material risk exception is reserved to Operator.',
         sitting_with: 'builder',
       });
       mkdirSync(join(e.home, 'state', 'w1'), { recursive: true });

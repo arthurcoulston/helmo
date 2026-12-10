@@ -1,9 +1,7 @@
 // Configured agents the roster gives no loop (R-57, H-3933 increment 6).
 //
-// The roster holds loops, so "every configured agent" and "every loop" were
-// the same list on the Team surface while four crew constitutions and four of
-// GP's had contracts no surface could read. These cases are about the two ways
-// that fix can itself mislead:
+// The roster only holds loops. Agent discovery must list other configured
+// agents without overstating its coverage:
 //
 //   - claiming completeness it does not have. A root it could not list, a link
 //     it will not follow, a root past the ceiling — each has to be reported,
@@ -23,7 +21,7 @@ import { agentRoots, discoverAgents, AGENT_DISCOVERY_CEILING, seatRequiredContex
 import type { LoopConfig } from '../src/types.js';
 import type { Roster } from '../src/config.js';
 
-const LEADER = 'You are leadership. When you start, load crew `doctrine/leadership.md` and the chapters it lists.\n';
+const LEADER = 'You are leadership. When you start, load `doctrine/leadership.md` and the chapters it lists.\n';
 const INDEX = '# Leadership\n\n## Chapters\n\n- [agent-context.md](agent-context.md) — sizing and capping.\n';
 
 let repo: string;
@@ -131,17 +129,15 @@ describe('what counts as a configured agent', () => {
   });
 
   it('is not fooled by a directory that holds no constitution', () => {
-    // GP's `agents/voice/` is exactly this: a directory in the agents root
-    // with no PROFILE.md. It is not an agent, and inventing a row for it would
-    // put an empty contract on the page under a name.
-    mkdirSync(join(agents, 'voice'), { recursive: true });
-    writeFileSync(join(agents, 'voice', 'NOTES.md'), 'not a constitution\n');
+    // A notes directory with no PROFILE.md is not an agent.
+    mkdirSync(join(agents, 'examples'), { recursive: true });
+    writeFileSync(join(agents, 'examples', 'NOTES.md'), 'not a constitution\n');
 
     expect(discoverAgents(roster(loop('mason'))).without_loops).toEqual([]);
   });
 
   it('is not fooled by a file in the agents root', () => {
-    // GP's `agents/README.md`. A file is not a directory of an agent.
+    // A file in the agents root is not an agent directory.
     writeFileSync(join(agents, 'README.md'), '# the agents in this estate\n');
 
     expect(discoverAgents(roster(loop('mason'))).without_loops).toEqual([]);
@@ -174,7 +170,7 @@ describe('the route an agent with no loop actually arrives on', () => {
   });
 
   it('fails on a required body nothing answers to, because no route can deliver it', () => {
-    profile('kron', 'You are kron. When you start, load crew `doctrine/nothing-answers.md`.\n');
+    profile('kron', 'You are kron. When you start, load `doctrine/nothing-answers.md`.\n');
     const [agent] = discoverAgents(roster(loop('mason'))).without_loops;
 
     expect(agent!.ad_hoc.failures).toHaveLength(1);

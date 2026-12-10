@@ -15,10 +15,6 @@
    own port, whoever is really looking. The browser is the only place that
    knows, which is why this page gains its first script.
 
-   Same rule as estate/src/lib/reach.ts and crew/tools/estate/registry.mjs's
-   `reachFrom`; three implementations because three runtimes, one registry
-   deciding the addresses.
-
    With scripting off the href stays the registry's desk address. */
 
 import { ESTATE_REACH } from './estate-reach.generated.js';
@@ -43,7 +39,7 @@ export const REACH_SCRIPT = `if (!${JSON.stringify(LOCAL_HOSTNAMES)}.includes(lo
  *  route is appended to both addresses for a surface inside a shared app. A
  *  surface renamed in the registry must not come back as another one of those.
  *  test/estate-reach.test.ts fires the same check over the ids this view uses,
- *  so a rename goes red in CI rather than on Arthur's phone. */
+ *  so a rename goes red in CI rather than on the operator's phone. */
 export function reachLink(id: string, label: string, url?: string, route = ''): string {
   const target = ESTATE_REACH[id];
   if (!target)

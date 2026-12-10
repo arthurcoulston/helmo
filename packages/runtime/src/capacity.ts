@@ -230,24 +230,10 @@ export interface AnomalyThresholds {
  *  the evidence is a RATE, never a cumulative total — the cumulative total is
  *  what stopped the fleet on a full backlog and it will do it again.
  *
- *  Measured on notional cost, deliberately NOT on tokens. Calibrated against
- *  the 625-line Good Plumb token-log (597 rolling windows, five loops, four
- *  days): the two largest token ratios in the whole record are x84.02 and
- *  x33.01, and both cost LESS than their own means (x0.45 and x0.29). They are
- *  cache-read-heavy iterations — the cheapest shape there is, and the exact
- *  opposite of a runaway. A tokens axis would stop a loop for reading its own
- *  context efficiently. Cost tracks the quantity that actually runs away.
- *
- *  The multiple itself: over those 597 windows, a cost multiple of 4 would have
- *  tripped 23 times, 5 would have tripped 7, and 6 twice — roughly one trip per
- *  300 iterations, about a week of fleet time. 6 stands.
- *
- *  The floor is why `minUsd` exists and the design's first cut did not have it.
- *  A $1 floor still stopped three ordinary transitions from cheap queue passes
- *  to substantive builds: $1.71/$0.19, $2.30/$0.19 and $2.55/$0.33. The floor
- *  is therefore $5: above every confirmed productive transition, while the
- *  historical $5.17/$0.60 cost blowout still trips. This cost heuristic is a
- *  backstop; the independently measured plan-point ceiling remains absolute.
+ *  Use notional cost rather than tokens: cache-heavy reads may use many tokens
+ *  without an unusual cost. The multiplier catches sharp changes and the
+ *  absolute floor avoids flagging small baseline fluctuations. The independent
+ *  plan-point ceiling still applies.
  *
  *  An iteration whose cost the shim could not determine (the token-log carries
  *  `cost_usd=?` lines) is never a trip and must never enter the mean: an

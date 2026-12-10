@@ -45,13 +45,12 @@ describe('project-start handoff', () => {
     expect(h.calls[1]!.body).toMatchObject({ startId: 'project-start:ver_2', assignmentRef: 'H-9@dev.test', executorId: 'goodplumb-rev' });
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toContain('clients/example-org/projects/example-project/directive.md');
-    expect(bodies[0]).toContain('section 7');
+    expect(bodies[0]).toContain('first research pass');
     expect(bodies[0]).toContain('clients/example-org/projects/example-project/library/');
-    expect(bodies[0]).toContain('library-policy-install.ts');
+    expect(bodies[0]).toContain('policy setup');
     expect(bodies[0]).toContain('f'.repeat(64));
     // H-2178: a refinement revision's words exist only at its gitRef, never on main.
     expect(bodies[0]).toContain(`git show ${'0123abcd'.padEnd(40, '0')}:clients/example-org/projects/example-project/directive.md`);
-    expect(bodies[0]).not.toContain('on goodplumb main');
     expect(bodies[0]).not.toContain('TEST ORGANIZATION');
     expect(JSON.parse(readFileSync(o.lastRunFile, 'utf8'))).toMatchObject({ result: 'assigned', startId: 'project-start:ver_2', ref: 'H-9@dev.test' });
   });

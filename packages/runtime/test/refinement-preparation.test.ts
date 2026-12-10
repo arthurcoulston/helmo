@@ -8,7 +8,7 @@ import { refinementPreparationPass as pass, validatePreparation, PreparationRefu
 const secret = 'NOT_A_REAL_SECRET';
 const envelope = () => ({ identity: 'job-1', orgId: 'org_a', projectId: 'project_a', orgSlug: 'test-org', projectSlug: 'test-project',
   meetingId: 'booking:2026-10-13T20:00:00.000Z', directiveVersionId: 'version_a', contentHash: 'a'.repeat(64), feedbackSha256: 'b'.repeat(64),
-  attemptId: 'attempt-1', attemptCount: 1, leaseExpiresAt: new Date(Date.now() + 1800_000).toISOString(), providerPublicationDecisionRef: 'H-1523@dev.helmo.gp' });
+  attemptId: 'attempt-1', attemptCount: 1, leaseExpiresAt: new Date(Date.now() + 1800_000).toISOString(), providerPublicationDecisionRef: 'H-7@dev.helmo.gp' });
 const artifact = { gitRef: 'c'.repeat(40), promptHash: 'd'.repeat(64) };
 const receipt = { ...artifact, agentId: 'agent_refinement_000000001' };
 const beat = () => [200, { leaseExpiresAt: new Date(Date.now() + 1800_000).toISOString() }] as const;
@@ -48,7 +48,7 @@ describe('preparation protocol adapter', () => {
     { orgSlug: '../outside' }, { projectSlug: 'x/y' }, { meetingId: 'booking:../outside' },
     { meetingId: 'booking:garbage' }, { directiveVersionId: '-v bad\ntext' }, { identity: '' },
     { contentHash: 'A'.repeat(64) }, { feedbackSha256: 'bad' }, { leaseExpiresAt: 'tomorrow' },
-    { attemptCount: 0 }, { attemptCount: 6 }, { providerPublicationDecisionRef: 'H-1523' },
+    { attemptCount: 0 }, { attemptCount: 6 }, { providerPublicationDecisionRef: 'H-7' },
   ])('refuses malformed path/lease/authority pins %j', overrides => {
     expect(() => validatePreparation({ ...envelope(), ...overrides })).toThrow(PreparationRefused);
   });

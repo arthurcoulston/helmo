@@ -1,7 +1,6 @@
-/* Team now — who is working, who is waiting, who cannot work, at a glance
-   (R-44, H-3091). The fourth of Arthur's selected Overview widgets.
+/* Team now — who is working, who is waiting, who cannot work, at a glance.
 
-   The whole widget is one question: if something has downed tools, can Arthur
+   The whole widget is one question: if something has downed tools, can the operator
    see it without reading anything? So the glance view is one line per agent and
    nothing else, the two states that need him carry their recorded reason on a
    second line, and everything that explains the reading — each session's own
@@ -48,8 +47,8 @@ export function teamNowOf(data: unknown): TeamNowData | null {
   return value && Array.isArray(value.agents) && typeof value.as_of === "string" ? value : null
 }
 
-/* The display words for each state the server can send. Arthur's four, plus the
-   two that must not be folded into them.
+/* The display words for each state the server can send. Routine states, failures and
+   unavailable readings remain distinct.
 
    A state this map does not hold is shown as itself rather than dropped — the
    same call the results card makes about an unmapped category. It cannot

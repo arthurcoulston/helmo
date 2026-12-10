@@ -170,7 +170,7 @@ describe('a changed source', () => {
     hostRecord('aaaaaaaa-1111-2222-3333-444444444444', { prompt: systemPrompt(l) });
     const before = checkClaudePath(l).current!.composed_sha256;
 
-    writeFileSync(join(tree, 'PROFILE.md'), '---\ncap_tokens: 500\n---\nThe seat itself, with a line Arthur added since.\n');
+    writeFileSync(join(tree, 'PROFILE.md'), '---\ncap_tokens: 500\n---\nThe seat itself, with a line Operator added since.\n');
     const coverage = checkClaudePath(l);
 
     expect(coverage.state).toBe('changed');

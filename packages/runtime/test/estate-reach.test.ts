@@ -1,6 +1,6 @@
 // The vendored estate reach table (R-11 H-832). Same seam as
 // test/estate-tokens.test.ts and test/estate-avatars.test.ts, and the same one
-// skip: a clone with no crew checkout beside it has no source to compare
+// skip: a checkout without an explicit registry has no source to compare
 // against, so the verbatim test uses `it.skipIf` and is counted as skipped
 // rather than passing quietly.
 //
@@ -44,10 +44,11 @@ function runScript(hostname: string, anchors: { href: string; reach: string }[])
 }
 
 describe('vendored estate reach table', () => {
-  const haveSource = existsSync(SOURCE);
+  const source = SOURCE;
+  const haveSource = source !== undefined && existsSync(source);
 
   it.skipIf(!haveSource)('is the estate registry rendered by the vendor script', () => {
-    expect(readFileSync(VENDORED, 'utf8')).toBe(render(readFileSync(SOURCE, 'utf8')));
+    expect(readFileSync(VENDORED, 'utf8')).toBe(render(readFileSync(source!, 'utf8')));
   });
 
   it('holds every surface the view links to', () => {

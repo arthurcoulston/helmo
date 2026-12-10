@@ -50,7 +50,6 @@ export const ALLOW = [
     files: {
       'packages/roadmap/test/alias-set.test.ts': 1,
       'packages/roadmap/test/install.test.ts': 2,
-      'packages/runtime/DEV.md': 5,
       'packages/runtime/bin/gp-rev.js': 1,
       'packages/runtime/scripts/stamp-build.mjs': 1,
       'packages/runtime/src/cli.ts': 1,
@@ -79,10 +78,7 @@ export const ALLOW = [
     rule: 'projects-path',
     reason: 'Placeholder checkouts in the example roster, and dev notes naming sibling repositories by their conventional checkout name; no company location. Published since v2.0.0.',
     files: {
-      'UI.md': 1,
-      'packages/runtime/DEV.md': 1,
       'packages/runtime/examples/roster.toml': 2,
-      'packages/work/DEV.md': 2,
     },
   },
 ];

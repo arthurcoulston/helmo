@@ -74,7 +74,7 @@ export function freePort() {
 }
 
 /** A listener standing in for something else that already holds a port — the
- *  other installation, Good Plumb, a meeting surface. It answers its own name,
+ *  other installation, and a meeting surface. It answers its own name,
  *  so a test can tell "still mine" from "still something". */
 export async function sentinel(t, name, port) {
   const server = createServer((_request, response) => response.end(name));

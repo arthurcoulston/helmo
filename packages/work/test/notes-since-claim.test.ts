@@ -42,14 +42,14 @@ describe('notes_since_claim on helmo_update_ticket', () => {
       expect((await a.update({ ticket_id: t.id, status: 'in_progress', note: 'Claimed.' })).body.result).not.toHaveProperty('notes_since_claim');
       await a.update({ ticket_id: t.id, note: 'Own checkpoint.' });
       store.recordSpend(rev, t.id, { tokens: 10, cost_usd: 0.1, note: 'Metered by Rev.' });
-      const relayed = await b.update({ ticket_id: t.id, note: 'Arthur: use the shorter wording instead.' });
+      const relayed = await b.update({ ticket_id: t.id, note: 'Operator: use the shorter wording instead.' });
       expect(relayed.isError).toBeFalsy();
       expect(relayed.body.result).not.toHaveProperty('notes_since_claim');
 
       const next = await a.update({ ticket_id: t.id, note: 'Second checkpoint.' });
       const seen = next.body.result['notes_since_claim'] as { notes: { event_id: number; note: string; actor: { name: string } }[]; omitted: number };
       expect(seen.notes).toHaveLength(1);
-      expect(seen.notes[0]!.note).toBe('Arthur: use the shorter wording instead.');
+      expect(seen.notes[0]!.note).toBe('Operator: use the shorter wording instead.');
       expect(seen.notes[0]!.actor.name).toBe('prime');
       expect(Number.isInteger(seen.notes[0]!.event_id)).toBe(true);
       expect(seen.omitted).toBe(0);

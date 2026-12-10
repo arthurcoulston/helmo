@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The Good Plumb operator command is deliberately a separate entrypoint: a
+// The instance-bound operator command is deliberately a separate entrypoint: a
 // caller cannot accidentally aim it at another Rev instance via its shell.
 import { homedir } from 'node:os';
 import { join } from 'node:path';

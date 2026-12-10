@@ -59,7 +59,7 @@ export function assertIncident(record: IncidentRecord): void {
 
 /* ---------- notices: the incident as the operator hears about it ---------- */
 
-/** The fields whose change is Arthur's business (H-3216).
+/** The fields whose change is the operator's business (H-3216).
  *
  *  Deliberately a fixed list, and deliberately not every field. Recovery and
  *  recurrence proof accumulate on an open incident without changing what he

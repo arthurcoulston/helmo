@@ -11,42 +11,39 @@ const builder: Actor = { name: 'mason', kind: 'agent', model: 'test', version: '
 
 // The surface used to decide what a ticket PRODUCED from how its ref was
 // SPELLED: every `kind: "url"` became the result, every commit and file became
-// review evidence. Measured on the live stores at 2026-10-06, that described
-// 2,153 closed personal-estate tickets and 525 Good Plumb ones as having
-// produced nothing. Each case below is a numbered row of §3 of
-// `crew:projects/r39/RESULT-ROLE-CONTRACT.md`, which is the acceptance table.
+// review evidence. The synthetic cases exercise explicit evidence roles.
 describe('The result-role projection reads purpose, never format', () => {
   const item = (kind: string, ref: string, role?: string): Evidence =>
     ({ kind, ref, ...(role ? { role } : {}) }) as Evidence;
-  const CONTRACT = 'crew:projects/r39/RESULT-ROLE-CONTRACT.md';
-  const BOOK = 'https://goodplumb.co.uk/book';
+  const CONTRACT = 'docs/SAMPLE-REVIEW.md';
+  const BOOK = 'https://example.test/book';
 
-  it('§3.1 gives a file the result position a URL used to monopolise', () => {
+  it('gives a file the result position a URL used to monopolise', () => {
     const display = resultDisplay([item('file', CONTRACT, 'result')]);
     expect(display.primary).toEqual({ at: 0 });
     expect(display.others).toEqual([]);
     expect(display.unstated).toEqual([]);
   });
 
-  it('§3.2 reads a URL result from its role, not its scheme', () => {
+  it('reads a URL result from its role, not its scheme', () => {
     expect(resultDisplay([item('url', BOOK, 'result')]).primary).toEqual({ at: 0 });
   });
 
-  it('§3.3 keeps a supporting URL out of the result position', () => {
+  it('keeps a supporting URL out of the result position', () => {
     const display = resultDisplay([item('file', CONTRACT, 'result'), item('url', 'https://ci/run/1234', 'supporting')]);
     expect(display.primary).toEqual({ at: 0 });
     expect(display.supporting).toEqual([{ at: 1 }]);
     expect(display.others).toEqual([]);
   });
 
-  it('§3.4 separates a review of the result from the result', () => {
+  it('separates a review of the result from the result', () => {
     const display = resultDisplay([item('url', BOOK, 'result'), item('url', 'https://x/REVIEW-ward.md', 'review')]);
     expect(display.primary).toEqual({ at: 0 });
     expect(display.review).toEqual([{ at: 1 }]);
     expect(display.supporting).toEqual([]);
   });
 
-  it('§3.5 makes an operational change its own result', () => {
+  it('makes an operational change its own result', () => {
     const display = resultDisplay([item('commit', 'helmo@76f395d', 'result'), item('file', '~/.helmo/rev.json', 'supporting')]);
     expect(display.primary).toEqual({ at: 0 });
     expect(display.supporting).toEqual([{ at: 1 }]);
@@ -161,7 +158,7 @@ describe('The served record carries the result projection', () => {
     ]);
     const legacy = close('A legacy commit and file', [
       { kind: 'commit', ref: 'helmo@9177e4b' },
-      { kind: 'file', ref: 'crew:projects/r39/RESULT-ROLE-CONTRACT.md' },
+      { kind: 'file', ref: 'docs/SAMPLE-REVIEW.md' },
     ]);
     seed.close();
 

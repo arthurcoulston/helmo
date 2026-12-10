@@ -38,7 +38,7 @@ import { workingTreeInstructions } from './team.js';
 import { ITERATION_PROMPT_SEAM, mcpServers } from './shim.js';
 import { ITERATION_PROMPT_OPENING, ITERATION_PROMPT_OPENING_LEGACY } from './summon-trace.js';
 
-/** The first run of the R-56 cohort: the iteration in which Arthur commissioned
+/** The first run of the R-56 cohort: the iteration in which the operator commissioned
  *  this reading. Runs before it are a different population — they were launched
  *  by releases whose context composition this report cannot vouch for — so the
  *  default window is the last seven days INTERSECTED with this instant rather

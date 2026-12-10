@@ -8,7 +8,7 @@ import { Actor } from '../src/types.js';
 
 const mason: Actor = { name: 'mason', kind: 'agent', model: 'test', version: '1', session: 'rev:mason' };
 const proof: Actor = { name: 'proof', kind: 'agent', model: 'test', version: '1', session: 'rev:proof' };
-const ward: Actor = { name: 'ward', kind: 'agent', model: 'test', version: '1', session: 'rev:ward' };
+const reviewer: Actor = { name: 'reviewer', kind: 'agent', model: 'test', version: '1', session: 'rev:reviewer' };
 const ref = (n: string) => `helmo@${n.repeat(40)}`;
 const digest = (n: string) => n.repeat(64);
 
@@ -27,7 +27,7 @@ function accepted(s: Store, title: string, reviewer: Actor) {
 
 function handoff(s: Store) {
   const technical = accepted(s, 'Release Helmo', proof);
-  const clearance = accepted(s, 'Clear Helmo release', ward);
+  const clearance = accepted(s, 'Clear Helmo release', reviewer);
   const release = s.recordReleaseHandoff(mason, {
     ticket_id: technical.ticket.id,
     manifest_sha256: digest('a'),
@@ -39,7 +39,7 @@ function handoff(s: Store) {
     clearance_ticket: clearance.ticket.id,
     clearance_completion_seq: clearance.completion.seq,
     clearance_verdict_seq: clearance.verdict.seq,
-    clearance_reviewer: 'ward',
+    clearance_reviewer: 'reviewer',
     gate_receipt: { path: '/tmp/gate.json', sha256: digest('b') },
     publisher_receipt: { path: '/tmp/publisher.json', sha256: digest('c') },
     decision: 'Ten minutes deciding whether to make this repository public.',
@@ -60,11 +60,11 @@ describe('immutable release handoffs', () => {
     expect(s.withHumanPending('mason')).toContain(technical.ticket.id);
     // The sitting this sets carries no `needs_human` diff of its own, so the
     // check-in reading's onset read has to date it off this event or every
-    // release sitting reads as an undatable cause (R-44 H-3206 §3).
+    // release sitting has no recorded onset.
     expect(s.causeOnsets([technical.ticket.id])).toEqual([
       { id: technical.ticket.id, cause: 'missing_human_input', at: event.ts, source: 'release_handoff_recorded' },
     ]);
-    expect(s.listTickets({ ready: true, caller: 'mason', workstream: 'estate-ui', limit: 20 })).not.toContainEqual(
+    expect(s.listTickets({ ready: true, caller: 'mason', workstream: 'sample-work', limit: 20 })).not.toContainEqual(
       expect.objectContaining({ id: technical.ticket.id }),
     );
 
@@ -75,7 +75,7 @@ describe('immutable release handoffs', () => {
       current: false, stale_reason: expect.stringContaining('product completion moved'),
     });
     expect(s.withHumanPending('mason')).not.toContain(technical.ticket.id);
-    expect(s.listTickets({ ready: true, caller: 'mason', workstream: 'estate-ui', limit: 20 })).toContainEqual(
+    expect(s.listTickets({ ready: true, caller: 'mason', workstream: 'sample-work', limit: 20 })).toContainEqual(
       expect.objectContaining({ id: technical.ticket.id }),
     );
     const before = s.dumpState();
@@ -83,7 +83,7 @@ describe('immutable release handoffs', () => {
     expect(s.dumpState()).toEqual(before);
   });
 
-  it('an answered question leaves a current release handoff sitting in place (H-392)', () => {
+  it('an answered question leaves a current release handoff sitting in place', () => {
     const s = new Store(':memory:');
     const { technical } = handoff(s);
     s.returnToHuman(mason, technical.ticket.id, {
@@ -100,7 +100,7 @@ describe('immutable release handoffs', () => {
   it('refuses an acceptance snapshot that moved before the atomic record', () => {
     const s = new Store(':memory:');
     const technical = accepted(s, 'Release Helmo', proof);
-    const clearance = accepted(s, 'Clear Helmo release', ward);
+    const clearance = accepted(s, 'Clear Helmo release', reviewer);
     s.recordAcceptanceVerdict(proof, {
       ticket_id: technical.ticket.id, refs: [ref('a')], verdict: 'pass', note: 'A newer review event.',
     });
@@ -109,7 +109,7 @@ describe('immutable release handoffs', () => {
       technical_ticket: technical.ticket.id, technical_completion_seq: technical.completion.seq,
       technical_verdict_seq: technical.verdict.seq, technical_reviewer: 'proof',
       clearance_ticket: clearance.ticket.id, clearance_completion_seq: clearance.completion.seq,
-      clearance_verdict_seq: clearance.verdict.seq, clearance_reviewer: 'ward',
+      clearance_verdict_seq: clearance.verdict.seq, clearance_reviewer: 'reviewer',
       gate_receipt: { path: '/tmp/gate.json', sha256: digest('b') },
       publisher_receipt: { path: '/tmp/publisher.json', sha256: digest('c') },
       decision: 'Ten minutes deciding whether to make this repository public.',
@@ -121,14 +121,14 @@ describe('immutable release handoffs', () => {
   it('refuses generic authority prose and a manifest whose refs differ from technical acceptance', () => {
     const s = new Store(':memory:');
     const technical = accepted(s, 'Release Helmo', proof);
-    const clearance = accepted(s, 'Clear Helmo release', ward);
+    const clearance = accepted(s, 'Clear Helmo release', reviewer);
     const input = {
       ticket_id: technical.ticket.id,
       manifest_sha256: digest('a'), manifest: { refs: [ref('a')] },
       technical_ticket: technical.ticket.id, technical_completion_seq: technical.completion.seq,
       technical_verdict_seq: technical.verdict.seq, technical_reviewer: 'proof',
       clearance_ticket: clearance.ticket.id, clearance_completion_seq: clearance.completion.seq,
-      clearance_verdict_seq: clearance.verdict.seq, clearance_reviewer: 'ward',
+      clearance_verdict_seq: clearance.verdict.seq, clearance_reviewer: 'reviewer',
       gate_receipt: { path: '/tmp/gate.json', sha256: digest('b') },
       publisher_receipt: { path: '/tmp/publisher.json', sha256: digest('c') },
       decision: 'Ten minutes deciding whether to make this repository public.',
@@ -138,7 +138,7 @@ describe('immutable release handoffs', () => {
     expect(() => s.recordReleaseHandoff(mason, {
       ...input,
       manifest: { refs: [ref('b')] },
-      why_human: 'first_publication: First public exposure is reserved to Arthur.',
+      why_human: 'first_publication: First public exposure is reserved to Operator.',
     })).toThrow(/Manifest refs do not match the technical completion exactly/);
   });
 
@@ -150,7 +150,7 @@ describe('immutable release handoffs', () => {
       needs_human: false,
       release_handoff: { current: false, stale_reason: expect.stringMatching(/sitting cleared at event \d+/) },
     });
-    expect(s.listTickets({ ready: true, caller: 'mason', workstream: 'estate-ui', limit: 20 })).toContainEqual(
+    expect(s.listTickets({ ready: true, caller: 'mason', workstream: 'sample-work', limit: 20 })).toContainEqual(
       expect.objectContaining({ id: technical.ticket.id }),
     );
 
@@ -161,7 +161,7 @@ describe('immutable release handoffs', () => {
       sitting_with: 'gauge',
     });
     expect(s.withHumanPending('mason')).toContain(technical.ticket.id);
-    expect(s.listTickets({ ready: true, caller: 'mason', workstream: 'estate-ui', limit: 20 })).not.toContainEqual(
+    expect(s.listTickets({ ready: true, caller: 'mason', workstream: 'sample-work', limit: 20 })).not.toContainEqual(
       expect.objectContaining({ id: technical.ticket.id }),
     );
     const before = s.dumpState();
@@ -183,7 +183,7 @@ describe('served current release handoff', () => {
     seed.updateTicket(mason, {
       ticket_id: technical.ticket.id,
       note: 'A generic update tries to replace the live card.',
-      needs_human: 'Twenty minutes choosing a colour with Arthur.',
+      needs_human: 'Twenty minutes choosing a colour with Operator.',
       sitting_with: 'herald',
     });
     seed.close();
@@ -218,7 +218,7 @@ describe('served stale release handoff', () => {
 
   afterAll(() => { view?.kill(); rmSync(dir, { recursive: true, force: true }); });
 
-  it('leaves Arthur\'s queue and renders the concrete stale blocker', async () => {
+  it('leaves Operator\'s queue and renders the concrete stale blocker', async () => {
     const seed = new Store(db);
     const { technical } = handoff(seed);
     seed.recordProductCompletion(mason, {

@@ -15,7 +15,7 @@ const reviewer: Actor = { name: 'reviewer-loop', kind: 'agent', model: 'gpt-6-co
 const orch: Actor = { name: 'helmo-orchestrator', kind: 'orchestrator', model: 'claude-fable-5', version: '0.1' };
 const relayedHuman: Actor = { name: 'builder-loop', kind: 'orchestrator', model: 'claude-fable-5', version: '0.1' };
 /** An agent with a person sitting in it: no session stamp (H-1382), so it is
- *  not a supervised worker and may still carry Arthur's words (H-3591). */
+ *  not a supervised worker and may still carry Operator's words (H-3591). */
 const attended: Actor = { name: 'mason-desk', kind: 'agent', model: 'claude-opus-5', version: '0.7' };
 
 function freshStore(): Store {
@@ -262,7 +262,7 @@ describe('atomic workflow admission (H-431)', () => {
     expect(s.getTicket(gated.id)).toMatchObject({ status: 'in_progress', assignee: builder.name });
 
     s.returnToHuman(builder, gated.id, { situation: 'Review was revoked.', question: 'Resume?', recommendation: 'yes' });
-    expect(() => s.answerTicket({ name: 'Arthur', kind: 'human' }, gated.id, { answer: 'Resume.', resolution: 'resume' })).toThrow(/workflow_admission_denied/);
+    expect(() => s.answerTicket({ name: 'Operator', kind: 'human' }, gated.id, { answer: 'Resume.', resolution: 'resume' })).toThrow(/workflow_admission_denied/);
     expect(s.getTicket(gated.id).status).toBe('awaiting_human');
 
     const ordinary = create(s);
@@ -1017,7 +1017,7 @@ describe('claiming', () => {
   it('still allows a desk claim when the ticket is marked for a human sitting', () => {
     const s = freshStore();
     const desk = { ...builder, session: undefined };
-    const t = create(s, { assignee: desk.name, needs_human: 'Sit with Arthur and walk the migration together.' });
+    const t = create(s, { assignee: desk.name, needs_human: 'Sit with Operator and walk the migration together.' });
     triage(s, t.id);
     expect(s.updateTicket(desk, { ticket_id: t.id, note: 'starting the sitting', status: 'in_progress' }).ticket.status).toBe('in_progress');
   });
@@ -1143,7 +1143,7 @@ describe('actor kinds', () => {
   // What the view draws an actor's frame from (R-11 H-713). A wrong answer here
   // renders a human as an agent or the reverse, on a page where nothing else
   // states the kind — so it would be wrong and silent.
-  const human: Actor = { name: 'arthur', kind: 'human' };
+  const human: Actor = { name: 'operator', kind: 'human' };
 
   it('reports the kind each name last wrote under', () => {
     const s = freshStore();
@@ -1153,7 +1153,7 @@ describe('actor kinds', () => {
     const kinds = s.actorKinds();
     expect(kinds.get('builder-loop')).toBe('agent');
     expect(kinds.get('helmo-orchestrator')).toBe('orchestrator');
-    expect(kinds.get('arthur')).toBe('human');
+    expect(kinds.get('operator')).toBe('human');
     expect(kinds.get('nobody')).toBeUndefined();
   });
 
@@ -1178,7 +1178,7 @@ describe('actor kinds', () => {
       title: 'Decide the venue', body: 'x', workstream: 'helmo-dev', type: 'planning',
     });
     expect(other.id).not.toBe('H-1');
-    expect(s.actorKinds().get('arthur')).toBe('human');
+    expect(s.actorKinds().get('operator')).toBe('human');
   });
 
   it('lets a name change kind, and answers with the latest', () => {
@@ -1240,7 +1240,7 @@ describe('return to human / answer', () => {
     s.returnToHuman(builder, t.id, q);
     expect(s.getTicket(t.id).status).toBe('awaiting_human');
     expect(s.getTicket(t.id).question?.question).toBe('Pay the deposit?');
-    s.answerTicket(orch, t.id, { answer: 'Pay it — the date matters more than the money.', chosen_option: 'pay', resolution: 'resume' });
+    s.answerTicket(orch, t.id, { answer: 'Choose the paid option to meet the deadline.', chosen_option: 'pay', resolution: 'resume' });
     const after = s.getTicket(t.id);
     expect(after.status).toBe('open');
     expect(after.assignee).toBeNull();
@@ -1308,18 +1308,15 @@ describe('return to human / answer', () => {
   });
 
   it('refuses a byte-identical re-ask of a question the human has already answered (H-2126)', () => {
-    // On H-2099 one live session returned a question, had it answered 35
-    // seconds later, then returned the identical ask again — the dashboard drew
-    // a decision Arthur had already made. The guard is here rather than in one
-    // harness because any session that loses sight of an answer does this.
+    // Refuse the replay in the store so every caller sees the same answer.
     const s = freshStore();
     const t = create(s);
     s.returnToHuman(builder, t.id, q);
-    s.answerTicket(orch, t.id, { answer: 'Pay it — the date matters more than the money.', chosen_option: 'pay', resolution: 'resume' });
+    s.answerTicket(orch, t.id, { answer: 'Choose the paid option to meet the deadline.', chosen_option: 'pay', resolution: 'resume' });
 
     expect(() => s.returnToHuman(builder, t.id, q)).toThrow(/already had this exact ask answered/);
     // The refusal carries the answer, so the caller needs no second read to act.
-    expect(() => s.returnToHuman(builder, t.id, q)).toThrow(/the date matters more than the money/);
+    expect(() => s.returnToHuman(builder, t.id, q)).toThrow(/to meet the deadline/);
     // And nothing was written: the ticket is still the caller's to work.
     expect(s.getTicket(t.id).status).toBe('open');
     expect(s.getEvents(t.id).filter((e) => e.event_type === 'returned')).toHaveLength(1);
@@ -1347,7 +1344,7 @@ describe('return to human / answer', () => {
     const t = create(s, { assignee: 'tester' });
     const asked = s.returnToHuman(builder, t.id, q);
     const fingerprint = questionFingerprint(asked.question!);
-    const recovered = s.withdrawHumanReturn(orch, t.id, fingerprint, orch.name, 'The team can finish the preparation before asking Arthur.');
+    const recovered = s.withdrawHumanReturn(orch, t.id, fingerprint, orch.name, 'The team can finish the preparation before asking Operator.');
     expect(recovered.status).toBe('open');
     expect(recovered.assignee).toBe(orch.name);
     expect(recovered.question).toBeNull();
@@ -1364,7 +1361,7 @@ describe('return to human / answer', () => {
     const asked = s.requestAction(builder, t.id, {
       situation: 'The team incorrectly classified a supported contribution as sovereign.',
       action: 'Carry the patch to another estate.',
-      why_human: 'The team believed only Arthur could cross the boundary.',
+      why_human: 'The team believed only Operator could cross the boundary.',
       if_unanswered: 'Preparation remains stranded.',
     });
     const fingerprint = actionFingerprint(asked.action!);
@@ -1393,7 +1390,7 @@ describe('return to human / answer', () => {
     });
     const waiting = s.maxSeq();
     expect(s.wakeCheck(waiting, 'helmo-dev', builder.name).newly_ready_ids).toEqual([]);
-    s.reportAction({ name: 'arthur', kind: 'human' }, u.id, { did: 'Added the TXT record.' });
+    s.reportAction({ name: 'operator', kind: 'human' }, u.id, { did: 'Added the TXT record.' });
     expect(s.wakeCheck(waiting, 'helmo-dev', builder.name).newly_ready_ids).toEqual([u.id]);
   });
 
@@ -1403,7 +1400,7 @@ describe('return to human / answer', () => {
     const asked = s.returnToHuman(builder, t.id, q);
     const fingerprint = questionFingerprint(asked.question!);
     expect(() => s.withdrawHumanReturn(orch, t.id, fingerprint, '', 'Team-solvable.')).toThrow(/recovery_owner/);
-    s.answerTicket({ name: 'arthur', kind: 'human' }, t.id, { answer: 'Pay it.', resolution: 'resume' }, fingerprint);
+    s.answerTicket({ name: 'operator', kind: 'human' }, t.id, { answer: 'Pay it.', resolution: 'resume' }, fingerprint);
     expect(() => s.withdrawHumanReturn(orch, t.id, fingerprint, orch.name, 'Team-solvable.')).toThrow(/no longer asking/);
     expect(s.lastAnswer(t.id)?.answer).toBe('Pay it.');
     expect(s.getEvents(t.id).some((e) => e.event_type === 'return_withdrawn')).toBe(false);
@@ -1457,11 +1454,11 @@ describe('return to human / answer', () => {
   });
 
   describe('a connected ticket repeating an answered ask (H-390, H-994)', () => {
-    const arthur: Actor = { name: 'arthur', kind: 'human' };
+    const operator: Actor = { name: 'operator', kind: 'human' };
     const ask = (recommendation = 'amend commit abc123', situation = 'Commit abc123 needs repair.') =>
       ({ situation, question: 'May we proceed?', recommendation });
     // An answered ask on one ticket and a follow-up ticket citing it.
-    function answered(s: Store, answer = 'Approved.', original = ask(), by: Actor = arthur) {
+    function answered(s: Store, answer = 'Approved.', original = ask(), by: Actor = operator) {
       const source = create(s, { title: 'Repair the fixture' });
       s.returnToHuman(builder, source.id, original);
       s.answerTicket(by, source.id, { answer, resolution: 'resume' });
@@ -1540,7 +1537,7 @@ describe('return to human / answer', () => {
       // An attended agent stands for 'an agent' here: a supervised one cannot
       // answer at all since H-3591.
       for (const by of [orch, attended]) {
-        const source = answered(s, 'Arthur approved it.', ask(), by);
+        const source = answered(s, 'Operator approved it.', ask(), by);
         expect(s.returnToHuman(builder, follow(s, source.id).id, ask()).status).toBe('awaiting_human');
       }
     });
@@ -1550,10 +1547,10 @@ describe('return to human / answer', () => {
       const source = answered(s);
       // A later answer on the same source, even to a different ask.
       s.returnToHuman(builder, source.id, ask('keep the release date'));
-      s.answerTicket(arthur, source.id, { answer: 'Fine.', resolution: 'resume' });
+      s.answerTicket(operator, source.id, { answer: 'Fine.', resolution: 'resume' });
       expect(s.returnToHuman(builder, follow(s, source.id).id, ask()).status).toBe('awaiting_human');
       // A later answer on another cited ticket, and a relayed one.
-      for (const by of [arthur, orch]) {
+      for (const by of [operator, orch]) {
         const granted = answered(s);
         const other = create(s);
         s.returnToHuman(builder, other.id, ask('reconsider permission for commit abc123'));
@@ -1568,7 +1565,7 @@ describe('return to human / answer', () => {
       const asked = s.returnToHuman(builder, source.id, ask());
       s.withdrawHumanReturn(builder, source.id, questionFingerprint(asked.question!), 'builder-loop', 'asked before preparing');
       s.returnToHuman(builder, source.id, ask('amend commit def456'));
-      s.answerTicket(arthur, source.id, { answer: 'Approved.', resolution: 'resume' });
+      s.answerTicket(operator, source.id, { answer: 'Approved.', resolution: 'resume' });
       expect(s.returnToHuman(builder, follow(s, source.id).id, ask()).status).toBe('awaiting_human');
     });
 
@@ -1598,14 +1595,14 @@ describe('return to human / answer', () => {
       const source = answered(s);
       const other = create(s);
       s.returnToHuman(builder, other.id, ask('reconsider permission for commit abc123'));
-      s.answerTicket(arthur, other.id, { answer: withdrawal, resolution: 'resume' });
+      s.answerTicket(operator, other.id, { answer: withdrawal, resolution: 'resume' });
       expect(s.returnToHuman(builder, follow(s, source.id, other.id).id, ask()).status).toBe('awaiting_human');
     });
   });
 
   it('answersSince replays answers from a cursor and can narrow to one session (H-936)', () => {
     const s = freshStore();
-    const dash: Actor = { name: 'arthur', kind: 'human', session: 'dashboard' };
+    const dash: Actor = { name: 'operator', kind: 'human', session: 'dashboard' };
     const t1 = create(s);
     s.returnToHuman(builder, t1.id, q);
     s.answerTicket(orch, t1.id, { answer: 'Relayed in the meeting.', resolution: 'resume' });
@@ -1645,7 +1642,7 @@ describe('return to human / answer', () => {
   // H-3591. Every supervised answer the record held was an agent correcting
   // its own ask — parking against a decision already made, closing a
   // duplicate, moving a question elsewhere — so the refusal has to leave each
-  // of those a route that does not write in Arthur's voice.
+  // of those a route that does not write in Operator's voice.
   describe('a Rev loop iteration cannot answer (H-3591)', () => {
     const asking = (s: Store) => {
       const t = create(s);
@@ -1657,7 +1654,7 @@ describe('return to human / answer', () => {
       const s = freshStore();
       const t = asking(s);
       const before = s.getEvents(t.id).length;
-      expect(() => s.answerTicket(builder, t.id, { answer: 'Arthur already settled this on H-99.', resolution: 'resume' }))
+      expect(() => s.answerTicket(builder, t.id, { answer: 'Operator already settled this on H-99.', resolution: 'resume' }))
         .toThrow(/Rev loop iteration cannot answer/);
       expect(s.getEvents(t.id)).toHaveLength(before);
       expect(s.getTicket(t.id).status).toBe('awaiting_human');
@@ -1668,7 +1665,7 @@ describe('return to human / answer', () => {
       const s = freshStore();
       const t = asking(s);
       const fingerprint = questionFingerprint(s.getTicket(t.id).question!);
-      expect(s.withdrawHumanReturn(builder, t.id, fingerprint, builder.name, 'Arthur settled this on H-99; the ask was mine to retire.'))
+      expect(s.withdrawHumanReturn(builder, t.id, fingerprint, builder.name, 'Operator settled this on H-99; the ask was mine to retire.'))
         .toMatchObject({ status: 'open', assignee: builder.name, question: null });
       const parked = s.updateTicket(builder, { ticket_id: t.id, note: 'parked against the H-99 decision', not_before: '2099-01-01' });
       expect(parked.ticket.not_before).toContain('2099-01-01');
@@ -1678,7 +1675,7 @@ describe('return to human / answer', () => {
     it('an attended session still relays, and the answer discloses that an agent wrote it', () => {
       const s = freshStore();
       const t = asking(s);
-      expect(s.answerTicket(attended, t.id, { answer: 'Pay it — he said the date matters more than the money.', chosen_option: 'pay', resolution: 'resume' }).status).toBe('open');
+      expect(s.answerTicket(attended, t.id, { answer: 'Pay it to keep the sample reservation.', chosen_option: 'pay', resolution: 'resume' }).status).toBe('open');
       expect(s.lastAnswer(t.id)).toMatchObject({ chosen_option: 'pay', relayed_by_agent: true });
     });
 
@@ -1686,11 +1683,11 @@ describe('return to human / answer', () => {
     // session string as readily as a loop does, so "has a session" is not the
     // gate — `rev:` is. Of 376 recorded answers, 73 agent-kind and 25 with a
     // session, only 5 were `rev:`; a gate on `supervised` would have refused
-    // the other 20, every one of them a person sitting with Arthur.
+    // the other 20, every one of them a person sitting with Operator.
     it.each([
       ['a desk session', 'desk:mason'],
       ['a desk session named for the ticket', 'desk:ward:H-891'],
-      ['a desk session named for the human', 'desk:arthur'],
+      ['a desk session named for the human', 'desk:operator'],
       ['a voice relay', 'voice-relay-2026-09-06'],
       ['an interactive summon', 'interactive-summon'],
       // A synthetic uuid, not a copy of a live stamp: the shape is the whole
@@ -1708,7 +1705,7 @@ describe('return to human / answer', () => {
       (_who, session) => {
         const s = freshStore();
         const t = asking(s);
-        expect(() => s.answerTicket({ ...attended, session }, t.id, { answer: 'Arthur settled this.', resolution: 'resume' }))
+        expect(() => s.answerTicket({ ...attended, session }, t.id, { answer: 'Operator settled this.', resolution: 'resume' }))
           .toThrow(/cannot answer/);
         expect(s.getTicket(t.id).status).toBe('awaiting_human');
       },
@@ -1724,13 +1721,13 @@ describe('return to human / answer', () => {
     ])('a loop iteration %s is still refused', (_how, kind) => {
       const s = freshStore();
       const t = asking(s);
-      expect(() => s.answerTicket({ ...builder, kind }, t.id, { answer: 'Arthur settled this.', resolution: 'resume' }))
+      expect(() => s.answerTicket({ ...builder, kind }, t.id, { answer: 'Operator settled this.', resolution: 'resume' }))
         .toThrow(/cannot answer/);
       expect(s.getTicket(t.id).status).toBe('awaiting_human');
       expect(s.lastAnswer(t.id)).toBeNull();
     });
 
-    it.each([['the human', { name: 'arthur', kind: 'human' } as Actor], ['an orchestrator', orch] as const])(
+    it.each([['the human', { name: 'operator', kind: 'human' } as Actor], ['an orchestrator', orch] as const])(
       'an answer from %s carries no relay marker',
       (_who, by) => {
         const s = freshStore();
@@ -1747,7 +1744,7 @@ describe('ready queue and blocking', () => {
     const s = freshStore();
     const t = create(s);
     triage(s, t.id);
-    const hold = { reason: 'Preserve Arthur\'s session reserve.', provenance: 'Arthur, capacity check-in 2026-09-05', reconsider_when: 'Arthur declares normal posture or urgency changes.' };
+    const hold = { reason: 'Preserve Operator\'s session reserve.', provenance: 'Sample capacity check-in', reconsider_when: 'Operator declares normal posture or urgency changes.' };
     legacyHoldUpdate(s, orch, { ticket_id: t.id, note: 'holding worthwhile work for the capacity check-in', capacity_hold: hold });
 
     expect(s.getTicket(t.id).capacity_hold).toEqual(hold);
@@ -1756,7 +1753,7 @@ describe('ready queue and blocking', () => {
     expect(s.readyCount('helmo-dev', builder.name)).toBe(0);
     expect(() => s.updateTicket(builder, { ticket_id: t.id, note: 'trying to claim held work', status: 'in_progress' })).toThrow(/held for capacity/);
 
-    s.updateTicket(orch, { ticket_id: t.id, note: 'Arthur released this ticket in the bounded batch', capacity_hold: null });
+    s.updateTicket(orch, { ticket_id: t.id, note: 'Operator released this ticket in the bounded batch', capacity_hold: null });
     expect(s.listTickets({ ready: true, caller: builder.name }).map((x) => x.id)).toContain(t.id);
     expect(s.updateTicket(builder, { ticket_id: t.id, note: 'claiming released work', status: 'in_progress' }).ticket.status).toBe('in_progress');
   });
@@ -1768,7 +1765,7 @@ describe('ready queue and blocking', () => {
     legacyHoldUpdate(s, orch, {
       ticket_id: t.id,
       note: 'holding low-priority work',
-      capacity_hold: { reason: 'Conserve posture.', provenance: 'Arthur check-in', reconsider_when: 'Urgency changes.' },
+      capacity_hold: { reason: 'Conserve posture.', provenance: 'Operator check-in', reconsider_when: 'Urgency changes.' },
     });
 
     const changed = s.updateTicket(reviewer, { ticket_id: t.id, note: 'Deadline now makes this urgent.', priority: 1 }).ticket;
@@ -1785,7 +1782,7 @@ describe('ready queue and blocking', () => {
       legacyHoldUpdate(s, orch, {
         ticket_id: t.id,
         note: 'holding worthwhile discretionary work',
-        capacity_hold: { reason: 'Conserve posture.', provenance: 'Arthur capacity check-in', reconsider_when: 'Urgency or posture changes.' },
+        capacity_hold: { reason: 'Conserve posture.', provenance: 'Operator capacity check-in', reconsider_when: 'Urgency or posture changes.' },
       });
     }
 
@@ -1797,8 +1794,8 @@ describe('ready queue and blocking', () => {
     };
     legacyHoldUpdate(s, orch, {
       ticket_id: selected.id,
-      note: 'selected for Arthur\'s finite surplus batch',
-      capacity_hold: { reason: 'Conserve posture.', provenance: 'Arthur capacity check-in', reconsider_when: 'Urgency or posture changes.', release },
+      note: 'selected for Operator\'s finite surplus batch',
+      capacity_hold: { reason: 'Conserve posture.', provenance: 'Operator capacity check-in', reconsider_when: 'Urgency or posture changes.', release },
     });
 
     expect(s.listTickets({ ready: true, caller: builder.name }).map((x) => x.id)).toContain(selected.id);
@@ -1808,7 +1805,7 @@ describe('ready queue and blocking', () => {
     legacyHoldUpdate(s, orch, {
       ticket_id: selected.id,
       note: 'recording the same batch after its expiry for the clock-path proof',
-      capacity_hold: { reason: 'Conserve posture.', provenance: 'Arthur capacity check-in', reconsider_when: 'Urgency or posture changes.', release: { ...release, until: '2000-01-01T00:00:00Z' } },
+      capacity_hold: { reason: 'Conserve posture.', provenance: 'Operator capacity check-in', reconsider_when: 'Urgency or posture changes.', release: { ...release, until: '2000-01-01T00:00:00Z' } },
     });
     expect(s.listTickets({ ready: true, caller: builder.name }).map((x) => x.id)).not.toContain(selected.id);
     expect(() => s.updateTicket(builder, { ticket_id: selected.id, note: 'late claim', status: 'in_progress' })).toThrow(/held for capacity/);
@@ -1824,7 +1821,7 @@ describe('ready queue and blocking', () => {
       ticket_id: selected.id,
       note: 'selected for a bounded batch',
       capacity_hold: {
-        reason: 'Conserve posture.', provenance: 'Arthur capacity check-in', reconsider_when: 'Urgency changes.',
+        reason: 'Conserve posture.', provenance: 'Operator capacity check-in', reconsider_when: 'Urgency changes.',
         release: { batch_id: 'batch-a', until: '2099-01-01T00:00:00Z', stop_conditions: 'Stop on changed posture.', shared_reserve: 'One operator session.' },
       },
     });
@@ -1839,7 +1836,7 @@ describe('ready queue and blocking', () => {
       ticket_id: selected.id,
       note: 'selected for a bounded batch',
       capacity_hold: {
-        reason: 'Conserve posture.', provenance: 'Arthur capacity check-in', reconsider_when: 'Urgency changes.',
+        reason: 'Conserve posture.', provenance: 'Operator capacity check-in', reconsider_when: 'Urgency changes.',
         release: { batch_id: 'batch-a', until: '2099-01-01T00:00:00Z', stop_conditions: 'Stop on changed posture.', shared_reserve: 'One operator session.' },
       },
     });
@@ -2157,7 +2154,7 @@ describe('harness queries (wake cursor)', () => {
     triage(s, unlinked.id);
     const sitting = create(s, {
       workstream: 'alpha', assignee: builder.name,
-      needs_human: 'Five minutes with Arthur to approve the prepared change.',
+      needs_human: 'Five minutes with Operator to approve the prepared change.',
     });
     const moved = create(s, { workstream: 'beta' });
     triage(s, moved.id);
@@ -2277,14 +2274,14 @@ describe('harness queries (wake cursor)', () => {
     legacyHoldUpdate(s, orch, {
       ticket_id: held.id,
       note: 'capacity hold',
-      capacity_hold: { reason: 'Conserve.', provenance: 'Arthur fixture', reconsider_when: 'Capacity changes.' },
+      capacity_hold: { reason: 'Conserve.', provenance: 'Operator fixture', reconsider_when: 'Capacity changes.' },
     });
     const seq = s.maxSeq();
     legacyHoldUpdate(s, orch, {
       ticket_id: held.id,
       note: 'bounded release',
       capacity_hold: {
-        reason: 'Conserve.', provenance: 'Arthur fixture', reconsider_when: 'Capacity changes.',
+        reason: 'Conserve.', provenance: 'Operator fixture', reconsider_when: 'Capacity changes.',
         release: { batch_id: 'a', until: '2099-01-01T00:00:00Z', stop_conditions: 'Stop.', shared_reserve: 'One session.' },
       },
     });
@@ -2343,7 +2340,7 @@ describe('harness queries (wake cursor)', () => {
     // session stamp is what tells them apart.
     const desk: Actor = { name: 'ward-loop', kind: 'agent', model: 'claude-fable-5', version: 'claude-code-2.1.221' };
     const loop: Actor = { name: 'ward-loop', kind: 'agent', model: 'claude-sonnet-5', version: '0.3', session: 'rev:ward-loop' };
-    const a = create(s, { assignee: 'ward-loop', needs_human: 'Ten minutes with Arthur to pick the retention window.' });
+    const a = create(s, { assignee: 'ward-loop', needs_human: 'Ten minutes with Operator to pick the retention window.' });
     triage(s, a.id);
     s.updateTicket(desk, { ticket_id: a.id, note: 'claimed at the desk', status: 'in_progress' });
     // Created directly in_progress: the created event is the claim.
@@ -2662,7 +2659,7 @@ describe('workstream steering (H-55)', () => {
     // Standing prose in a store field is agent context outside caps and
     // review; the seat's profile or the project body says what done means.
     const s = freshStore();
-    const human: Actor = { name: 'arthur', kind: 'human' };
+    const human: Actor = { name: 'operator', kind: 'human' };
     for (const who of [builder, orch, human]) {
       expect(() => s.setWorkstream(who, { name: 'alpha', goal: 'ship it' } as never)).toThrow(/retired/);
     }
@@ -2720,7 +2717,7 @@ describe('self-filed tickets need triage (H-55)', () => {
   it('a human decision relayed by the filer releases it', () => {
     const s = freshStore();
     const t = create(s);
-    s.updateTicket(relayedHuman, { ticket_id: t.id, note: 'Arthur said to start this now' });
+    s.updateTicket(relayedHuman, { ticket_id: t.id, note: 'Operator said to start this now' });
     expect(s.listTickets({ ready: true, caller: 'builder-loop' }).map((x) => x.id)).toContain(t.id);
     expect(s.selfFiledPending('builder-loop')).toEqual([]);
   });
@@ -2773,7 +2770,7 @@ describe('triage rule enforced on claims (H-56)', () => {
   it('a human decision relayed by the filer releases the claim path too', () => {
     const s = freshStore();
     const t = create(s);
-    s.updateTicket(relayedHuman, { ticket_id: t.id, note: 'Arthur said to start this now' });
+    s.updateTicket(relayedHuman, { ticket_id: t.id, note: 'Operator said to start this now' });
     expect(s.updateTicket(builder, { ticket_id: t.id, note: 'claiming', status: 'in_progress' }).ticket.status).toBe('in_progress');
   });
   it('a loop may create with in_progress — the triage rule guards backlog, not work started in the same breath', () => {
@@ -2785,10 +2782,7 @@ describe('triage rule enforced on claims (H-56)', () => {
   it("a chain's next step, filed behind its blocker, is released to its filer when that blocker closes (H-3646)", () => {
     const s = freshStore();
     const current = create(s, { title: 'Deliver R-55' });
-    // The blocker is real prior work, so it carries a judgment of its own — on
-    // the live instance H-3573 had three other seats on it before it closed.
-    // The filer still closes it itself, which is the common shape and
-    // deliberately not what the release checks (H-3740).
+    // An independent triage roots the blocker before closing it.
     triage(s, current.id);
     const next = create(s, { title: 'Deliver R-35', deps: [{ to: current.id, type: 'blocks' as const }] });
     expect(() => s.updateTicket(builder, { ticket_id: next.id, note: 'claiming', status: 'in_progress' })).toThrow(/second pair of eyes/);
@@ -2910,7 +2904,7 @@ describe('hygiene checks (deterministic, read-only)', () => {
   });
   it('excludes operator filings and work already withheld for a stronger reason', () => {
     const s = freshStore();
-    const operatorFiled = s.createTicket(orch, { title: 'Meeting action', body: 'Arthur directed this follow-up.', workstream: 'helmo-dev', type: 'ops', assignee: 'builder-loop' });
+    const operatorFiled = s.createTicket(orch, { title: 'Meeting action', body: 'Operator directed this follow-up.', workstream: 'helmo-dev', type: 'ops', assignee: 'builder-loop' });
     const blocker = create(s, { assignee: 'reviewer-loop' });
     const blocked = create(s, { assignee: 'builder-loop', deps: [{ to: blocker.id, type: 'blocks' as const }] });
     const gated = create(s, { assignee: 'builder-loop', not_before: new Date(Date.now() + 86_400_000).toISOString() });
@@ -2918,7 +2912,7 @@ describe('hygiene checks (deterministic, read-only)', () => {
     legacyHoldUpdate(s, orch, {
       ticket_id: held.id,
       note: 'holding discretionary starts',
-      capacity_hold: { reason: 'budget pause', provenance: 'Arthur in H-1', reconsider_when: 'budget changes' },
+      capacity_hold: { reason: 'budget pause', provenance: 'Operator in H-1', reconsider_when: 'budget changes' },
     });
     const ids = s.hygiene().filter((f) => f.check === 'awaiting_second_eyes').map((f) => f.ticket_id);
     expect(ids).not.toContain(operatorFiled.id);
@@ -3061,7 +3055,7 @@ describe('agent-relayed answers reported and disposable (H-3591)', () => {
   });
 
   // The clause used to call every stamped session supervised, so a desk
-  // sitting Arthur was at read back to him as an unattended loop (H-3612).
+  // sitting Operator was at read back to him as an unattended loop (H-3612).
   it('names a stamped session without calling a desk sitting a loop', () => {
     const s = freshStore();
     relayed(s, { ...attended, session: 'desk:ward:H-891' });
@@ -3093,7 +3087,7 @@ describe('agent-relayed answers reported and disposable (H-3591)', () => {
 
   it('does not report the human, an orchestrator, or an answer older than the window', () => {
     const s = freshStore();
-    relayed(s, { name: 'arthur', kind: 'human' });
+    relayed(s, { name: 'operator', kind: 'human' });
     relayed(s, orch);
     expect(relays(s)).toEqual([]);
     const old = freshStore();
@@ -3115,7 +3109,7 @@ describe('agent-relayed answers reported and disposable (H-3591)', () => {
     const s = freshStore();
     const t = relayed(s);
     expect(s.getTicket(t.id).status).toBe('open'); // live: the relay resumed it
-    s.disposeHygieneFinding(reviewer, { check: 'agent_relayed_answer', ticket_id: t.id, reason: 'Arthur confirmed he said it in the 10-29 sitting' });
+    s.disposeHygieneFinding(reviewer, { check: 'agent_relayed_answer', ticket_id: t.id, reason: 'The sample session confirmed the answer.' });
     expect(relays(s)).toEqual([]);
     // A disposition answers for the relays it saw; it does not cover the next.
     expect(() => s.disposeHygieneFinding(reviewer, { check: 'agent_relayed_answer', ticket_id: t.id, reason: 'again' }))
@@ -3541,7 +3535,7 @@ describe('the roadmap seam (H-172): the project tag', () => {
     s.updateTicket(reviewer, { ticket_id: t.id, note: 'retag', project: 'R-2' });
     (s as unknown as { db: { prepare(q: string): { run(...a: unknown[]): void } } }).db
       .prepare("INSERT INTO events (ts, ticket_id, event_type, actor, payload) VALUES (?, 'notice', 'notice_set', ?, ?)")
-      .run('2026-08-24T00:00:00.000Z', JSON.stringify(orch), JSON.stringify({ text: 'ship R-2', provenance: 'arthur, meeting' }));
+      .run('2026-08-24T00:00:00.000Z', JSON.stringify(orch), JSON.stringify({ text: 'ship R-2', provenance: 'operator, meeting' }));
     s.rebuild();
     expect(s.getNotice()?.text).toBe('ship R-2');
     expect(s.getTicket(t.id).project).toBe('R-2');
@@ -3588,15 +3582,13 @@ describe('id collision recovery (H-448)', () => {
   });
 
   it('reports a partial orphan — a foreign row that later actors touched through the front door (H-463)', () => {
-    // The live-store shape found in H-463: bosun's hand-written '446' was
-    // cancelled and spend-charged through legitimate calls, so it HAD events —
-    // just never a 'created' — and the no-events-at-all test missed it forever.
+    // A malformed row can have update events even though it has no creation event.
     const s = freshStore();
     const real = create(s);
-    raw(s).prepare("INSERT INTO tickets (id, title, body, workstream, type, status, priority, labels, evidence, blast_radius, created_at, updated_at, tokens_total, cost_usd_total) VALUES ('446','orphan','','w','ops','open',2,'[]','[]','none','1787863032.0','1787863032.0',0,0)").run();
-    s.updateTicket(builder, { ticket_id: '446', note: 'touched through the front door', status: 'cancelled' });
+    raw(s).prepare("INSERT INTO tickets (id, title, body, workstream, type, status, priority, labels, evidence, blast_radius, created_at, updated_at, tokens_total, cost_usd_total) VALUES ('999999','orphan','','w','ops','open',2,'[]','[]','none','1787863032.0','1787863032.0',0,0)").run();
+    s.updateTicket(builder, { ticket_id: '999999', note: 'touched through the front door', status: 'cancelled' });
     const orphans = s.hygiene().filter((f) => f.check === 'orphan_ticket');
-    expect(orphans.map((f) => f.ticket_id)).toEqual(['446']);
+    expect(orphans.map((f) => f.ticket_id)).toEqual(['999999']);
     expect(orphans[0]?.detail).toContain('no created event');
     expect(s.hygiene().some((f) => f.check === 'orphan_ticket' && f.ticket_id === real.id)).toBe(false);
   });
@@ -3656,7 +3648,7 @@ describe('human sitting gate (H-1028)', () => {
   it('refuses a marker that does not say what the sitting needs', () => {
     const s = freshStore();
     expect(() => create(s, { needs_human: true as unknown as string })).toThrow(/takes the one line the sitting needs/);
-    expect(() => create(s, { needs_human: 'ask Arthur' })).toThrow(/does not say what the sitting needs/);
+    expect(() => create(s, { needs_human: 'ask Operator' })).toThrow(/does not say what the sitting needs/);
     const t = create(s);
     expect(() => s.updateTicket(orch, { ticket_id: t.id, note: 'marking it', needs_human: true as unknown as string })).toThrow(
       /takes the one line the sitting needs/,
@@ -3685,9 +3677,9 @@ describe('human sitting gate (H-1028)', () => {
 
   it('keeps capacity-held sittings out of the human queue until released', () => {
     const s = freshStore();
-    const t = create(s, { needs_human: 'Half an hour with Arthur to agree the shape.', assignee: 'builder-loop' });
+    const t = create(s, { needs_human: 'Half an hour with Operator to agree the shape.', assignee: 'builder-loop' });
     triage(s, t.id);
-    const hold = { reason: 'Good Plumb is the focus.', provenance: 'Arthur in H-1644', reconsider_when: 'Arthur resumes this stream.' };
+    const hold = { reason: 'Another workstream is active.', provenance: 'Sample planning review', reconsider_when: 'Operator resumes this stream.' };
     legacyHoldUpdate(s, orch, { ticket_id: t.id, note: 'parking the sitting with the rest of the stream', capacity_hold: hold });
 
     expect(s.getTicket(t.id).needs_human).toBe(true);
@@ -3806,7 +3798,7 @@ describe('human sitting gate migration (H-1028)', () => {
 
       const after = new Store(path);
       expect(after.getTicket(t.id).needs_human).toBe(false);
-      after.updateTicket(orch, { ticket_id: t.id, note: 'Arthur needs to be present', needs_human: 'Arthur has to be at the keyboard for this one.' });
+      after.updateTicket(orch, { ticket_id: t.id, note: 'Operator needs to be present', needs_human: 'Operator has to be at the keyboard for this one.' });
       expect(after.withHumanPending('reviewer-loop')).toEqual([t.id]);
       after.close();
     } finally {
@@ -3877,8 +3869,8 @@ describe('answered sitting migration (H-392)', () => {
   });
 
   // H-2971: one shared recency guard keyed on needs_human events let the
-  // migration null a sitting that a LATER event had established — Good Plumb's
-  // H-513. The guards are per-field now, so this sitting has to survive.
+  // migration null a sitting that a LATER event had established — a separate
+  // capacity change. The guards are per-field now, so this sitting has to survive.
   it('keeps a sitting established after the answer, even while clearing needs_human', () => {
     const dir = mkdtempSync(join(tmpdir(), 'helmo-sitting-migrate-later-'));
     const path = join(dir, 'helmo.db');
@@ -3912,9 +3904,9 @@ describe('answered sitting migration (H-392)', () => {
 
 describe('workstream seats (H-1026)', () => {
   const park = {
-    reason: 'R-25 is parked while Good Plumb is the ship-next focus.',
-    provenance: "Arthur's 2026-09-22 desk-session direction",
-    reconsider_when: 'Release when R-25 unparks.',
+    reason: 'The sample project is paused while higher-priority work is active.',
+    provenance: "Sample planning decision",
+    reconsider_when: 'Release when the sample project resumes.',
   };
   const pools = (s: Store) => s.hygiene().filter((f) => f.check === 'unseated_pool');
   it('an unassigned filing in a seated workstream is reserved to the seat at creation', () => {
@@ -4007,13 +3999,13 @@ describe('workstream seats (H-1026)', () => {
   });
 
   // H-2556: a seat cannot make held work run, so asking for one is a decision
-  // the human has already made arriving as a fresh demand — Arthur parked R-25
+  // the human has already made arriving as a fresh demand — the sample project was parked
   // on 2026-09-23 and was asked a week later to seat 'voice' for its only
   // ticket. A stream is only unseated-and-stranded for work a loop could start.
   it('counts only work a seat could run: a held or date-gated pool is not stranded', () => {
     const s = freshStore();
     const held = create(s, { workstream: 'voice' });
-    legacyHoldUpdate(s, orch, { ticket_id: held.id, note: 'parking the white paper with the rest of R-25', capacity_hold: park });
+    legacyHoldUpdate(s, orch, { ticket_id: held.id, note: 'pausing the dependent sample ticket', capacity_hold: park });
     create(s, { workstream: 'canon', not_before: new Date(Date.now() + 86_400_000).toISOString() });
     expect(pools(s)).toEqual([]);
 
@@ -4108,14 +4100,14 @@ describe('unaccounted work (H-1126): nothing on the ticket says what it is for',
     legacyHoldUpdate(s, orch, {
       ticket_id: held.id,
       note: 'holding discretionary starts',
-      capacity_hold: { reason: 'budget pause', provenance: 'Arthur in H-1', reconsider_when: 'budget changes' },
+      capacity_hold: { reason: 'budget pause', provenance: 'Operator in H-1', reconsider_when: 'budget changes' },
     });
     const returned = create(s);
     s.returnToHuman(builder, returned.id, { situation: 's', question: 'q?', recommendation: 'r' });
     const gated = create(s, { not_before: new Date(Date.now() + 86_400_000).toISOString() });
     const blocker = create(s, { project: 'R-4' });
     const blocked = create(s, { deps: [{ to: blocker.id, type: 'blocks' as const }] });
-    const forHuman = create(s, { needs_human: 'A sitting with Arthur to choose the provider.' });
+    const forHuman = create(s, { needs_human: 'A sitting with Operator to choose the provider.' });
     expect([held.id, returned.id, gated.id, blocked.id, forHuman.id]).toHaveLength(5); // all five exist, none reported
     expect(unaccounted(s)).toEqual([]);
   });
@@ -4485,7 +4477,7 @@ describe('an evidence item states what it is for (R-42 I5)', () => {
     const s = freshStore();
     const t = create(s);
     triage(s, t.id);
-    const ref = 'crew:projects/r39/RESULT-ROLE-CONTRACT.md';
+    const ref = 'docs/SAMPLE-REVIEW.md';
     s.updateTicket(builder, { ticket_id: t.id, note: 'wrong role', evidence: [{ kind: 'file', ref, role: 'supporting' }] });
     s.updateTicket(builder, { ticket_id: t.id, note: 'that file IS the result', evidence: [{ kind: 'file', ref, role: 'result' }] });
     // §2.3: correction is an append. Nothing is rewritten, and which statement

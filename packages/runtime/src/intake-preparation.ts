@@ -1,9 +1,11 @@
-// Good Plumb's opt-in intake-preparation pull adapter (H-539).
+// Opt-in intake-preparation pull adapter.
 // The capability is deliberately read from Keychain, never roster, argv or env.
 import { execFileSync } from 'node:child_process';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
+
+import { checkoutPath } from './checkout-path.js';
 
 const SERVICE = 'plumb-intake-executor-secret';
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -71,7 +73,7 @@ export function atomicJson(path: string, value: unknown): void {
 function scopedPath(root: string, ...parts: string[]): string {
   const path = resolve(root, ...parts);
   const base = `${resolve(root)}${sep}`;
-  if (!path.startsWith(base)) throw new Error('claimed slugs escape the Good Plumb checkout');
+  if (!path.startsWith(base)) throw new Error('claimed slugs escape the registered checkout');
   return path;
 }
 
@@ -125,11 +127,9 @@ function priorAttempts(stateFile: string, envelope: IntakeEnvelope): string {
   return lines.length ? `${lines.join('\n')}\n` : '';
 }
 
-// A ready job sends nothing until its agent is published at the same commit:
-// the ready sweep joins the bound agent on the job's artifactRef (H-2046).
-function publishStep(origin: string, envelope: IntakeEnvelope): string {
-  const target = `${envelope.orgSlug} ${envelope.projectSlug}`;
-  return `Then publish the intake agent from a detached worktree at that commit: PLUMB_URL=${origin} node booking/scripts/publish-intake-agent.mjs ${target}. `
+// Readiness requires an agent binding for the exact staged artifact.
+function publishStep(): string {
+  return `Then use the installation's intake publisher to bind the agent at that exact commit. `
     + `It must end "product: bound" or "already bound", from that commit; the client's ready email waits on it. `
     + `If it fails, do not close this ticket done: leave the failure on it.\n`;
 }
@@ -189,7 +189,7 @@ async function runPass(options: IntakeExecutorOptions): Promise<PassResult> {
       + `Verified signup ${envelope.signupSha256} is at clients/${envelope.orgSlug}/projects/${envelope.projectSlug}/signup.md for project ${envelope.projectSlug} and booking ${envelope.bookingId}.\n`
       + priorAttempts(options.stateFile, envelope)
       + `Prepare and push the project artifacts, then run gp-rev intake result goodplumb@<40-hex-commit>; the supervisor delivers a staged result even after this ticket closes.\n`
-      + publishStep(options.origin, envelope)
+      + publishStep()
       + `No client text belongs in this ticket.`;
     const ticketId = await options.assign(body);
     const { signupDocument: _private, ...kept } = envelope;
@@ -218,7 +218,8 @@ function git(checkout: string, args: string[], binary = false): string | Buffer 
 }
 
 /** Build the exact Git object proof required by the Worker from a pushed commit. */
-export function buildIntakeResult(checkout: string, stateFile: string, artifactRef: string): IntakeResult {
+export function buildIntakeResult(checkout: string, stateFile: string, artifactRef: string, promptRoot: string): IntakeResult {
+  if (!checkoutPath(promptRoot)) throw new Error('intake result requires a checkout-relative prompt root');
   const active = JSON.parse(readFileSync(stateFile, 'utf8')) as Active;
   if (!/^goodplumb@([0-9a-f]{40})$/.test(artifactRef)) throw new Error('artifact ref must be goodplumb@ plus a full lowercase commit');
   const commit = artifactRef.slice('goodplumb@'.length);
@@ -242,7 +243,8 @@ export function buildIntakeResult(checkout: string, stateFile: string, artifactR
   };
   const signupPath = present(localSignup) ? localSignup : `clients/${active.orgSlug}/signup.md`;
   if (signupPath !== localSignup && !present(signupPath)) throw new Error('committed signup is missing');
-  const promptPath = `docs/voice/agent/prompts/${active.orgSlug}/${active.projectSlug}.md`;
+  const promptPath = `${promptRoot}/${active.orgSlug}/${active.projectSlug}.md`;
+  if (!present(promptPath)) throw new Error('committed prompt is missing');
   const blob = (path: string) => {
     const oid = String(git(checkout, ['rev-parse', `${commit}:${path}`])).trim();
     return git(checkout, ['cat-file', 'blob', oid], true) as Buffer;

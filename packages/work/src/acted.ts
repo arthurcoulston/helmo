@@ -1,7 +1,7 @@
 // The second write route on the dashboard: POST /acted records that the
 // action the card was asking for has been carried out (R-42 I13).
 //
-// It is deliberately NOT a branch of POST /answer. Arthur's complaint was that
+// It is deliberately NOT a branch of POST /answer. the distinction is that
 // he could not tell "decide this" from "please go and do this", and that an
 // action came back through Ratify as though it were permission. Two endpoints
 // with two payload shapes is what makes that mistake unrepresentable rather
@@ -13,7 +13,7 @@
 // that is the only thing the payload says. It carries no free text — Ward's
 // H-1053 boundary, kept by shape rather than by care — which means the stored
 // report has to be written here. It says where the report came from and quotes
-// what was asked, and it does not pretend Arthur described anything.
+// what was asked, and it does not pretend the operator described anything.
 import { fail, refuseUnlessOperatorSameOrigin, AnswerContext, AnswerResult } from './answer.js';
 import { actionFingerprint } from './presentation.js';
 import { Actor, HelmoError } from './types.js';

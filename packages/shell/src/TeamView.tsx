@@ -70,13 +70,9 @@ export type ContractEvidence = {
 }
 /* The execution-policy half, mirrored from packages/runtime
    `execution-policy.ts`: not what a launch delivers to a session, but what the
-   machine does when that session acts. All three axes R-57 names — authorship
-   (H-3898), memory destination (H-3899) and capability write scope (H-3900) —
-   because the first was shown while the other two were enforced and invisible,
-   and an enforcement nobody can see is indistinguishable from one that is not
-   there (H-3933 increment 11a). `axes` is the installation's own list of the
-   axes it states, so an older one reads as answering about fewer rather than
-   as a policy of none. */
+   machine does when that session acts. The axes are authorship, memory
+   destination and capability write scope. Older installations may report
+   fewer axes. An unstated axis is not a policy of none. */
 export type IdentityField = { value: string | null; origins: string[]; state: "resolved" | "overridden" | "seat_identity" | "unset" | "unresolvable" }
 export type AuthorshipPolicy = {
   cwd: string; real: string; git_dir: string | null
@@ -132,8 +128,7 @@ export type Member = {
    `team.ts`. Not a Member: everything a member row carries — a live state, a
    spend window, a measured inventory, a delivery receipt — comes from having a
    loop, and reporting all of it as absent would be a row of blanks that reads
-   like a fault. What it has is a contract, and that is the half R-57 asks to
-   be visible for EVERY configured agent. */
+   like a fault. What it has is a contract, which is shown for every configured agent. */
 export type AgentWithoutLoop = {
   id: string
   constitution: string
@@ -154,7 +149,7 @@ const PERIOD_LABEL: Record<string, string> = { "24h": "24 hours", "7d": "7 days"
 
 /* The chart colours are the preset's own (Mauve), which is what a composition
    bar is for. They carry no status meaning and must not: the four status roles
-   say whether something needs Arthur, and a category is not a severity. */
+   say whether something needs the operator, and a category is not a severity. */
 const CATEGORIES = [
   { key: "profile", label: "Profile", fill: "bg-chart-1" },
   { key: "skills", label: "Skills", fill: "bg-chart-2" },
@@ -171,7 +166,7 @@ function parts(context: SeatContext) {
     // Skills carries the `--- Skill: … ---` headers Rev writes before the files
     // as well as the files, because the prompt does. They are stated as their
     // own line beside the rows below, so the segment stays checkable against
-    // what the reader can see (H-3009).
+    // what the reader can see.
     { ...CATEGORIES[1], tokens: context.composed.skills.reduce((sum, file) => sum + file.tokens, 0) + context.composed.framing.tokens },
     { ...CATEGORIES[2], tokens: context.discovered.tokens },
   ]
@@ -183,16 +178,8 @@ function parts(context: SeatContext) {
    bar still gets 2% of its width: a category that is present must be visible,
    and a hairline is indistinguishable from absence.
 
-   Two things here are gauge's findings on the shipped page (H-3003), and both
-   are about the bar losing a reading it was supposed to carry:
-
-   - It is the widest column after the member and still lost the glance to the
-     member's own bold name and solid status badge. The answer is not more
-     width — it already has enough — so it is weight: a 12px bar rather than
-     8px, and its total at the body size rather than the fine print. The badge
-     is untouched on purpose; its colour and weight are the shared status
-     system's, and a view that restyled one surface's badge is how the same
-     state ends up two weights on two pages.
+   - Use a 12px bar and a body-size total so the composition stays readable
+     next to the name and status badge. Keep the badge's shared styling.
    - The preset's chart tokens resolve to a near-monochrome value ramp in both
      themes, so three hues read as two tones and the composition was only half
      legible. The colours are the preset's and stay that way (UI.md), so
@@ -250,7 +237,7 @@ function configured(member: Member) {
 /* One inventoried file. `tight` and `uncapped` stay neutral: a file deliberately
    kept near its cap is the system working, and an uncapped file is a gap in the
    record rather than a fault in the run. `over` is amber because a ratified cap
-   has been breached and only Arthur ratifies a new one; `unreadable` is red
+   has been breached and only the operator ratifies a new one; `unreadable` is red
    because the shim refuses to launch a seat whose profile or skill it cannot
    read (rc 78, apparatus) — the loop is already down. */
 function FileLine({ file, role, member }: { file: MeasuredFile; role: string; member: string }) {
@@ -291,7 +278,7 @@ function FileLine({ file, role, member }: { file: MeasuredFile; role: string; me
 
 /* How a seat's required-context contract stands: one word for the whole of it,
    derived here and coloured in Status.tsx. `refused` first, because a refusal
-   is a loop that is already down and an advisory is a sentence Arthur settles
+   is a loop that is already down and an advisory is a sentence the operator settles
    when he next looks. */
 /* One word for a contract, read from the enforced route's own findings.
    Written once and shared, because a seat and an agent without a loop are
@@ -313,7 +300,7 @@ export function contractState(required: SeatRequiredContext): "refused" | "advis
 
 /* An agent with no loop, on the ad-hoc route — the only one configured for it.
    Reading it on the roster route would print a refusal whose remedy is a
-   roster line that cannot be written, which is the H-3912 mistake. */
+   roster line that cannot be written. */
 export function agentContractState(agent: AgentWithoutLoop): "refused" | "advisory" | "honoured" {
   return stateOf(agent.contract, agent.ad_hoc.failures, agent.ad_hoc.advisories)
 }
@@ -354,12 +341,8 @@ function ContractLine({ item }: { item: ContractItem }) {
 /* Required context, beside the inventory and never inside it.
 
    The inventory above says what a session is configured to carry. It cannot
-   say whether that is what the constitution demands, and that gap IS the
-   incident (H-3896): four seats carried the directive, no roster entry named
-   the body, and this page showed a complete-looking composition the whole
-   time. What is drawn here is the same record the launcher refuses from — one
-   contract, one resolver — so a reader is never shown an obligation the
-   enforcement does not hold, which is the second list R-57 removed.
+   say whether that meets the constitution's requirements. Render the
+   resolver used at launch so the interface and enforcement stay aligned.
 
    It is policy, not a receipt. Nothing here claims a session received
    anything; the contract version is printed so run evidence can say which
@@ -438,7 +421,7 @@ export function RequiredContext({ required }: { required: SeatRequiredContext })
    The same contract block as a seat's, on the one route configured for it.
    There is no roster entry, so the roster route's refusal — "add this line to
    [loops.<agent>]" — is a remedy nobody can write here, and printing it would
-   send a reader to edit a section that does not exist (H-3912). What this
+   send a reader to edit a section that does not exist. What this
    agent's launch actually does is compose, so that is what is shown.
 
    No state, no spend and no receipt: none of them exist without a loop, and
@@ -475,9 +458,7 @@ function AgentWithoutLoopRecord({ agent }: { agent: AgentWithoutLoop }) {
 
 /* Every configured agent with no loop, and the boundary of that claim.
 
-   The roster holds loops, so for every launch before this the page counted its
-   loops and called them the configured members — while four crew constitutions
-   and four of GP's had contracts no surface could read. The roots searched and
+   The roster holds loops, not all configured agents. The roots searched and
    anything known to be missing are printed, so the completeness claim is one a
    reader can check instead of take. */
 export function AgentsWithoutLoops({ agents }: { agents: AgentDiscovery | undefined }) {
@@ -540,8 +521,7 @@ const ITEM_EVIDENCE_NOTE: Record<ItemEvidence["state"], string> = {
 
 /* The receipt block: what one named settled launch's own records say about the
    contract above. Never merged into that block — a correct configuration whose
-   newest evidence predates it must not read as a confirmed delivery, which is
-   the whole shape of H-3896. */
+   newest evidence predates it must not read as a confirmed delivery. */
 export function ContractReceipt({ evidence }: { evidence: ContractEvidence | undefined }) {
   if (!evidence) return null
   const state = evidenceState(evidence)
@@ -641,12 +621,8 @@ function IdentityLine({ label, field }: { label: string; field: IdentityField })
    Never merged into the contract block above. That one is what a launch owes a
    session; this is what the machine does when the session acts, and a seat can
    satisfy either while failing the other. The two fields are kept apart for
-   git's own reason: COMMITTER is who made the commit — the seat, so
-   `git log --committer=mason` answers in any repo — and AUTHOR is whose work
-   it is, which stays Arthur's (H-787). The author half had to become a pin
-   rather than a default because `GIT_COMMITTER_*` outranks `git -c user.name=`,
-   so that command lands on the author instead and replaces Arthur in the one
-   field nothing queries (H-3898: 70 such commits across nine repos). */
+   Git’s own reason: the committer performed the action, while the author
+   identifies whose work the commit represents. Pin the fields independently. */
 export function ExecutionPolicy({ policy }: { policy: SeatExecutionPolicy }) {
   const a = policy.authorship
   return <section className="flex flex-col gap-3" aria-label="Execution policy">
@@ -654,8 +630,7 @@ export function ExecutionPolicy({ policy }: { policy: SeatExecutionPolicy }) {
         installation serves in `axes` — as the memory and capability axes below
         already are. The region as a whole is three axes now, so a claim about
         one of them ("an enforced authorship policy takes no colour") has to be
-        scoped to it or it reads the others' badges instead: that is exactly how
-        verify-ui.mjs went red on the memory axis's correct amber (H-3946). */}
+        scoped to it or it reads the other axes' badges instead. */}
     <div className="flex flex-col gap-3" data-axis="authorship">
       <div className="flex flex-wrap items-baseline gap-2">
         <h3 className="text-xs font-medium tracking-wide uppercase">What the machine does when this seat commits</h3>
@@ -668,10 +643,10 @@ export function ExecutionPolicy({ policy }: { policy: SeatExecutionPolicy }) {
       </StatusAlert> : null}
 
       {a.author.email.state === "seat_identity" || a.author.name.state === "seat_identity" ? <StatusAlert status="failure">
-        <AlertTitle>Commits from this seat are attributed to an agent, not to Arthur</AlertTitle>
+        <AlertTitle>Commits from this seat are attributed to an agent, not to the operator</AlertTitle>
         <AlertDescription>
           The effective author identity at this cwd is this runtime's own committer address. Every commit made here
-          records an agent as the author of Arthur's work, in the one field no audit query reads (H-3898).
+          records an agent as the author of the operator’s work.
         </AlertDescription>
       </StatusAlert> : null}
 
@@ -712,15 +687,14 @@ export function ExecutionPolicy({ policy }: { policy: SeatExecutionPolicy }) {
     <CapabilityScope policy={policy.capabilities} />
 
     {/* The installation's own list of the axes it states. A consumer reading an
-        older Helmo sees a shorter list rather than a missing field, which is
-        the distinction increment 10 had to measure by hand. */}
+        older Helmo sees a shorter list rather than a missing field. */}
     <p className="text-muted-foreground text-xs">
       Axes stated by this installation: {policy.axes.join(", ")}.
     </p>
   </section>
 }
 
-/* Where a session at this seat is told to write durable learning (H-3899).
+/* Where a session at this seat is told to write durable learning.
 
    Two readings and not one, because the two kinds of entry are closed by
    different things and only one of them ships with a release. A session the
@@ -728,10 +702,7 @@ export function ExecutionPolicy({ policy }: { policy: SeatExecutionPolicy }) {
    session or a summon is closed only by the cwd's own project setting — and
    the host reads that setting from the session's cwd alone, with no walk up to
    the repo root, while it derives the memory directory FROM the repo root.
-   That two-root mismatch is the incident: crew's switch sat at a repo root the
-   host never read for a seat session, so it read as closed for 65 days while
-   every seat was offered the one directory a guard denies every write to. A
-   single boolean here would report exactly the state that went unseen. */
+   Show the states separately because the two routes can disagree. */
 export function MemoryDestination({ policy }: { policy: MemoryPolicy }) {
   const setting = policy.project_setting
   return <div className="flex flex-col gap-2" data-axis="memory">
@@ -797,13 +768,9 @@ const UNLAUNCHED_WORD: Record<MemoryPolicy["unlaunched"], string> = {
 }
 
 /* What the work record refuses this seat's loop identity, and therefore does
-   not offer it (H-3900).
+   not offer it.
 
-   The list is the work record's OWN declaration, passed to this surface by the
-   server that loads both — never a list this page keeps. That is the point of
-   the axis: increment 9c narrowed the served catalog and nothing said so
-   anywhere a reader could look, and a page that answered from a literal of its
-   own would be the second derivation R-57 exists to remove, one package over.
+   The work record supplies the list. Do not keep a duplicate here.
    An installation served without the work record answers `unknown` rather than
    implying a scope of none. */
 export function CapabilityScope({ policy }: { policy: CapabilityPolicy }) {
@@ -821,8 +788,7 @@ export function CapabilityScope({ policy }: { policy: CapabilityPolicy }) {
 
     <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
       An unattended iteration binds the session identity <code>{policy.session}</code>, and the work record reads that
-      stamp alone: stating a different <code>kind</code> does not make an iteration an orchestrator or the human, which
-      is how one gate was shed before it read the stamp (H-3612).
+      stamp alone: stating a different <code>kind</code> does not make an iteration an orchestrator or the human.
       {policy.state === "resolved" && !policy.unattended
         ? " This identity is not read as an unattended iteration, so nothing is withheld from it."
         : ""}
@@ -838,7 +804,7 @@ export function CapabilityScope({ policy }: { policy: CapabilityPolicy }) {
       </div>)}
       <p className="text-muted-foreground text-xs">
         Withheld because they would only be refused. The escalation routes a loop does have — returning a ticket to
-        Arthur, withdrawing its own ask, filing a new one — are untouched. Derived by <code>{policy.derivation}</code>.
+        the operator, withdrawing its own ask, filing a new one — are untouched. Derived by <code>{policy.derivation}</code>.
       </p>
     </div> : null}
   </div>
@@ -960,10 +926,7 @@ function columnsFor(open: (id: string, from?: HTMLElement) => void): RecordColum
                 demonstrates it, and that is the pair a reader needs. */}
             {evidenceState(member.required_context_evidence) === "contradicted"
               ? <StatusBadge status={contractEvidenceRole("contradicted")}>{EVIDENCE_WORD["contradicted"]}</StatusBadge> : null}
-            {/* The execution-policy word, on the same grounds: a seat whose
-                commits are attributed to an agent is doing it on every commit
-                now, and the finding that opened H-3898 came from an unrelated
-                audit stumbling on two of them. */}
+            {/* Keep the authorship state visible without expanding the seat. */}
             {authorshipState(member.execution_policy) === "enforced" ? null
               : <StatusBadge status={authorshipRole(authorshipState(member.execution_policy))}>{AUTHORSHIP_WORD[authorshipState(member.execution_policy)]}</StatusBadge>}
           </div>
@@ -1038,9 +1001,7 @@ export function TeamView({ data, period, onPeriodChange }: { data: TeamData; per
     </StatusAlert> : null}
 
     <div className="flex flex-wrap items-center justify-between gap-2">
-      {/* Two counts, because one of them used to stand for both: "configured
-          members" counted the loops while four configured agents had no row at
-          all, which is the completeness claim R-57 contradicts. */}
+      {/* Count agents with and without a loop separately. */}
       <p className="text-muted-foreground text-sm">
         {data.loops.length} configured {data.loops.length === 1 ? "member" : "members"} with a Rev loop
         {data.agents?.without_loops.length ? ` · ${data.agents.without_loops.length} configured without one` : null}
@@ -1065,12 +1026,7 @@ export function TeamView({ data, period, onPeriodChange }: { data: TeamData; per
          window with room to spare. Memory, tokens and notional spend are what
          the region's label offers to scroll for. */
       minWidth="min-w-[620px]"
-      /* Measured on the live app at 390: member ends at x204 and context at
-         x332, inside a 356px container, so both clear the fold by 24px — the
-         same clearance Work's state has. Memory straddles it and tokens and
-         notional sit beyond, which is the horizontal scroll every view in the
-         estate has and not a defect; what the fold must never cut is these
-         two. */
+      /* Keep the member and context readable before the horizontal scroll. */
       aboveFold={["member", "context"]}
       columns={columns}
       rows={data.loops}

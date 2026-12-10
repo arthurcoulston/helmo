@@ -1,6 +1,6 @@
 {
   "name": "rev",
-  "version": "5.0.0",
+  "version": "5.5.0",
   "description": "Rev keeps agent loops turning: process supervision for autonomous agent loops driven by a Helm work record.",
   "main": "index.js",
   "scripts": {
@@ -29,7 +29,7 @@
     "gp-rev": "bin/gp-rev.js"
   },
   "dependencies": {
-    "@helmo/core": "5.0.0",
+    "@helmo/core": "5.5.0",
     "smol-toml": "^1.9.0",
     "js-tiktoken": "^1.0.21"
   },

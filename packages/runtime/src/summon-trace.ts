@@ -17,26 +17,11 @@
  *  one — which is the point, because `skills/summon.md` deliberately keeps
  *  that moment free of tool calls.
  *
- *  Three things this refuses to do, each measured on the 14,135 records of the
- *  machine it was built against rather than supposed:
+ *  A canary alone does not identify a summon. The launch journal takes
+ *  precedence. A recognized opener without a canary reports absent protocol,
+ *  and transcript copies with the same opener count as one sitting.
  *
- *  - A canary is not a summon. 86 LOOP records reproduce one, because a seat
- *    may quote its own profile while working. The launch journal is checked
- *    first and authoritatively: a session the estate launched is a launched
- *    run whatever its text says.
- *  - A role named in the opener with no canary is still a summon. 6 of 165 had
- *    no canary in anything the session said — a protocol that was not
- *    performed, reported as `protocol: absent` rather than demoted to "not a
- *    summon".
- *  - One sitting is not one record. 165 opener matches came from 142 distinct
- *    sittings: resuming a session copies its transcript, so counting records
- *    overstates summons by 23. Records sharing an opener are one association.
- *
- *  And the ceiling, stated on every scan: a summon through the crew-summon MCP
- *  (phone, web) runs on the provider's side and writes nothing on this
- *  machine. No local record holds a crew-summon tool call. Away from the desk,
- *  the estate cannot say a summon happened at all — not a partial trace, an
- *  absent one. */
+ *  Remote summons that do not write local host records are outside the scan. */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LoopConfig } from './types.js';
@@ -89,7 +74,7 @@ export interface SummonRole {
  *
  *  `spoke_as_role` is the weaker reading and it earned its own name by being
  *  run: of 37 such sittings here, some are summons he phrased without a role
- *  name ("Arthur summons you into a meeting") and others are probe sessions
+ *  name and others are probe sessions
  *  something else launched under a seat's own cwd, which arrive with that
  *  seat's profile and reproduce its canary while being nobody's summon. One
  *  observable cannot tell those apart, so it does not claim to. */
@@ -227,7 +212,7 @@ export function firstUserText(head: string): Opener | null {
 }
 
 /** The role the operator named, or null. Deliberately narrow: the verb, then a
- *  rostered name. "Arthur summons you into a meeting" names no role and is not
+ *  rostered name. An invitation with no role name and is not
  *  read as one — the canary is what answers for those (9 of them here), and
  *  that is a weaker claim carrying its own label. */
 export function roleNamedByOperator(opener: string, roster: SummonRole[]): string | null {
@@ -332,7 +317,7 @@ export function summonAssociations(opts: {
     scanned: 0, excluded_by_window: 0, launched_runs: 0, launched_by_prompt: 0, other_sessions: 0,
     unreadable: [], associations: [],
     ceilings: [
-      'A summon through the crew-summon MCP (phone, web) runs on the provider\'s side and writes nothing on this machine, so an away-from-desk summon is not partially traced — it is absent. No local record holds a crew-summon tool call.',
+      'A remotely hosted summon is absent from this scan when it writes no local host record.',
       'These are sessions whose records this machine holds. A summon on another machine, or one whose transcript the host has pruned, cannot be seen from here.',
       'The roster bounds what can be recognised: a role with no seat configured here is not a name this scan knows.',
     ],

@@ -1,10 +1,6 @@
-// What a reader sees about a configured agent the roster gives no loop
-// (R-57, H-3933 increment 6).
+// The UI must distinguish configured agents from running loops without
+// implying coverage it cannot verify:
 //
-// Before this the page counted its loops and called them the configured
-// members, while four crew constitutions and four of GP's had contracts no
-// surface could read. So the readings aimed at here are the ways showing them
-// could still mislead:
 //   - the count or the footer claiming coverage the page does not have
 //   - one of these read on the roster route, printing a remedy — "add this
 //     line to [loops.<agent>]" — that nobody can write (H-3912)
@@ -26,7 +22,7 @@ const { discoverAgents, seatExecutionPolicy } = await import('../../runtime/src/
 const { gitConfigReader } = await import('../../runtime/src/execution-policy.ts');
 const { AgentsWithoutLoops, TeamView, agentContractState } = await import('../src/TeamView.tsx');
 
-const LEADER = 'You are leadership. When you start, load crew `doctrine/leadership.md` and the chapters it lists.\n';
+const LEADER = 'You are leadership. When you start, load `doctrine/leadership.md` and the chapters it lists.\n';
 const INDEX = '# Leadership\n\n## Chapters\n\n- [agent-context.md](agent-context.md) — sizing and capping.\n';
 
 /** A real crew-shaped estate: one seated loop, and whatever else is configured
@@ -99,7 +95,7 @@ describe('a configured agent the roster gives no loop', () => {
     assert.match(section, /herald/);
     assert.match(section, /no Rev loop/);
     // The version, so a later reading can say which policy it is about — and
-    // so this row can be compared to crew's own at-rest derivation.
+    // so this row can be compared to an installation-side derivation.
     assert.match(section, new RegExp(`Contract ${herald.contract.version}`));
     // Each declared body, with the bytes that answered to its name.
     for (const item of herald.contract.items) {
@@ -142,7 +138,7 @@ describe('a configured agent the roster gives no loop', () => {
   });
 
   it('says a required body nothing answers to is undeliverable, and alerts the page', () => {
-    const { agents, html, section } = page({ kron: 'You are kron. When you start, load crew `doctrine/absent.md`.\n' });
+    const { agents, html, section } = page({ kron: 'You are kron. When you start, load `doctrine/absent.md`.\n' });
 
     assert.equal(agentContractState(agents.without_loops[0]), 'refused');
     assert.match(section, /cannot be given what it claims/);

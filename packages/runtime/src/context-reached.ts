@@ -76,10 +76,7 @@ export interface ReachQuestion {
   configured: string[];
 }
 
-/** `whole_body` is a whole file less its leading YAML frontmatter, which the
- *  claude host strips from an instruction file it loads (measured on the GP
- *  `CLAUDE.md`, 2026-11-05). It is never reported as `whole`: the frontmatter
- *  did not reach the session. */
+/** `whole_body` excludes leading YAML frontmatter stripped by the host. */
 export type Extent = 'whole' | 'whole_body' | 'partial' | 'none' | 'failed' | 'write' | 'unknown';
 
 /** One delivery of a source into the session: at launch, or acquired later. */

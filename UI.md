@@ -12,9 +12,9 @@ compatible with full upstream upgrades, with zero customization or deviation.
 This supersedes the earlier permission for estate-specific styling and the
 compatibility wrapper used by the first shell preview.
 
-Use the official installation and registry workflow. Arthur selected
-[`--preset b6YWkyPAm`](https://ui.shadcn.com/create?preset=b6YWkyPAm) on
-2026-10-06 (H-2957@dev.rev). It resolves to Nova; Mauve base, theme and chart
+Use the official installation and registry workflow with
+[`--preset b6YWkyPAm`](https://ui.shadcn.com/create?preset=b6YWkyPAm).
+It resolves to Nova; Mauve base, theme and chart
 colors; Inter; small radius; Lucide; default menu color; subtle menu accent;
 and an inherited heading font. Retain the existing Radix primitive explicitly
 with `--base radix`: this preset code does not encode the primitive base.
@@ -30,11 +30,8 @@ rewrites, style overrides or patched component behavior.
 
 ### The one addition: four status colors
 
-Arthur approved a four-role status palette on 2026-10-06 (H-2978@dev.rev) and
-asked for it in the running dashboard. It is an **addition beside** the preset,
-not a deviation from it, and the line between those is what the rest of this
-section draws. What it permits is exactly the documented
-[Adding New Tokens](https://ui.shadcn.com/docs/theming) path and the `className`
+The four-role status palette is an addition beside the preset. Use the
+documented [Adding New Tokens](https://ui.shadcn.com/docs/theming) path and the `className`
 composition the [Badge](https://ui.shadcn.com/docs/components/radix/badge#custom-colors)
 and [Alert](https://ui.shadcn.com/docs/components/radix/alert#custom-colors)
 pages show: application tokens in an application stylesheet, named from
@@ -52,18 +49,11 @@ severity rule.
 | --- | --- | --- | --- |
 | `info` | information, in progress | `#496A8A` / `#EDF2F7` | `#A9C3DB` / `#26333F` |
 | `success` | success, healthy | `#496B55` / `#EDF4EF` | `#AECBB7` / `#29372E` |
-| `attention` | needs Arthur | `#886528` / `#FAF3E5` | `#D9BD87` / `#3D3424` |
+| `attention` | needs the operator | `#886528` / `#FAF3E5` | `#D9BD87` / `#3D3424` |
 | `failure` | failure, urgent intervention | `#8A4145` / `#F3D6D6` | `#E9B0B0` / `#563636` |
 
-Three roles are Arthur's specimen exactly. `failure` is his revision of it
-(H-2987@dev.rev, 2026-10-06), for something the specimen could not show him
-until it was on a page: all four roles came out the same weight — the four light
-tints measured 1.10, 1.12, 1.12 and 1.14 against white — so the role meaning
-"this needs you now" carried no more weight than the one meaning "this is
-waiting for you", and a reader had only the word to go on. The revision is the
-tint above all, because at table density a chip's fill is what an eye crosses
-the page to and its ink is four words. Same hue as the approved ink, chroma
-still far below a saturated red, and the other three roles untouched.
+The failure tint is stronger than attention so urgent intervention is
+distinguishable at table density. Badge text also names the state.
 
 Three rules make it a signal rather than decoration, and all three are enforced:
 
@@ -71,10 +61,9 @@ Three rules make it a signal rather than decoration, and all three are enforced:
   hold, a dependency wait, a date gate, a parked project, a stopped or idle
   loop, and a closed ticket under a "Done" heading all stay the chrome they
   were. Colouring them is how a backlog starts looking like an incident, and
-  then nothing stands out. Amber means Arthur; red means it has failed. A loop
+  then nothing stands out. Amber means operator attention; red means it has failed. A loop
   in `BLOCKED` is amber, not neutral: the neutral cases are the deliberate ones,
-  and a blocked loop has downed tools and will not restart on its own — asked
-  and answered rather than left to taste.
+  and a blocked loop has downed tools and will not restart on its own.
 - **Red outranks amber.** `failure`'s tint stands off the ground it is on by at
   least 0.2 more than any other role's, in both themes. Asserted as an ordering
   with a floor under the margin rather than as four fixed ratios, because the
@@ -88,7 +77,7 @@ Three rules make it a signal rather than decoration, and all three are enforced:
   bare, including a row while it is hovered and while it is expanded.
 
 `test/status-palette.test.mjs` holds the tokens, the meanings, the arithmetic
-and the ordering; Arthur's approved hexes are written out there the way his
+and the ordering; the fixed palette values are written out there the way the
 preset selection is written out in `test/upstream.test.mjs`, so the file cannot
 check itself against itself. `scripts/verify-ui.mjs` measures the computed colors of
 every rendered role on every layout in both themes, finds them by the
@@ -115,7 +104,7 @@ and `inkRole` in a row is what would break it.
 
 ### Charts: the preset's ramp is sequential, and theme-invariant
 
-The `chart` component (R-44 H-3090) is in the pinned inventory and arrives with
+The `chart` component is in the pinned inventory and arrives with
 `recharts` — the registry item's own pinned dependency, installed as a shell
 dependency like `radix-ui` or `@tanstack/react-table`, not vendored. A refresh
 that adds it churns the `"use client"` directive on unrelated generated files;
@@ -317,7 +306,7 @@ generated file. The preset is an opaque code, so the generated files alone
 cannot say which one produced them: `upstream:check` asks the CLI
 (`preset resolve --json`) inside the project it just generated and fails if
 that is not `b6YWkyPAm` with no fallbacks, and the offline test carries
-Arthur's selection as a constant of its own, so a pin edited to a different
+the expected preset as a separate constant, so a pin edited to a different
 preset and refreshed is internally consistent and still fails.
 `npm run upstream:check --workspace @helmo/shell` is the conformity proof and
 `upstream:refresh` is the refresh path; `-- --cli <version>` aims either at a
@@ -344,12 +333,12 @@ and only ever on a row that also carried the explanation.
 **Roadmap's groups are the seven statuses, and the view owns that list.** Not
 the server's grouping, which never had one, and not five sections named after
 shipping stages: Active, Planned, Proposed, Paused, Monitoring, Completed,
-Canceled, in that order, each heading stating its own count (R-46). Three
+Canceled, in that order, each heading stating its own count. Three
 things follow, and each of them was a defect before:
 
 - **Planned, Active and Proposed draw whether or not they hold anything.**
   Planned above all: a go-ahead with nothing underway had no section at all, so
-  an initiative Arthur had authorized and nobody had started sat under the same
+  an initiative the operator had authorized and nobody had started sat under the same
   heading, with the same badge, as work in flight. `PLANNED · 0` is the
   reading, and the heading is the only place it can be made.
 - **A hidden record is absent, and still reachable.** `archived` is a flag over
@@ -389,10 +378,7 @@ reference; the stream/project/type beneath them; the state, the priority, the
 owner, and when it last moved. Those columns do not fit a phone, and the record
 column's floor is what decides where the horizontal fold falls: a row's work and
 its state stay inside a 390 window, and the priority, owner and last movement
-are what the region's label offers to scroll for. Until H-2946@dev.rev that
-floor was wider and the fold ran through the State badge on every table in both
-areas — Work read "In moti" at 390 (H-2981@dev.rev) and Roadmap cut its state
-harder still. A row also carries the signals that should reach Arthur before he opens anything — what it waits
+are what the region's label offers to scroll for. A row also carries the signals that should reach the operator before he opens anything — what it waits
 on, that it is on hold, a date it cannot start before, a stale release
 handoff, a confidence below routine, an acceptance state, a closed ticket with
 no evidence — in their short form only. The sentence behind a hold or a stale
@@ -400,11 +386,10 @@ handoff is in the record, exactly as Roadmap's parked reason is: a sentence in
 a row is what made the cards tall. Expanding gives two readings and names each
 for what it is — where the record stands, from its latest recorded progress
 note, and how the record opens, verbatim and bounded the same way — plus the
-way in. Neither is ever called a summary, because no stored field is one
-(H-2988): a sentence composed here would read as authored and nobody wrote it.
-Both are shown rather than whichever is better, because each alone goes blind
-on real records — a cluster filed in one pass shares one opening, a cluster
-moved in one pass shares one note. The full
+way in. Neither is ever called a summary, because no stored field is one.
+Composed text would look authored. Show both since a shared opening
+does not tell the reader how a record changed, and a shared progress note
+does not tell them how it started. The full
 ticket is an unmodified Sheet reading in the order a reader wants it — what
 the work is, what stands in front of it, the last recorded progress, what it
 produced, its dependencies and history, and the recorded token and usage
@@ -412,9 +397,7 @@ figures last, where an estimate belongs rather than at the top of the record.
 
 **A view's groups line up, and the geometry is the view's own.** Each group is
 its own table, and under automatic layout each sized its columns from its own
-content: a group holding a row that waits on two tickets had a wider minimum
-than one that did not, so Work's State column began at x317 in two groups and
-x340 in the third, and the eye had no straight edge to run down (H-2988@dev.rev).
+content, so the State column could begin at different offsets in different groups.
 `RecordTable` lays its columns out fixed, so every column is the width it asks
 for and the groups of one view agree by construction. Three consequences are
 load-bearing.
@@ -434,73 +417,30 @@ drives no TanStack table — but it declares the same geometry in its own file:
 `table-fixed`, a width per column, a floor of 944, and State as the `w-full`
 column, because State is the one holding prose. `verify:ui` measures exactly
 what a table declares, fails naming any column the fold cuts, and fails a table
-that declares nothing at all. Until H-3001@dev.rev it instead measured whatever column was named
-`state` — so it read Work and Roadmap, and read neither Team, whose state badge
-lives inside its member cell, nor Runtime, which named no column at all. A view
-could have put its own subject beyond the fold under a green run; the point of
-the declaration is that the skip is impossible rather than unlikely.
+that declares nothing at all. Checking only for a column named `state` would miss views where the badge is in another column.
 
-Every other column declares what the real record actually asks it to carry, plus
-the cell's padding, because under fixed layout a column keeps what it declares
-whether it needs it or not, and what it keeps it takes from the title. Those
-widths are measurements rather than round numbers: across 2,988 records the
-widest state is "Cancelled" at 76px, the latest movement "Aug 28, 12:44 AM" at
-102px, the largest project estimate "$175.01" at 59px, and the disclosure
-control 28px. Runtime's are measured the same way on the live roster: its loop
-45px, State's badge 75, workstream 111, a current loop's runtime and model 111,
-pace 34, spend's token line 124, the trace control 105.
-
-Two things are the exception and wrap rather than widen a column for one row.
-Work's assignee: the record holds a `claude-code-interactive` from before
-assignees were short names. Runtime's model: a parked loop still runs
-`claude-haiku-4-5-20251001`, a dated id from the same era. What fixed layout
-gives up is the browser's own guarantee that content fits, so `verify:ui` fails
-on anything wider than the column holding it: a longer word goes red rather
-than reaching into its neighbour. That is measured as geometry — every
-descendant's right edge against the cell's content box, plus the cell's own
-text where it cannot wrap. It read the direct children's widths until
-H-3048@dev.rev, which left a control behind a block child invisible (Runtime's
-trace button sits inside a Collapsible's div, and a block reports the cell's
-width however far the button reaches) and the text of a `whitespace-nowrap`
-cell invisible too, which upstream's `TableCell` is by default. A column
-declared at 105px under what it held passed that reading and fails this one.
-
-And because the geometry no longer depends on which records are in a group,
-measuring it on a fixture measures the product. The same floor that clears the
-fold by 24px on Work's fixtures clears it by 24px on the real record, where
-automatic layout had the live Blocked group's state still cut by 32px at 390
-while the fixtures passed.
-
-What a fixture still cannot do is make a column meet the widest words that
-exist, which is why a fixture row has to carry them. All three of Runtime's
-fixture loops were on `workstream = "fixture"` and `model = "fixture-model"`,
-so nothing in the run came near a declared width and leaving those columns
-`whitespace-nowrap` was green — while the live roster spilled 15px and 57px.
-One fixture loop now carries the live roster's widest workstream and that dated
-model id, and the figures match exactly. A column sized under its content is a
-decision; the fixture row is what keeps it one.
+Fixed layout reserves declared column widths and leaves the rest to the
+title. Long assignee, workstream and model labels wrap. The browser check
+measures descendant edges and unwrapped text against each cell's content
+box. Fixtures include long values so wrapping is actually exercised.
 
 Two things on Runtime the fixture still does not hold, stated so nobody reads
 its green as covering them. **`table-fixed` itself**: with the floor and the
 widths in place, taking fixed layout away leaves the fixture's content inside
 944 and nothing goes red — the page-overflow assertion only fires once content
-reaches the slot, which is the content-dependence this all removes. A fixture
-loop named long enough to force it would have to be ~20 characters past any
-real seat name, and such a name spills Team's member column by 106px, so the
-fixture would be distorting a second view to assert on this one. The live
-geometry probe is what holds this. **State's 256**: the reason paragraph wraps,
+reaches the slot, which is the content-dependence this all removes. An excessively long fixture name would distort Team to test Runtime. Check
+Runtime geometry directly instead. **State's 256**: the reason paragraph wraps,
 so narrowing that column does not spill anything — it just turns prose into a
 tall ribbon. The fold bounds the column from above; nothing bounds it from
 below, and the number is a judgement the comment at the call site has to carry.
 
-That 106px on Team's member column is itself a latent defect the widened spill
-reading surfaced: like Runtime's before this, it is a `whitespace-nowrap`
-column that only fits because every seat name today is short.
+Team's member column still needs to accommodate long names without relying
+on the current fixture widths.
 
 Decision needed, Action for you and Needs a sitting keep their own cards above
 the tables, with their own controls, their complete question or action and the
 answer path unchanged. A `#H-n` fragment naming one of them scrolls to that
-card and opens no Sheet over it: a modal between Arthur and a request he came
+card and opens no Sheet over it: a modal between the operator and a request he came
 to answer would be the one failure this surface cannot afford. The result
 heading counts the results a ticket recorded and no longer calls that count
 "recorded" — on the legacy records every purpose in it is the frozen
@@ -515,8 +455,7 @@ explicitly; no concerns recorded is never presented as all projects healthy.
 The composition uses generated Card and Button components and the existing
 StatusBadge health mapping. No generated component or theme file changes.
 
-**Overview opens with what got done.** The first of Arthur's selected widgets
-(R-44) is one wide Card of up to six completed records from a rolling 24-hour
+**Overview opens with what got done.** The first widget is one wide Card of up to six completed records from a rolling 24-hour
 window, composed from the generated Card, Badge, Button and Separator in
 `packages/shell/src/RecentResults.tsx`. Category, review state and delivery are
 words first and styling second, so removing the colour loses nothing — the
@@ -530,9 +469,9 @@ empty window says so rather than drawing nothing. The window itself comes from
 the server with the rows, so a card held over from a failed refresh labels the
 window it describes instead of being redrawn against the browser's clock.
 
-**Overview says what happens next.** The second selected widget (R-43) is one
+**Overview says what happens next.** The second widget is one
 wide Card in `packages/shell/src/Runway.tsx`: a headline range, three named
-outcomes with the seat accountable for each, and the first step Arthur keeps.
+outcomes with the seat accountable for each, and the first step the operator keeps.
 Its whole discipline is in the headline, which distinguishes three readings a
 single number would collapse — *About N hours* when everything admitted was
 measurable, *At least N hours* when part was not and this is the floor, and
@@ -547,14 +486,13 @@ number — the exclusions and why, the unmeasured items, the sample basis, which
 seats were counted, and what the forecast does not model — is behind one
 disclosure. Colour follows the same restraint as everywhere: queued work, a
 deliberate hold and a date gate stay neutral, and the two readings that are
-about Arthur carry a role.
+about the operator carry a role.
 
 **An incident interrupts, and says it is not asking.** The notice band sits
-above Arthur's four Overview readings in `packages/shell/src/
+above the four Overview widgets in `packages/shell/src/
 IncidentNotices.tsx`: at most three lines, each one incident and the moment it
 was recorded, and nothing at all when no incident is unresolved and none was
-recorded in the rolling day — so the four ratified readings keep the page they
-were ratified on, and an incident is the only thing that may push them down.
+recorded in the rolling day — so an incident is the only thing that may push the widgets down.
 Its loudness is the loudest thing it carries, through `incidentNoticeRole`:
 red is an incident recorded as still happening, amber is unresolved, green is
 a verified resolution, and an earlier notice on a closed incident takes no
@@ -607,37 +545,21 @@ disagree; it also fails on anything inside a cell reaching past the column
 holding it.
 
 It asserts at every width that the page itself does not scroll sideways, and
-that assertion is only as good as the declarations behind it. It was green for
-as long as Runtime's loop table sized itself from its content: the automatic
-minimum of a table 995px wide in a 992px slot reached out through the scrollable
-container to `SidebarInset` and scrolled the whole page by 3px at 1280, on a
-roster this run does not hold (H-3048@dev.rev). Three readings, each measured on
-the running release rather than reasoned about: `overflow: hidden` on the
-container does NOT stop that — it is `container-type: inline-size`, which the
-three `RecordTable` views carry for their sticky previews, that does; declaring
-the geometry stops it at 390, 640 and 1280 on its own; and declaring it is the
-one of the two that leaves this assertion able to fire here again, because
-containment would have hidden the content-dependence rather than removed it.
+uses declared geometry to catch content-dependent overflow. A table's automatic minimum can escape its scroll container. `overflow: hidden` does not remove that minimum. Inline-size containment can hide the symptom, so Runtime declares its geometry directly.
 
 **A control an outside check drives carries a name.** `data-column` is one,
 `data-above-fold` the declaration it is measured against; the Ratify button's
-`data-helmo-control="ratify"` is the other. The estate's
-acceptance smoke (`npm run smoke` in `~/projects/estate`) drives the running
-app, so it can only address a control through the DOM — and addressing it by
+`data-helmo-control="ratify"` is the other. External acceptance checks can drive the running app, so it can only address a control through the DOM — and addressing it by
 its visible words means a reworded label silently turns that stop into "no
-question to answer" rather than red (H-2998). Rename or restyle freely; keep
+question to answer" rather than red. Rename or restyle freely; keep
 the hook. Every one of those 30 layouts is audited against
 WCAG 2 A/AA by axe-core, a devDependency of `@helmo/shell` resolved from the
 package — there is nothing to set and no way to skip it, and the run asserts
 the audit count so a layout that went unaudited is a failure rather than a
-quiet omission. A clean `verify:ui` is therefore accessibility evidence; before
-H-2982@dev.rev it was not, because the audit ran only when `HELMO_AXE_SOURCE`
-named an out-of-tree copy and was silently absent by default. API tests retain
+quiet omission. A clean `verify:ui` is therefore accessibility evidence. API tests retain
 readiness, blocked-sitting, nonce/fingerprint and installation-isolation
 coverage. Removed source-string tests described the superseded HTML/CSS, not
 the browser's behavior; they do not define the new component structure.
-
-`H-2940@dev.rev` and `H-2941@dev.rev` are the independent integrated reviews.
 
 **Team reads what a seat is configured to carry, and what it spent.** Its one
 `RecordTable` gives the configured-context composition the column after the
@@ -646,11 +568,7 @@ notional dollars are what the region's label offers to scroll for. The
 composition bar is the preset's own chart colours — a category is not a
 severity, and the four status roles keep their meanings.
 
-Width was not enough to make it the page's subject, and the two findings that
-say so are gauge's on the shipped page (H-3003@dev.rev). It was already the
-widest column after the member and still lost the glance to that member's bold
-name and solid status badge, so the answer is weight rather than more width: a
-12px bar and its total at the body size. The badge is deliberately untouched —
+Give the context column a readable total and a 12px bar. The badge is deliberately untouched —
 its colour and weight belong to the shared status system, and a view that
 restyled one surface's badge is how one state ends up two weights on two
 pages. And the preset's chart tokens resolve to a near-monochrome value ramp in
@@ -666,9 +584,8 @@ beside a live state badge. A seat that rotates has no single configured model,
 so the row refuses to pick one of them: it says how many there are and how one
 is chosen, the Sheet names them all, and `by_model` — the one reading on the
 page taken from what sessions really did — carries its own heading saying so.
-Reporting only the primary was the original reading, and on this installation
-it showed mason as `gpt-5.6-sol` beside a RUNNING badge while the session
-running was `claude-opus-5` (H-3001@dev.rev). A member opens in an
+Reporting only the primary could imply that a running session was using that
+model. A member opens in an
 unmodified Sheet: every configured file with its size, its own `cap_tokens` and
 a bounded reading of it, the memory corpus beside the startup total rather than
 inside it, the overhead nobody can measure named rather than left at zero, and
@@ -676,7 +593,7 @@ the period's usage by model and by day. Three distinctions are load-bearing and
 each is asserted in `verify:ui` on a fixture configured to exercise it — what
 Rev composes against what the CLI discovers, what loads at startup against what
 is available to read, and what is measured against what is not. Only two states
-take colour: a file over its ratified cap is amber because only Arthur ratifies
+take colour: a file over its ratified cap is amber because only the operator ratifies
 a new one, and one the shim cannot read is red because that seat's next launch
 already fails. `tight` and `uncapped` stay neutral — a file deliberately kept
 near its cap is the system working. No whole-session cap is shown, because none
@@ -704,9 +621,7 @@ states and usage severities, and every alert now read in the approved roles;
 everything deliberate or ordinary stayed neutral. `src/status.css` and
 `src/Status.tsx` are the only places a status color or its meaning is written.
 The stock `destructive` variant is no longer used for an application failure:
-one bright red beside a muted palette was the inconsistency Arthur asked to
-remove, and the dusty red measures better on both themes than the stock value
-did. A refresh that failed while the last good reading is still on screen is
+use the application failure color, which is tuned for both themes. A refresh that failed while the last good reading is still on screen is
 amber, not red — nothing is broken for the reader, the reading is just old.
 
 Two things in the build are upstream's behavior rather than product decisions,

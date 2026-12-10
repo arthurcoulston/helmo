@@ -49,8 +49,7 @@ const resolved = (id = 'H-7') => ({ seq: 3, ts: before(10), ticket_id: id, paylo
 
 describe('the incident band at the top of Overview', () => {
   it('draws nothing at all when the record has nothing to tell him', () => {
-    // The ordinary day: Arthur's four ratified Overview readings keep the page
-    // they were ratified on, because this adds no empty band above them.
+    // No incident means no empty band above the Overview widgets.
     assert.equal(reading(IncidentNoticeBand, []).html, '');
   });
 

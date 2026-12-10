@@ -13,12 +13,12 @@ export type Confidence = (typeof CONFIDENCES)[number];
 /** What an evidence item is FOR, recorded rather than guessed from how its ref
  *  is spelled. Independent of `kind`: any kind can be the result, and no role
  *  implies a kind. Optional because nothing is back-filled — every item
- *  written before this field exists stays unstated (R-42 §2.4). */
+ *  written before this field exists stays unstated. */
 export const EVIDENCE_ROLES = ['result', 'supporting', 'review'] as const;
 export type EvidenceRole = (typeof EVIDENCE_ROLES)[number];
 
-/** The work category an author chooses for a completed ticket
- *  (`crew:projects/r39/RECENT-RESULTS-CONTRACT.md`). Ticket `type` is an open
+/** The work category an author chooses for a completed ticket.
+ *  Ticket `type` is an open
  *  routing noun and stays one: `build` is never read as Feature, Improvement
  *  or Bug fix, because which of the three a build was is a judgment only its
  *  author holds. */
@@ -48,14 +48,10 @@ export interface CompletionAccount {
  *  learn that Helmo overwrote it. */
 export type CompletionAccountInput = Pick<CompletionAccount, 'category' | 'summary'>;
 
-/** The authoritative current record of a piece of work (R-58 / H-3897).
+/** The authoritative current record of a piece of work.
  *
- *  A ticket body is a document that grows: a commission, then a year of
- *  appended progress, and on the record this was measured against 236,295
- *  bytes of it on one ticket. Served whole it is unservable; served as an
- *  excerpt, whichever end the excerpt takes becomes authority by accident —
- *  the opening paragraph of a commission nobody is working to any more, or
- *  the latest note with none of the obligations it was written under.
+ *  A ticket body can grow beyond one response. An arbitrary excerpt can
+ *  omit current obligations or make an outdated instruction look current.
  *
  *  So the division is AUTHORED, not derived. A brief is what is true NOW,
  *  written by whoever knows: the objective, the obligations and decisions
@@ -121,7 +117,7 @@ export interface Actor {
   version?: string;
   /** Launcher/server-bound claim owner; callers may only echo this stamp. */
   session?: string;
-  /** The one supervised launch this write belongs to (H-574). Only a trusted
+  /** The one supervised launch this write belongs to. Only a trusted
    *  server environment sets it; see writingActor. */
   generation?: string;
 }
@@ -131,7 +127,7 @@ export interface Actor {
  *  model/version remain the caller's to state. Session ownership
  *  comes only from the launcher/server's HELMO_ACTOR, including its absence
  *  for an unstamped attended or remote server. Omission inherits the stamp
- *  (H-687); an explicit conflict refuses, so a caller cannot borrow another
+ * ; an explicit conflict refuses, so a caller cannot borrow another
  *  claim's stamp or shed its own. MCP and CLI share this resolution. */
 export function writingActor(override: Actor | undefined, env: Actor | null): Actor {
   if (env?.generation) return boundActor(override, env);
@@ -144,7 +140,7 @@ export function writingActor(override: Actor | undefined, env: Actor | null): Ac
 }
 
 /** A supervised parallel worker's environment binds role, worker and launch
- *  generation (H-574). Sibling workers share the role name, so a caller able
+ *  generation. Sibling workers share the role name, so a caller able
  *  to restate its session or generation could write as its sibling.
  *  Conflicting fields refuse rather than being silently corrected, so a
  *  spoof is visible; omitted ones inherit, so ownership cannot be shed by
@@ -162,8 +158,7 @@ function boundActor(override: Actor | undefined, env: Actor): Actor {
 export interface Evidence {
   /** How the ref is spelled, and therefore how it is rendered and checked for
    *  reachability. Declared as five values and enforced at the tool boundary,
-   *  but the column is JSON and the personal store holds a sixth written
-   *  around that boundary (`kind: "test"`, H-884), so a read path must treat
+   *  but the JSON column can contain values outside that schema. Treat
    *  it as an open string rather than an exhaustive union. */
   kind: 'commit' | 'file' | 'url' | 'draft' | 'other';
   ref: string;
@@ -197,7 +192,7 @@ export interface ProductCompletion {
  *  own acceptance state rather than as `accepted`, and it names the authority
  *  that retired the review — so every reader that meant "someone other than
  *  the author judged this" keeps refusing, and only a reader taught about this
- *  state lets it through (H-3895). The alternative was the author recording a
+ *  state lets it through. The alternative was the author recording a
  *  PASS on their own work, which is the one thing `recordAcceptanceVerdict`
  *  exists to refuse.
  *
@@ -212,7 +207,7 @@ export interface OwnerAssurance {
   /** Who retired the independent review for this record, where that is on the
    *  record, and in their own words. The same shape, and the same reason, as
    *  Roadmap's `operator_direction`: a decision that happened is recorded with
-   *  its provenance instead of being dressed as independence (H-3932). */
+   *  its provenance instead of being represented as independent. */
   direction: { decided_by: string; source: string; quote: string };
 }
 
@@ -230,13 +225,13 @@ export interface ProductAcceptance {
    *  `accepted`: the work was offered, nobody independent judged it, and the
    *  owner stated it is fit to ship under a recorded authority. It is its own
    *  value so that every existing `state === 'accepted'` reader refuses it —
-   *  the only direction a gate may be wrong in (H-3895). */
+   *  the only direction a gate may be wrong in. */
   state: 'not_requested' | 'pending' | 'failed' | 'accepted' | 'owner_assured';
   /** `contested` is deliberately distinct from `review_failed`: the release
    *  path treats them identically — neither ships — but a human reading the
    *  dashboard needs to know whether the reviewers agree it failed or whether
    *  they disagree. Agreement between agents is cheap; disagreement is the
-   *  expensive signal, and collapsing the two would lose it (R-34 §0.4). */
+   *  expensive signal, and collapsing the two would lose it. */
   reason: 'no_completion' | 'missing_verdict' | 'stale_verdict' | 'self_authored_verdict' | 'review_failed' | 'contested' | 'independently_accepted' | 'owner_assured';
   completion: ProductCompletion | null;
   /** The verdict that GOVERNS: the earliest standing FAIL if one exists, and
@@ -252,7 +247,7 @@ export interface ProductAcceptance {
 /** One ticket still holding a verdict on commits a caller named — the row
  *  `unresolvedCompletions` returns. It carries no ticket status on purpose:
  *  acceptance and status are independent, and a `done` ticket holds a PENDING
- *  verdict exactly as a live one does (H-3008). */
+ *  verdict exactly as a live one does. */
 export interface UnresolvedCompletion {
   ticket_id: string;
   /** Narrower than `ProductAcceptance['state']` by construction: `accepted`,
@@ -274,7 +269,7 @@ export interface UnresolvedCompletion {
  *  the row `acceptanceCoverage` reports under each ref. Where
  *  `UnresolvedCompletion` says what is still holding a commit, this says who
  *  has judged it, including when the answer is "one reviewer, and nobody
- *  asked a second" (H-3031). */
+ *  asked a second". */
 export interface CoveringCompletion {
   ticket_id: string;
   /** Every state a completion can be in, `accepted` and `owner_assured`
@@ -285,8 +280,8 @@ export interface CoveringCompletion {
   reason: ProductAcceptance['reason'];
   /** `seq` of that completion — when the work was offered. */
   completion_seq: number;
-  /** Each reviewer's OWN standing verdict on that completion
-   *  (VERDICT-SET-CONTRACT §2.2), in the order they first qualified.
+  /** Each reviewer's OWN standing verdict on that completion,
+   *  in the order they first qualified.
    *  Superseded earlier opinions by the same reviewer are not here; a
    *  disagreement between two reviewers is, as two rows. Every reviewer
    *  listed is independent of the completion's writer and of its artifacts'
@@ -345,7 +340,7 @@ export interface TicketProgress {
   actor: Pick<Actor, 'name' | 'kind'>;
 }
 
-/** What one return asks the human, in the order it is read (H-939). The issue
+/** What one return asks the human, in the order it is read. The issue
  *  first — `situation` then `question` — and then EITHER the recommendation on
  *  its own OR two or three genuinely equal choices. Options are optional
  *  because requiring them made every asker invent alternatives to satisfy the
@@ -364,10 +359,8 @@ export interface Question {
  *  stands on its own. The stored Question always carries the array. */
 export type QuestionInput = Omit<Question, 'options'> & { options?: Question['options']; operation_manifest_id?: string };
 
-/** What one request asks the human to DO (R-42 I13). Arthur's complaint was
- *  that agents used the question path for two different things — "decide this"
- *  and "please go and do this" — and he could not tell which, so an action
- *  came back through Ratify as though it were permission.
+/** An action asks the operator to perform a step. A decision asks for
+ *  approval or a choice. They use separate paths.
  *
  *  `why_human` is the field that keeps them apart. If the honest answer is
  *  "an agent could do this, I just want it approved first", there is no action
@@ -385,7 +378,7 @@ export interface ActionRequest {
 
 /** The stored pending request, discriminated. A request written before the
  *  kind existed carries no `kind` and reads as a decision, which is what it
- *  was: R-42's migration rule is that no new meaning is inferred from an old
+ *  was: no new meaning is inferred from an old
  *  record, and every kind is explicit from its first write. */
 export type HumanRequest =
   | ({ kind: 'decision' } & Question)
@@ -423,7 +416,7 @@ export interface Answer {
  *  stored payload cannot say: an agent wrote this, relaying rather than
  *  deciding. Absent means the human or an orchestrator recorded it. A
  *  downstream seat reads the answer, not the event log, so the distinction
- *  has to travel with it (H-3591). */
+ *  has to travel with it. */
 export interface LastAnswer extends Answer {
   relayed_by_agent?: true;
 }
@@ -444,7 +437,7 @@ export interface AnswerEvent {
 /** One recorded acceptance verdict, as the sweep and any auditor read it
  *  back. Helmo's actor is caller-supplied and the store file is
  *  user-writable, so a verdict in a reviewer's name is only as trustworthy as
- *  the daily replay that shows it to them (H-1830). The ticket's current
+ *  the daily replay that shows it to them. The ticket's current
  *  workstream rides along because that is how the sweep scopes its read. */
 export interface VerdictEvent {
   seq: number;
@@ -476,14 +469,14 @@ export interface Ticket {
    *  ticket leaves this null, so a reader that knows only about questions
    *  cannot mistake an action for one. */
   question: Question | null;
-  action: ActionRequest | null; // the pending ACTION for the human (R-42 I13)
+  action: ActionRequest | null; // the pending ACTION for the human
   tokens_total: number;
   cost_usd_total: number;
   schedule: string | null; // set = recurring template (spawns instances, never ready itself)
-  not_before: string | null; // ISO instant before which the ticket is withheld from ready queues (H-732)
+  not_before: string | null; // ISO instant before which the ticket is withheld from ready queues
   needs_human: boolean; // open work requiring a sitting with the operator; withheld from agent queues
-  sitting: string | null; // what that sitting needs from the operator, in one line (H-1761)
-  sitting_with: string | null; // the agent to sit with; a prose line cannot be asked which one (R-42 I13)
+  sitting: string | null; // what that sitting needs from the operator, in one line
+  sitting_with: string | null; // the agent to sit with; a prose line cannot be asked which one
   release_handoff: ReleaseHandoff | null; // explicit release invitation; stale records return to agents
   lane: string | null; // the stream of work, and workspace, a pool worker serves; null is the general pool
   obstacle: Obstacle | null; // an actual impediment, independent of intentional pauses
@@ -509,7 +502,7 @@ export interface Obstacle {
   owner?: string; // absent means the ticket assignee; unassigned remains unknown
 }
 
-/** A recurring template's derived readout (H-2744); see Store.recurrence. */
+/** A recurring template's derived readout; see Store.recurrence. */
 export interface RecurrenceReadout {
   state: 'active' | 'paused' | 'degraded' | 'retired';
   schedule: string;
@@ -555,14 +548,13 @@ export interface Notice {
   updated_at: string;
 }
 
-/** Operator steering for a stream of work (H-55): numbers and names only.
+/** Operator steering for a stream of work: numbers and names only.
  *  `budget_usd` is a disclosed plan, not a kill switch. There is no `goal`:
- *  standing prose in a store field is agent context outside caps and review
- *  (retired H-1186); the column persists for replay only. */
+ *  standing prose in a store field is agent context outside caps and review. The column persists for replay only. */
 export interface Workstream {
   name: string;
   budget_usd: number | null;
-  seat: string | null; // the agent unassigned filings here are reserved to at creation (H-1026)
+  seat: string | null; // the agent unassigned filings here are reserved to at creation
   updated_at: string;
 }
 
@@ -572,7 +564,7 @@ export interface WorkstreamInfo extends Workstream {
 }
 
 /** Which of the three ways work reaches the operator issued a request
- *  (R-44 H-3090). The two stored `RequestKind`s plus the sitting, which is
+ *. The two stored `RequestKind`s plus the sitting, which is
  *  deliberately not one of them: a sitting is the `needs_human` marker, it
  *  carries no fingerprint and no control, and the response to it happens in
  *  the sitting. For counting what arrived on the operator's dashboard the
@@ -592,8 +584,8 @@ export interface ActivityEvents {
   recording_began_at: string | null;
 }
 
-/** A runway exclusion reason whose BEGINNING the event log can date (R-44
- *  H-3206 §3). The other three cannot be: `finite_limit` would need cumulative
+/** A runway exclusion reason whose onset the event log can date.
+ *  The other three cannot be dated: `finite_limit` would need cumulative
  *  spend replayed against the budget's own change history, and the two seat
  *  reasons are live state that is never written down at all.
  *

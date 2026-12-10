@@ -736,7 +736,7 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
           checks: z.array(z.string()).min(1).describe('The substantive checks you actually ran on exactly these refs, one statement each, with their evidence'),
           direction: z.object({
             decided_by: z.string().describe('Who retired the independent review for this record'),
-            source: z.string().describe('Where that decision is on the record, e.g. H-3895@dev.rev'),
+            source: z.string().describe('Where that decision is on the record, e.g. H-7@dev.example'),
             quote: z.string().describe('Their own words'),
           }),
         }).optional().describe("The owner's own assurance, for an offer no independent reviewer can judge. Reads as owner_assured, never as accepted"),

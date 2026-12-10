@@ -2,13 +2,11 @@
 // rewritten over months, and it is never ready work — you claim its tickets,
 // never the project itself (PRODUCT.md).
 
-// The seven statuses (decided by Arthur 2026-10-14, recorded in H-2953;
-// R46-ROADMAP-CLARITY.md carries the mapping). One value answers one
-// question. Proposed is an idea on The List — refined and ranked, never
+// The seven statuses describe delivery state, independently of readiness,
+// health and visibility. Proposed is an idea on The List — refined and ranked, never
 // worked; how refined is `readiness`, not a status. Planned is the human's
 // recorded go with nothing underway yet; Active is the go with work in
-// flight — the pair the old `ship_next` conflated, which is the defect R-46
-// names first. Monitoring is newly delivered and watched; Completed is the
+// flight — the pair the old `ship_next` conflated. Monitoring is newly delivered and watched; Completed is the
 // outcome verified. Paused is a delivery deliberately on hold — a different
 // fact from its health, which says whether it is in trouble. Canceled is the
 // one terminal state: ran its course or killed before shipping. Whether a

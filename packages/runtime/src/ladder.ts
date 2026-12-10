@@ -199,7 +199,7 @@ export function breakerDecide(
   return { act: 'ok' };
 }
 
-// The probe tier (H-412; crew skills/model-selection.md). "Is there anything
+// The probe tier (H-412; the installation’s model selection policy). "Is there anything
 // to do?" is a fixed near-zero-judgement task, and running it at the loop's
 // working tier is pure waste — ward's cheapest sessions were exactly that
 // shape. The wake-check makes the case deterministic for a scoped loop:
@@ -230,7 +230,7 @@ export function probeDecide(c: {
   return c.probeModel ? { model: c.probeModel } : null;
 }
 
-// Which provider runs this iteration (H-479; crew skills/model-selection.md).
+// Which provider runs this iteration (H-479; the installation’s model selection policy).
 // The scheduled choice is the rotation cycle at the iteration's position —
 // "every other run" falls out of a two-entry cycle. A provider whose cap the
 // fresh snapshot says is out is skipped: first the rest of the cycle in order,

@@ -4,7 +4,7 @@
 // so the SIGTERM cascade here IS the drain: agents finish their
 // close-out, then exit. That deferral is a courtesy the cascade extends, never
 // a guarantee the session can rely on: what actually keeps an agent's turn
-// intact is its own process group (shim.ts, H-467), because the signals that
+// intact is its own process group (shim.ts), because the signals that
 // broke it came from outside this file — launchd and systemd stopping the
 // job, a hangup on a shell-started fleet. The supervisor owns processes, never judgment: a halt
 // sentinel (STOP/HOLD/BLOCKED) is a decision made below or beside it, honored
@@ -50,7 +50,7 @@ interface Slot {
   resumeTicket: string | null; // answered block ticket awaiting a healthy restart
   resumeOrigin: 'agent' | 'answer' | null;
   resumeDetail: { kind: 'anomaly' | 'capacity' | 'burn'; reason: string; ticket: string; attempts: number; dispositions: number } | null;
-  reloading: boolean; // a RELOAD asked this child to exit; its exit is not a failure (H-891)
+  reloading: boolean; // a RELOAD asked this child to exit; its exit is not a failure
 }
 
 function halted(name: string): boolean {
@@ -100,7 +100,7 @@ function agentResume(g: GlobalConfig, l: LoopConfig): { ticket: string; kind: 'a
 }
 
 /** Resolves with the process exit code: 0 for a drain that should stay down,
- *  REDEPLOY_EXIT for one the service manager must bring back (H-1046). */
+ *  REDEPLOY_EXIT for one the service manager must bring back. */
 export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Promise<number> {
   validateRefinementPreparationConfig(g);
   const existing = occupiedPid(SUP);
@@ -109,7 +109,7 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
   }
   if (sHas(SUP, 'RUNNING')) {
     // A previous supervisor died without cleanup (crash, power loss). Say so:
-    // this line is the diagnosis H-154 spent a night without.
+    // This line records why the supervisor is exiting.
     const stale = sGet(SUP, 'RUNNING')?.split('\n')[0] ?? '?';
     logEvent(SUP, 'stale-marker', `pid=${stale} cleared`);
     console.log(`rev: previous supervisor (pid ${stale}) left a stale marker — clearing it and starting.`);
@@ -123,11 +123,10 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
     // supervisor is the one process a release change restarts, which makes it
     // the only one placed to refuse on behalf of the ones it does not — and
     // the loops it would otherwise start are not merely degraded, they cannot
-    // read Helmo at all (H-3103). Only the two roster globals are judged here:
+    // read Helmo at all. Only the two roster globals are judged here:
     // they are the paths this process reads itself. The wider hand-written
     // consumer set — launchd argv, desk and seat MCP configs, the operator's
     // shell alias — is instance data outside any release's reach, and
-    // crew:tools/estate/release-pins.mjs is what sweeps it.
     const stranded = selection ? releasePinProblems(selection, { helmo_cli: g.helmo_cli, helmo_mcp_server: g.helmo_mcp_server }) : [];
     if (selection && stranded.length) {
       const detail = `roster.toml [global] disagrees with the selected release ${selection.release}: ${stranded.join('; ')}`;
@@ -152,7 +151,7 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
     }
     // Finishing an activation and coming back from an ordinary restart are
     // different records: the first completes a pending attempt, the second
-    // corrects live evidence the service manager has just made stale (H-2985).
+    // corrects live evidence the service manager has just made stale.
     if (selection && !completeActivation(deploymentFile(selected), selection, target().label)) {
       recordRestart(deploymentFile(selected), selection, target().label);
     }
@@ -160,7 +159,7 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
   process.on('exit', () => sClear(SUP, 'RUNNING'));
   // A REDEPLOY found at startup is the record of the restart that just
   // happened, not an ask. Clearing it here, before any poll can read it, is
-  // what keeps a redeploy from looping forever (H-1046).
+  // what keeps a redeploy from looping forever.
   const landed = readRedeploy();
   if (landed) sClear(SUP, 'REDEPLOY');
 
@@ -174,13 +173,9 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
 
   // A supervisor outlives its release only inside an activation: the two roster
   // globals it read at startup still name the outgoing tree, and from the
-  // moment the selection moves Helmo refuses every call it makes. Reported as
-  // whichever check happened to ask, that reads as a fault in that check —
-  // `answer-resume-check-failed` on the one loop unlucky enough to need a
-  // resume in that window cost an agent an iteration to re-diagnose, and
-  // events.log is not where anyone looks for an outage (H-3530). True once, so
-  // said once, and said on the console because it is a far larger statement
-  // than any single check's: this process can no longer read Helmo at all.
+  // moment the selection moves Helmo refuses every call it makes. Report
+  // this once on the supervisor console because it affects every loop, not
+  // just the check that first encounters the stale selection.
   // A false answer leaves the caller's own line to its own failure.
   let announcedRelease = false;
   const reportReleaseMove = (loop: string, at: string, e: unknown): boolean => {
@@ -245,7 +240,7 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
           finishIfDrained();
           return;
         }
-        // A requested reload (H-891): the exit is ours, so it neither fails a
+        // A requested reload: the exit is ours, so it neither fails a
         // pending resume nor counts toward the backoff streak. The halt check
         // is read here, at the exit, so a STOP/HOLD/BLOCKED that arrived at any
         // point during the reload keeps the loop down. Nothing here clears one.
@@ -323,13 +318,11 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
     };
 
     const poll = () => {
-      // Orphan watchdog (H-281): a launchd supervisor has an empty lineage
+      // Orphan watchdog: a launchd supervisor has an empty lineage
       // that can never break; a shell- or wrapper-started one whose recorded
       // ancestor chain breaks has lost its operator. Drain rather than run
-      // unattended — the 2026-08-28 swarm was ~28 such trees, some driving
-      // duplicate fleets against the live store for six days.
-      // A redeploy asked for by a loop that shipped a fix to rev's own code
-      // (H-1046). An ordinary drain, so in-flight iterations still finish.
+      // unattended or let a restarted fleet overlap it.
+      // A redeploy uses an ordinary drain so in-flight iterations can finish.
       if (!shuttingDown && sHas(SUP, 'REDEPLOY')) {
         redeploying = readRedeploy();
         drain('redeploy');
@@ -338,16 +331,16 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
         logEvent(SUP, 'orphaned', `lineage [${lineage.join(' < ')}] broken`);
         drain('orphaned');
       }
-      // Drain escalation (H-281): past the grace a straggler is wedged, and a
+      // Drain escalation: past the grace a straggler is wedged, and a
       // drain that never ends gets an operator kill -9 and leaves orphans.
       if (shuttingDown && drainAt && g.drain_grace_seconds > 0 && Date.now() - drainAt > g.drain_grace_seconds * 1000) {
         for (const s of slots.values()) {
           if (s.child) {
-            // The loop's agent CLI runs in its own detached group (shim.ts,
-            // H-467), so SIGKILLing the loop alone is not enough: the CLI
+            // The agent CLI runs in its own detached group. Killing the
+            // loop alone does not stop the CLI, which
             // reparents to init and keeps working, and the fleet that comes
             // back a second later spawns a SECOND session for the same seat —
-            // same ready queue, same Helmo actor, same working trees (H-1089).
+            // same ready queue, same Helmo actor, same working trees.
             // Enumerate before the kill: once the loop is gone its children
             // are init's and no longer findable from here.
             const sessions = sessionGroupsOf(s.child.pid);
@@ -365,7 +358,7 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
       // so this is a timestamp read on every other tick. Here because the
       // 90-day horizon is the control that made retaining a second copy of
       // each launch's context acceptable, and until this call existed nothing
-      // enforced it but an operator typing `--prune --apply` (H-3637, H-3642).
+      // enforced it but an operator typing `--prune --apply`.
       // Logged whenever it RUNS and not only when it drops something: a
       // retention pass nobody can see run is halfway back to a horizon
       // nothing enforces. Once a day, so it costs one line.
@@ -374,7 +367,7 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
       for (const s of slots.values()) {
         // Rotate the live console.log in place — a long-running loop never
         // reopens its fd, so unbounded growth is only caught here, not at
-        // spawn (H-434).
+        // spawn.
         if (s.child && s.fd !== null) rotateOpenFd(join(stateDir(s.cfg.name), 'console.log'), s.fd);
         if (s.child && s.resumeTicket && Date.now() - s.startedAt >= g.min_uptime_seconds * 1000) {
           const ticket = s.resumeTicket;
@@ -459,7 +452,7 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
     };
     const timer = setInterval(poll, g.poll_seconds * 1000);
 
-    // Max-plan usage (H-278). Guidance, never a gate: pollUsage never throws,
+    // Max-plan usage. Guidance, never a gate: pollUsage never throws,
     // and nothing above waits on it.
     const usageTimer =
       g.usage_poll_seconds > 0 ? setInterval(() => void pollUsage(), g.usage_poll_seconds * 1000) : null;
@@ -483,8 +476,8 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
       }).catch((error) => logEvent(SUP, 'intake-preparation-error', String(error).replace(/\s+/g, ' ').slice(0, 200)));
       // The client research handoffs ride the same opt-in, and run only for an
       // installation that names the seat they file to: an approved project
-      // start (H-2178) and each batch of a client's new research remarks
-      // (H-2184) each become one assignment, with nobody filing it.
+      // start and each batch of a client's new research remarks
+      // each become one assignment, with nobody filing it.
       let researchSeat: string | null = null;
       try {
         researchSeat = researchHandoffSeat(g);
@@ -509,9 +502,8 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
           if (result !== 'idle') logEvent(SUP, 'research-feedback', `result=${result}`);
         }).catch((error) => logEvent(SUP, 'research-feedback-error', String(error).replace(/\s+/g, ' ').slice(0, 200)));
       }
-      // A client's request for building help (H-2343, company-only carry)
-      // rides the same opt-in and files to Builder, the accountable first
-      // recipient, as the intake assignment does.
+      // Assign pending building requests using the same opt-in as intake
+      // and report each assignment back to the adapter.
       void buildingRequestPass({
         origin: g.intake_preparation_origin,
         stateFile: join(dir, 'building-request.json'),
@@ -534,7 +526,7 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
         const callbacks = isolatedRefinementCallbacks({
           source: g.refinement_preparation_source!, baseRef: g.refinement_preparation_base_ref!,
           workRoot: g.refinement_preparation_work_root!, syncScript: g.refinement_preparation_sync_script!,
-          scanScript: g.refinement_preparation_scan_script!, origin: g.intake_preparation_origin,
+          scanScript: g.refinement_preparation_scan_script!, layout: g.refinement_preparation_layout!, origin: g.intake_preparation_origin,
         });
         preparationPending = refinementPreparationPass({
           ...callbacks, origin: g.intake_preparation_origin,
@@ -546,13 +538,13 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
         }).catch(() => logEvent(SUP, 'refinement-preparation-error', 'unavailable; Builder owns retained attempt inspection'))
           .finally(() => { preparationPending = null; finishIfDrained(); });
       }
-      // Good Plumb's company adapter (H-2129): the product's own one-job
-      // executor script, run in a worktree kept at fresh origin/main. It and
-      // the generic pass above are exclusive, so they never share state files.
-      if (g.refinement_preparation_enabled !== true) {
+      // Run the external executor only when the generic executor is disabled.
+      // Both modes use the same attempt state and must not run together.
+      if (g.refinement_preparation_enabled !== true && g.refinement_executor_script) {
         void gpRefinementExecutorPass({
           origin: g.intake_preparation_origin,
           checkout: g.intake_preparation_checkout,
+          script: g.refinement_executor_script, dependencyDir: g.refinement_executor_dependency_dir,
           worktree: join(dir, 'refinement-preparation-worktree'),
           stateFile: join(dir, 'refinement-preparation.json'),
           lastRunFile: join(dir, 'refinement-preparation-last.json'),

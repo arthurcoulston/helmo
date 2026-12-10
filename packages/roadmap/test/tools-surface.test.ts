@@ -24,8 +24,8 @@ describe('the readiness basis on the tool surface', () => {
     const p = store.createProject(actor, { title: 'Owner-directed', body: 'a description this agent shaped' });
     store.recordReadinessVerdict(actor, {
       project_id: p.id, reviewed_revision: store.readinessRevision(p.id), verdict: 'pass',
-      note: 'the human gave the go himself',
-      operator_direction: { decided_by: 'arthur', source: 'H-3932@dev.rev', quote: 'start them today' },
+      note: 'Record the sample approval.',
+      operator_direction: { decided_by: 'operator', source: 'H-7@dev.example', quote: 'Proceed with the sample project.' },
     });
     const client = await connect(store);
     const read = async () => {
@@ -48,8 +48,8 @@ describe('the readiness basis on the tool surface', () => {
     const p = store.createProject(actor, { title: 'Owner-directed', body: 'a description this agent shaped' });
     store.recordReadinessVerdict(actor, {
       project_id: p.id, reviewed_revision: store.readinessRevision(p.id), verdict: 'pass',
-      note: 'the human gave the go himself',
-      operator_direction: { decided_by: 'arthur', source: 'H-3932@dev.rev', quote: 'start them today' },
+      note: 'Record the sample approval.',
+      operator_direction: { decided_by: 'operator', source: 'H-7@dev.example', quote: 'Proceed with the sample project.' },
     });
     const direct = new Database(dbPath);
     direct.prepare("UPDATE projects SET readiness = 'raw idea' WHERE id = ?").run(p.id);

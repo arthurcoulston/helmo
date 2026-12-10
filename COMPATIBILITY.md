@@ -308,7 +308,7 @@ process**. The client's opening line picks the era for that connection.
 - **Not dual-era:** the Streamable HTTP surface (`dist/remote.js`) moved to
   `@modelcontextprotocol/node` with its bearer gate and 4 MiB body cap
   unchanged, but it still connects one server per request by hand, so it
-  speaks 2025-11-25 only. It serves no Good Plumb consumer. Its static bearer,
+  speaks 2025-11-25 only. Its static bearer,
   rather than the MCP authorization flow, is a deliberate exception: OAuth runs
   in the worker in front of it.
 

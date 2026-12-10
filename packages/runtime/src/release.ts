@@ -49,7 +49,7 @@
 // This module changes one file. Restarting the processes that would load the
 // new code is deliberately not part of it: what a release change may touch is
 // bounded by the independent-installations contract
-// (crew:projects/estate/specs/h2435-independent-installs.md), and an upgrade
+// and an upgrade
 // that also operated a service would be operating one this command has not
 // established it owns.
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -298,7 +298,7 @@ export function releaseOf(path: string): string | null {
  * judged is the release a path NAMES, not whether its leaf file is there —
  * so a pin into a stale release counts even once that release's entry point
  * has been deleted, and a missing file under no release stays somebody else's
- * problem (crew:tools/estate/release-pins.mjs sweeps for those).
+ * problem.
  */
 export function releasePinProblems(selection: Selection, pins: Record<string, string>): string[] {
   const problems: string[] = [];

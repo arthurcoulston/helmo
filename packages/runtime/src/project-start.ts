@@ -1,4 +1,4 @@
-// Good Plumb's project-start handoff (H-2178). A client's approval of an exact
+// The project-start integration. A client's approval of an exact
 // directive version queues one project start, and the product tells them
 // research is under way; this pass is what makes that true. Each pass reads the
 // oldest start nobody has picked up, files one assignment for it to the
@@ -47,14 +47,13 @@ export function researchAssignmentBody(e: ProjectStartEnvelope): string {
     + `Project start ${e.startId}: the client approved directive version ${e.versionNumber} `
     + `of ${e.orgSlug}/${e.projectSlug} at ${e.approvedAt} (org ${e.orgId}, project ${e.projectId}, `
     + `version ${e.versionId}, content hash ${e.contentHash}).\n`
-    + `The client has been told research is under way. Read the approved words at ${e.directivePath} in goodplumb `
+    + `The client has been told research is under way. Read the approved words at ${e.directivePath} in `
     + `commit ${e.gitRef} (\`git show ${e.gitRef}:${e.directivePath}\`), not on main: a refinement revision is never merged `
     + `to main, so main's copy can be missing or older. Its sha256 must equal the content hash above.\n`
-    + `First pass: the directive's section 7 names it. Plan it, assign the Researcher, and route accepted results to Editor.\n`
+    + `First pass: use the directive to identify the first research pass and follow the installation's assignment and review workflow.\n`
     + `Library prerequisites for a new project: accepted records publish from ${library} `
     + `(format: the library README in the same repository), and publishing refuses with policy.missing until `
-    + `the project has an installed editorial policy. If either is missing, have Editor sign the project's policy and Builder `
-    + `install it with booking/scripts/library-policy-install.ts before the first publish.\n`
+    + `the project has an installed editorial policy. If either is missing, follow the installation's policy setup before the first publish.\n`
     + `No client text belongs in this ticket.`;
 }
 

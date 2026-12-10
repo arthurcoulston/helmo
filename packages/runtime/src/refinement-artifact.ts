@@ -1,12 +1,22 @@
-// H-1523: isolated exact-meeting artifacts. Used only by the explicit supervisor opt-in.
+// Isolated exact-meeting artifacts. Used only by the explicit supervisor opt-in.
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { checkoutPath } from './checkout-path.js';
 import { PreparationRefused, validatePreparation, type PreparationEnvelope, type PreparationArtifact, type PreparationReceipt } from './refinement-preparation.js';
 
+const layoutKeys = ['promptRoot', 'adminModule', 'feedbackModule', 'promptModule', 'agentModule', 'publicationModule'] as const;
+export type ArtifactLayout = Record<(typeof layoutKeys)[number], string>;
+
+export function validArtifactLayout(raw: unknown): raw is ArtifactLayout {
+  return !!raw && typeof raw === 'object' && layoutKeys.every(key => checkoutPath((raw as Partial<ArtifactLayout>)[key]));
+}
+
 export interface IsolatedArtifactOptions {
-  /** Registered Good Plumb source repository; its working files are never edited. */
+  /** Installation-owned module paths and prompt location in the pinned source. */
+  layout: ArtifactLayout;
+  /** Registered project source repository; its working files are never edited. */
   source: string;
   /** Operator-pinned accepted source snapshot, never a moving branch. */
   baseRef: string;
@@ -42,15 +52,16 @@ function regularArtifactPaths(checkout: string, paths: string[]) {
   }
 }
 
-export function refinementArtifactTarget(raw: PreparationEnvelope) {
+export function refinementArtifactTarget(raw: PreparationEnvelope, promptRoot: string) {
   const e = validatePreparation(raw);
+  if (!checkoutPath(promptRoot)) throw new PreparationRefused('invalid artifact prompt root');
   const meeting = e.meetingId.slice(8).replace(/[:.]/g, '-');
   // Attempt-independent: a lost push reuses the same exact meeting artifacts.
   const key = sha(JSON.stringify([e.orgId, e.projectId, e.orgSlug, e.projectSlug, e.meetingId, e.directiveVersionId, e.contentHash, e.feedbackSha256]));
   const target = `${e.orgSlug}/${e.projectSlug}/${meeting}`;
   return { key, target, branch: `refinement-preparation/${key}`,
     snapshot: `clients/${e.orgSlug}/projects/${e.projectSlug}/refinement/${meeting}/meeting.json`,
-    prompt: `docs/voice/agent/refinement-prompts/${target}.md` };
+    prompt: `${promptRoot}/${target}.md` };
 }
 
 // Execute the existing product readers/builders inside the real isolated
@@ -61,16 +72,18 @@ import { pathToFileURL } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-const [raw, mode] = process.argv.slice(1);
+const [raw, mode, layoutJson, promptFile] = process.argv.slice(1);
+const layout = JSON.parse(layoutJson);
 const e = JSON.parse(raw), root = process.cwd();
 class BuildRefused extends Error {}
 try {
 const load = p => import(pathToFileURL(resolve(root, p)).href);
-const { api } = await load('booking/scripts/admin.mjs');
-const { meetingName, feedbackSha256 } = await load('booking/src/server/refinement-feedback.js');
-const { buildPrompt, readMeeting, promptPath } = await load('docs/voice/agent/build-refinement-prompt.mjs');
-const { agentConfig, promptHash } = await load('docs/voice/agent/elevenlabs.mjs');
+const { api } = await load(layout.adminModule);
+const { meetingName, feedbackSha256 } = await load(layout.feedbackModule);
+const { buildPrompt, readMeeting, promptPath } = await load(layout.promptModule);
+const { agentConfig, promptHash } = await load(layout.agentModule);
 const target = e.orgSlug + '/' + e.projectSlug + '/' + meetingName(e.meetingId);
+if (resolve(promptPath(target)) !== resolve(root, promptFile)) throw new BuildRefused();
 const file = resolve(root, 'clients', e.orgSlug, 'projects', e.projectSlug, 'refinement', meetingName(e.meetingId), 'meeting.json');
 const fields = ['meetingId', 'directiveVersionId', 'contentHash', 'feedbackSha256'];
 const live = await api('/api/admin/refinement-agent?org=' + encodeURIComponent(e.orgSlug) + '&project=' + encodeURIComponent(e.projectSlug) + '&meetingId=' + encodeURIComponent(e.meetingId));
@@ -87,7 +100,7 @@ if (fields.some(k => saved.meeting[k] !== e[k]) || saved.markdown !== live.markd
 const prompt = await buildPrompt(target);
 if (mode === 'build') { mkdirSync(dirname(promptPath(target)), { recursive: true }); writeFileSync(promptPath(target), prompt); }
 else if (readFileSync(promptPath(target), 'utf8') !== prompt) throw new BuildRefused();
-const config = agentConfig({ name: 'Good Plumb refinement — ' + target, prompt });
+const config = agentConfig({ name: 'Project refinement — ' + target, prompt });
 console.log(JSON.stringify({ promptHash: promptHash(config) }));
 } catch (error) { process.exit(error instanceof BuildRefused ? 2 : 1); }
 `;
@@ -102,7 +115,8 @@ if (scanCommitCandidate(repo, JSON.parse(raw), { message }).length) process.exit
  * shared working tree. Preserves an uncertain commit/push for reconciliation. */
 export async function buildIsolatedRefinement(options: IsolatedArtifactOptions, raw: PreparationEnvelope,
   checkpoint: () => Promise<void>): Promise<PreparationArtifact> {
-  const e = validatePreparation(raw), t = refinementArtifactTarget(e);
+  if (!validArtifactLayout(options.layout)) throw new PreparationRefused('invalid isolated artifact layout');
+  const e = validatePreparation(raw), t = refinementArtifactTarget(e, options.layout.promptRoot);
   if (![options.source, options.workRoot, options.syncScript, options.scanScript].every(isAbsolute)
     || !/^[0-9a-f]{40}$/.test(options.baseRef) || typeof checkpoint !== 'function') throw new PreparationRefused('invalid isolated artifact configuration');
   const url = new URL(options.origin);
@@ -133,7 +147,8 @@ export async function buildIsolatedRefinement(options: IsolatedArtifactOptions, 
     || await git(checkout, 'symbolic-ref', '--short', 'HEAD') !== t.branch) throw new PreparationRefused('isolated checkout identity differs');
   const tip = await git(checkout, 'rev-parse', 'HEAD');
   if (await git(checkout, 'status', '--porcelain')) throw new PreparationRefused('unfinished or foreign artifact edits require Builder inspection');
-  regularArtifactPaths(checkout, [t.snapshot, t.prompt]);
+  const modules = layoutKeys.filter(key => key !== 'promptRoot').map(key => options.layout[key]);
+  regularArtifactPaths(checkout, [...modules, t.snapshot, t.prompt]);
   let hash: string;
   if (tip === options.baseRef) {
     // Remove the auto-created main upstream; supported sync publishes this
@@ -141,10 +156,10 @@ export async function buildIsolatedRefinement(options: IsolatedArtifactOptions, 
     const upstream = await git(checkout, 'config', '--get', `branch.${t.branch}.merge`).catch(() => '');
     if (upstream && upstream !== `refs/heads/${t.branch}`) await git(checkout, 'branch', '--unset-upstream');
     await checkpoint();
-    try { hash = JSON.parse(await command(process.execPath, ['--input-type=module', '-e', BUILD, JSON.stringify(e), 'build'], checkout, env)).promptHash; }
+    try { hash = JSON.parse(await command(process.execPath, ['--input-type=module', '-e', BUILD, JSON.stringify(e), 'build', JSON.stringify(options.layout), t.prompt], checkout, env)).promptHash; }
     catch (error) { if (error instanceof CommandFailed && error.code === 2) throw new PreparationRefused('exact-current refinement build refused'); throw error; }
     if (!/^[0-9a-f]{64}$/.test(hash)) throw new PreparationRefused('invalid built prompt hash');
-    const message = `Prepare exact refinement meeting ${e.meetingId} (H-1523)\n\nMechanical proposal; no merge or client approval.\n`;
+    const message = `Prepare exact refinement meeting ${e.meetingId}\n\nMechanical proposal; no merge or client approval.\n`;
     try { await command(process.execPath, ['--input-type=module', '-e', SCAN, options.scanScript, checkout, JSON.stringify([t.snapshot, t.prompt]), message], checkout, env); }
     catch (error) { if (error instanceof CommandFailed && error.code === 2) throw new PreparationRefused('artifact candidate scanner refused; Builder must inspect this meeting'); throw error; }
     // Only these two paths; no other worker's files or credentials in a commit.
@@ -155,7 +170,7 @@ export async function buildIsolatedRefinement(options: IsolatedArtifactOptions, 
     const changed = (await git(checkout, 'diff-tree', '--no-commit-id', '--name-only', '-r', tip)).split('\n').sort();
     if (parents.length !== 2 || parents[1] !== options.baseRef || JSON.stringify(changed) !== JSON.stringify([t.snapshot, t.prompt].sort())) throw new PreparationRefused('proposal does not contain only exact artifacts on the pinned base');
     await checkpoint();
-    try { hash = JSON.parse(await command(process.execPath, ['--input-type=module', '-e', BUILD, JSON.stringify(e), 'verify'], checkout, env)).promptHash; }
+    try { hash = JSON.parse(await command(process.execPath, ['--input-type=module', '-e', BUILD, JSON.stringify(e), 'verify', JSON.stringify(options.layout), t.prompt], checkout, env)).promptHash; }
     catch (error) { if (error instanceof CommandFailed && error.code === 2) throw new PreparationRefused('retained refinement artifacts differ from current evidence'); throw error; }
   }
   const gitRef = await git(checkout, 'rev-parse', 'HEAD');
@@ -176,7 +191,8 @@ const PROVIDER = String.raw`
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
-const [raw, artifact, phase] = process.argv.slice(1), e = JSON.parse(raw), a = JSON.parse(artifact);
+const [raw, artifact, phase, layoutJson, promptFile] = process.argv.slice(1), e = JSON.parse(raw), a = JSON.parse(artifact);
+const layout = JSON.parse(layoutJson);
 const load = p => import(pathToFileURL(resolve(process.cwd(), p)).href);
 process.on('disconnect', () => process.exit(1));
 const checkpoint = () => new Promise((accept, reject) => {
@@ -184,17 +200,18 @@ const checkpoint = () => new Promise((accept, reject) => {
   process.send({ type: 'checkpoint' });
 });
 try {
-  const { buildPrompt, readMeeting, promptPath } = await load('docs/voice/agent/build-refinement-prompt.mjs');
-  const { meetingName } = await load('booking/src/server/refinement-feedback.js');
-  const { agentConfig, promptHash, api: vendor, agentsNamed } = await load('docs/voice/agent/elevenlabs.mjs');
-  const { api } = await load('booking/scripts/admin.mjs');
-  const { publishVerifiedRefinement, verifyRefinementProvider, RefinementProviderRefused } = await load('booking/scripts/refinement-provider-publication.mjs');
+  const { buildPrompt, readMeeting, promptPath } = await load(layout.promptModule);
+  const { meetingName } = await load(layout.feedbackModule);
+  const { agentConfig, promptHash, api: vendor, agentsNamed } = await load(layout.agentModule);
+  const { api } = await load(layout.adminModule);
+  const { publishVerifiedRefinement, verifyRefinementProvider, RefinementProviderRefused } = await load(layout.publicationModule);
   const target = e.orgSlug + '/' + e.projectSlug + '/' + meetingName(e.meetingId);
+  if (resolve(promptPath(target)) !== resolve(promptFile)) throw new RefinementProviderRefused();
   const snapshot = (await readMeeting(target)).meeting;
   if (['meetingId', 'directiveVersionId', 'contentHash', 'feedbackSha256'].some(k => snapshot[k] !== e[k])) throw new RefinementProviderRefused();
   const prompt = await buildPrompt(target);
   if (readFileSync(promptPath(target), 'utf8') !== prompt) throw new RefinementProviderRefused();
-  const config = agentConfig({ name: 'Good Plumb refinement — ' + target, prompt });
+  const config = agentConfig({ name: 'Project refinement — ' + target, prompt });
   if (promptHash(config) !== a.promptHash) throw new RefinementProviderRefused();
   const result = phase === 'publish'
     ? await publishVerifiedRefinement({ org: e.orgSlug, project: e.projectSlug, snapshot, config, promptHash: a.promptHash, gitRef: a.gitRef, api, vendor, agentsNamed, checkpoint })
@@ -209,7 +226,8 @@ try {
 
 async function providerChild(options: IsolatedArtifactOptions, raw: PreparationEnvelope, a: PreparationArtifact | PreparationReceipt,
   phase: 'publish' | 'verify', checkpoint?: () => Promise<void>): Promise<PreparationReceipt | boolean> {
-  const e = validatePreparation(raw), t = refinementArtifactTarget(e);
+  if (!validArtifactLayout(options.layout)) throw new PreparationRefused('invalid isolated artifact layout');
+  const e = validatePreparation(raw), t = refinementArtifactTarget(e, options.layout.promptRoot);
   if (!/^[0-9a-f]{40}$/.test(a.gitRef) || !/^[0-9a-f]{64}$/.test(a.promptHash) ||
     (phase === 'verify' && !/^[A-Za-z0-9_-]{16,64}$/.test((a as PreparationReceipt).agentId))) throw new PreparationRefused('invalid provider artifact pins');
   const checkout = join(realpathSync(options.workRoot), t.key);
@@ -225,9 +243,10 @@ async function providerChild(options: IsolatedArtifactOptions, raw: PreparationE
   const parents = (await git('rev-list', '--parents', '-n', '1', a.gitRef)).split(' ');
   const changed = (await git('diff-tree', '--no-commit-id', '--name-only', '-r', a.gitRef)).split('\n').sort();
   if (parents.length !== 2 || parents[1] !== options.baseRef || JSON.stringify(changed) !== JSON.stringify([t.snapshot, t.prompt].sort())) throw new PreparationRefused('provider artifact tree differs');
-  regularArtifactPaths(checkout, [t.snapshot, t.prompt]);
+  const modules = layoutKeys.filter(key => key !== 'promptRoot').map(key => options.layout[key]);
+  regularArtifactPaths(checkout, [...modules, t.snapshot, t.prompt]);
   return new Promise((accept, reject) => {
-    const child = spawn(process.execPath, ['--input-type=module', '-e', PROVIDER, JSON.stringify(e), JSON.stringify(a), phase],
+    const child = spawn(process.execPath, ['--input-type=module', '-e', PROVIDER, JSON.stringify(e), JSON.stringify(a), phase, JSON.stringify(options.layout), t.prompt],
       { cwd: checkout, env, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
     let settled = false, checking = false;
     const end = (error?: Error, value?: PreparationReceipt | boolean) => {

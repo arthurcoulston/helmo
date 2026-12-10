@@ -104,14 +104,14 @@ describe('pidAlive', () => {
   it('reads a loop started by a relative script path as alive (H-3023)', () => {
     // ps shows the command as typed; the marker holds Node's absolute argv[1].
     const p = stray();
-    marker('relative', `${p}\nstarted 2026-12-02T10:02:18.000Z\ncmd /opt/x/team/tools/fleet/gp-rev.mjs run builder\n`);
-    expect(processObservation('relative', () => 'node tools/fleet/gp-rev.mjs run builder')).toEqual({ state: 'alive', pid: p });
-    expect(processObservation('relative', () => 'node ../../tools/fleet/gp-rev.mjs run builder')).toEqual({ state: 'alive', pid: p });
-    expect(processObservation('relative', () => 'node ./gp-rev.mjs run builder')).toEqual({ state: 'alive', pid: p });
+    marker('relative', `${p}\nstarted 2026-12-02T10:02:18.000Z\ncmd /opt/x/team/tools/example-launcher.mjs run builder\n`);
+    expect(processObservation('relative', () => 'node tools/example-launcher.mjs run builder')).toEqual({ state: 'alive', pid: p });
+    expect(processObservation('relative', () => 'node ../../tools/example-launcher.mjs run builder')).toEqual({ state: 'alive', pid: p });
+    expect(processObservation('relative', () => 'node ./example-launcher.mjs run builder')).toEqual({ state: 'alive', pid: p });
     // Different arguments, or another loop's name, are still a different process.
-    expect(processObservation('relative', () => 'node tools/fleet/gp-rev.mjs run builder-product')).toEqual({ state: 'dead', pid: null });
-    expect(processObservation('relative', () => 'node tools/fleet/gp-rev.mjs run')).toEqual({ state: 'dead', pid: null });
-    expect(processObservation('relative', () => 'node tools/fleet/other.mjs run builder')).toEqual({ state: 'dead', pid: null });
+    expect(processObservation('relative', () => 'node tools/example-launcher.mjs run builder-product')).toEqual({ state: 'dead', pid: null });
+    expect(processObservation('relative', () => 'node tools/example-launcher.mjs run')).toEqual({ state: 'dead', pid: null });
+    expect(processObservation('relative', () => 'node tools/other.mjs run builder')).toEqual({ state: 'dead', pid: null });
   });
 
   it('falls back to the pid for a marker written before the command was recorded', () => {

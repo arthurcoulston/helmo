@@ -10,7 +10,7 @@ import { issueKey, replayIssues, type IssueDisposition, type IssueEvent, type Is
 import { assertIncident, blankIncident, incidentNoticeBoard, replayIncidents, type IncidentEvent, type IncidentNoticeBoard, type IncidentPatch, type IncidentRecord } from './incidents.js';
 import type { HistoryInput } from './history.js';
 import { acknowledgmentAuthority, NOTICE_PAGE, NOTICE_PAGE_MAX, NOTICE_PER_LAUNCH, NOTICE_TEXT_MAX, noticeActor, noticeNumber, type NoticeActor, type NoticeRaiseInput, type NoticeRelay, type OperatorNotice } from './notices.js';
-import { boundObservation, derivedFrictionKey, frictionGroupKey, FRICTION_EVIDENCE_MAX, FRICTION_EVIDENCE_REF_MAX, FRICTION_KINDS, FRICTION_PAGE, FRICTION_PAGE_MAX, FRICTION_PER_LAUNCH, FRICTION_SUBJECT_MAX, FRICTION_SUMMARY_MAX, type FrictionDisposition, type FrictionDispositionAction, type FrictionGroup, type FrictionKind, type FrictionReport, type FrictionReportInput, type Known } from './friction.js';
+import { boundObservation, derivedFrictionKey, frictionGroupKey, frictionIssueDraft, FRICTION_EVIDENCE_MAX, FRICTION_EVIDENCE_REF_MAX, FRICTION_KINDS, FRICTION_PAGE, FRICTION_PAGE_MAX, FRICTION_PER_LAUNCH, FRICTION_SUBJECT_MAX, FRICTION_SUMMARY_MAX, type FrictionDisposition, type FrictionDispositionAction, type FrictionGroup, type FrictionKind, type FrictionReport, type FrictionReportInput, type Known } from './friction.js';
 import {
   ActionReport, ActionRequest, Actor, ActorKind, ACTOR_KINDS, Answer, RecurrenceReadout, AnswerEvent, BlastRadius, BLAST_RADII, Brief, BriefInput, Obstacle, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, BRIEF_ITEMS_MAX, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
   AcceptanceCoverage, ActivityEvents, CauseOnset, CoveringCompletion, EventType, HelmoError, HelmoEvent, HumanRequest, LastAnswer, Notice, OwnerAssurance, ProductAcceptance, ProductArtifact, Question, QuestionInput, ReleaseHandoff, Status, Ticket, TicketProgress, UnresolvedCompletion, VerdictEvent, Workstream, WorkstreamInfo,
@@ -19,30 +19,16 @@ import {
 const STALE_CLAIM_HOURS = 24;
 const AGING_QUESTION_HOURS = 48; // the awaiting-human queue exists to protect attention; its own staleness is the record failing
 const SPEND_ANOMALY_FACTOR = 3; // flag cost > 3x the workstream norm (needs >= 3 spent tickets for a norm)
-const SPEND_ACK_REGROWTH = 1.5; // an acknowledged spend anomaly returns once the ticket has cost half as much again (H-1715)
+const SPEND_ACK_REGROWTH = 1.5; // an acknowledged spend anomaly returns once the ticket has cost half as much again
 const BUDGET_PRESSURE_RATIO = 0.8; // surface a workstream budget once 80% is spent
 const SILENT_ASSIGNEE_HOURS = 168; // 7d without the assignee writing anywhere: a reservation that will not wake on its own
-const RELAYED_ANSWER_HOURS = 168; // 7d of agent-written answers: a week is what Arthur reads a digest over, and calibrating relays needs the set, not the latest one (H-3591)
-// Streams whose work accounts for itself: keeping the estate safe is never
-// discretionary, so a security ticket needs no project or objective behind it
-// (H-1126). Deliberately tiny — everything else says what it is for.
+const RELAYED_ANSWER_HOURS = 168; // Keep a week of agent-written answers in the digest.
 const ACCOUNTED_WORKSTREAMS = new Set(['security']);
 
-// The third accounting path (H-1166): work that serves no named project and no
-// charter objective, but is still plainly justified — Arthur's own direction,
-// keeping the estate safe, keeping it running. The convention always named this
-// category; until now only a body line could say so, which the sweep cannot read.
-// The set is closed on purpose: an enumerated label is a claim a reader can check,
-// where free prose is one more steering field nobody owns (the H-1186 lesson).
+// Enumerated accounting labels cover work outside a named project or objective.
 const ACCOUNTING_LABELS = new Set(['acct:direction', 'acct:security', 'acct:estate']);
 
-// The two "is this withheld from the executable set?" clauses, written once.
-// EXECUTABLE_HOLD mirrors capacityReleased() exactly — no hold at all, or a
-// bounded release still running — and EXECUTABLE_DATE mirrors the H-732 date
-// gate. Each takes one ISO instant as its next parameter. Sharing the spelling
-// is the H-2321 lesson: when two queries answer "can this start?" in their own
-// words, the one nobody obeys drifts, and here the drift reached Arthur as a
-// demand to route work he had deliberately parked (H-2556).
+// Share the exact eligibility clauses across queue and hygiene queries.
 const EXECUTABLE_HOLD = "(obstacle IS NULL AND (capacity_hold IS NULL OR json_extract(capacity_hold, '$.release.until') > ?))";
 const EXECUTABLE_DATE = '(not_before IS NULL OR not_before <= ?)';
 const HUMAN_WITHHOLD = '(needs_human = 1)';
@@ -132,9 +118,9 @@ export interface ListFilter {
   workstream?: string;
   project?: string;
   lane?: string | null; // exact lane; null means lane-null tickets only
-  ids?: string[]; // exact ticket allowlist (H-671)
-  exclude_ids?: string[]; // tickets other workers' allowlists own (H-671)
-  projects?: string[]; // delivery scope (H-2070): only these project tags; [] matches nothing
+  ids?: string[]; // exact ticket allowlist
+  exclude_ids?: string[]; // tickets other workers' allowlists own
+  projects?: string[]; // delivery scope: only these project tags; [] matches nothing
   assignee?: string;
   type?: string;
   priority_max?: number;
@@ -153,7 +139,7 @@ export interface UpdateResult {
   ticket: Ticket;
   warnings: string[];
   /** Notes other actors wrote on this ticket since the writer's own claim
-   *  (H-2946). Present only when there is at least one. */
+   * . Present only when there is at least one. */
   notes_since_claim?: NotesSinceClaim;
 }
 
@@ -172,10 +158,7 @@ export interface NotesSinceClaim {
   omitted: number;
 }
 
-// A held ticket's notes from other actors are the one write a claimant has no
-// other way to see: a state read carries the body and last answer, not the
-// event log (H-2946, from H-2932's missed scope correction). Bounded so a busy
-// ticket cannot flood every checkpoint response.
+// Bound the claimant's readback of notes written by other actors.
 const FOREIGN_NOTES_MAX = 5;
 const FOREIGN_NOTE_CHARS = 1200;
 
@@ -187,16 +170,14 @@ export const HYGIENE_CHECKS = [
 
 /** The two checks a human can acknowledge while the ticket is still live, for
  *  opposite reasons: a spend anomaly IS the ticket's current state and grows
- *  out of its own acknowledgement (H-1715), while a relayed answer is a past
- *  event that nothing done to the ticket can undo (H-3591). Every other
+ *  out of its own acknowledgement, while a relayed answer is a past
+ *  event that nothing done to the ticket can undo. Every other
  *  finding clears by working the ticket, so acknowledging it would hide live
  *  work from the only reading that reports it. */
 const LIVE_DISPOSABLE_CHECKS = new Set(['spend_anomaly', 'agent_relayed_answer']);
 
-/** Installation-level settings are not a ticket, so their events are recorded
- *  under a namespaced pseudo-id, as `issue:`, `ws:` and `test:` already are
- *  (H-3402). Before this the two settings wrote only `meta`, and the record
- *  could not say who named a leader or lifted the self-triage rule, or when. */
+/** Use a pseudo-id so each installation setting can preserve its author
+ *  and timestamp without becoming a ticket. */
 const LEADER_RECORD = 'installation:leader';
 const SELF_TRIAGE_RECORD = 'installation:self_triage';
 
@@ -236,12 +217,7 @@ CREATE TABLE IF NOT EXISTS events (
   payload    TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_ticket ON events(ticket_id);
--- Events by instant, for the readings that window the log rather than walk one
--- ticket's history (R-44 H-3090). Measured on the personal record — 25,073
--- events, 3,123 tickets — the activity reading's two windowed event queries ran
--- 65-110ms as full scans and 15-17ms against this index; Overview takes that
--- reading every fifteen seconds. The index built in 14ms and is covering for
--- the range scan itself.
+-- Index time-windowed activity readings independently of per-ticket history.
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 CREATE TABLE IF NOT EXISTS tickets (
   id             TEXT PRIMARY KEY,
@@ -370,7 +346,7 @@ CREATE TABLE IF NOT EXISTS workflow_retries (
   diagnosis_manifest_id TEXT NOT NULL, change_manifest_id TEXT NOT NULL, created_at TEXT NOT NULL,
   FOREIGN KEY (attempt_id) REFERENCES workflow_attempts(id)
 );
--- Harness friction (H-2523). Outside the event log on purpose: a report must
+-- Harness friction. Outside the event log on purpose: a report must
 -- not advance the seq Rev wakes on. Rebuild leaves both tables alone.
 CREATE TABLE IF NOT EXISTS friction_reports (
   n INTEGER PRIMARY KEY AUTOINCREMENT, idem_key TEXT NOT NULL UNIQUE, group_key TEXT NOT NULL,
@@ -385,7 +361,7 @@ CREATE TABLE IF NOT EXISTS friction_dispositions (
   ticket_id TEXT, reason TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_friction_disposition_group ON friction_dispositions(group_key, n);
--- Operator notices (R-71, H-2526). Outside the event log for the same reason
+-- Operator notices. Outside the event log for the same reason
 -- as friction, and append-only by trigger: a raise is never edited, and an
 -- acknowledgment is one row per notice that nothing can take back.
 CREATE TABLE IF NOT EXISTS operator_notices (
@@ -439,7 +415,7 @@ export interface WorkflowDecision {
   source: string; actor: Actor; revokes_decision_id?: string;
 }
 export type WorkflowOutcome = 'advanced' | 'rejected' | 'aborted_quarantined';
-/** One administration request (H-2521, WORKFLOW-ADMIN.md). Each names its own
+/** One administration request. Each names its own
  * subject, which is what makes a replay recognizable. */
 export type WorkflowAdminRequest =
   | { op: 'install'; definition: WorkflowDefinition; after?: string }
@@ -459,30 +435,15 @@ export interface DeliveryScope {
 }
 
 /** A Rev-launched worker: an agent whose writes carry a supervised session
- *  stamp. Attended sessions carry none (H-1382). */
+ *  stamp. Attended sessions carry none. */
 function supervised(actor: Actor): boolean {
   return actor.kind === 'agent' && Boolean(actor.session?.trim());
 }
 
-/** A Rev loop iteration, which is a stricter thing than `supervised` above.
- *  `supervised` asks only whether a session was stamped, and ATTENDED
- *  sessions stamp one too: the record carries `desk:mason`, `desk:arthur`,
- *  `voice-relay-2026-09-06`, `interactive-summon` and bare session uuids, all
- *  of them a person sitting with Arthur. Rev stamps `rev:<seat>` and nothing
- *  else does (`seatId`, runtime/helm.ts), so that prefix is what actually
- *  separates an unattended iteration from a relay. Measured on the live
- *  record before this was used as a gate: of 376 recorded answers, 73 are
- *  agent-kind, 25 carry a session, and only 5 are `rev:` — refusing on
- *  `supervised` would have refused 20 legitimate attended relays (H-3591).
- *
- *  It reads the stamp ALONE, and deliberately not `kind`. The session is the
- *  only server-bound field outside a pooled launch: `writingActor` refuses a
- *  stated session that differs from the environment's and inherits an omitted
- *  one, while `name` and `kind` stay the caller's to state. So a gate that
- *  also asked for agent-kind was shed by claiming to be an orchestrator or
- *  the human himself — measured through the real MCP server, both landed an
- *  answer under a `rev:ward` environment (H-3612). A `rev:` stamp is an
- *  unattended iteration whatever the caller calls itself.
+/** A `rev:` session stamp identifies an unattended loop iteration. Desk
+ *  sessions can also have stamps, so stamp presence alone is not enough.
+ *  The runtime binds the session. Do not consult the caller-stated actor
+ *  kind when deciding whether an operation requires an attended session.
  *
  *  Exported because the tool surface withholds from a `rev:`-stamped client
  *  the tools that refuse on this predicate (`buildServer`, tools.ts): one
@@ -529,7 +490,7 @@ function canonicalJson(value: unknown): string {
 }
 
 /** The roadmap statuses that hold the human's go: Planned (nothing underway
- *  yet) and Active, plus the pre-R-46 words a store may still carry for them
+ *  yet) and Active, plus the historical labels a store may still carry for them
  *  (`ship_next`, `shipping`). The roadmap's own AUTHORIZED set, read raw so
  *  the Work store needs no roadmap code to bound by it. */
 const SHIP_NEXT_STATUSES = "'Planned', 'Active', 'ship_next', 'shipping'";
@@ -546,7 +507,7 @@ function readShipNext(path: string): string[] {
 }
 
 /** When each current Ship Next project last entered Ship Next, read-only
- *  from the roadmap's own event log (H-2102). Entering Ship Next writes no
+ *  from the roadmap's own event log. Entering Ship Next writes no
  *  Work event, so this is the only record of the moment a ticket came into a
  *  seat's scope. Entry is the human's go (`ship_next_set`) or a status move
  *  from outside the work phase into it, as a paused delivery resuming;
@@ -619,7 +580,7 @@ function operatorNotice(r: NoticeRow): OperatorNotice {
 }
 
 // A date-only value means the start of that day, UTC — the shape an agent
-// actually writes ("not before 2026-09-10"). Everything is normalized to a
+// actually writes ("not before 2030-01-10"). Everything is normalized to a
 // full ISO instant so the queue's comparison can stay a lexicographic one.
 // A string Date cannot read is rejected at the door, like a bad schedule:
 // stored unchecked it would become a gate that never opens, and nothing
@@ -633,7 +594,7 @@ function parseNotBefore(value: string): string {
   const d = dateOnly && !/^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(NaN) : new Date(dateOnly ? `${v}T00:00:00.000Z` : v);
   if (Number.isNaN(d.getTime())) {
     throw new HelmoError(
-      `not_before "${value}" is not a date. Use 'YYYY-MM-DD' (zero-padded; the gate opens at 00:00 UTC that day) or a full ISO instant like '2026-09-10T14:00:00Z'.`,
+      `not_before "${value}" is not a date. Use 'YYYY-MM-DD' (zero-padded; the gate opens at 00:00 UTC that day) or a full ISO instant like '2030-01-10T14:00:00Z'.`,
     );
   }
   return d.toISOString();
@@ -650,19 +611,8 @@ export function parseLane(value: string): string {
   return value;
 }
 
-// Marking a sitting says what the sitting is for, in one line (H-1761). A bare
-// `true` marked the ticket and told the dashboard nothing, so it drew a row
-// that read like backlog and Arthur skipped five of them. The line is what the
-// card says; requiring it here is the only place it cannot be forgotten.
-//
-// The line asks what the SITTING needs — the two of you in a room — and not
-// "what the human does", which is what it used to ask (R-42 I13). That older
-// wording is an ACTION's line, and asking for it here is why H-2164 records a
-// sitting line reading "no separate sitting is needed": the field was the only
-// way past the desk-claim guard, so an agent asserted a request it was
-// denying in the same breath. Actions have their own path now, and the guard
-// is gone: an attended agent claims with its true identity, so a sitting line
-// is never a claim permit.
+// A sitting line tells the dashboard what the conversation is for. It is
+// neither a request to perform an action nor permission to claim a ticket.
 function parseSitting(
   value: string | boolean | undefined,
   withAgent: string | undefined,
@@ -687,7 +637,7 @@ function parseSitting(
   return { needs_human: true, sitting: line, sitting_with: agent || null };
 }
 
-// What the work produced, in the author's own words (R-44). Closing work
+// What the work produced, in the author's own words. Closing work
 // without it is how a `done` status became the only account of a day's work:
 // the record said the ticket ended, and a reader had to open the body and
 // guess what came out of it. The gate is here rather than at the tool
@@ -726,7 +676,7 @@ function normalizeCompletionAccount(input: CompletionAccountInput): CompletionAc
 
 /** A brief, validated before the transaction opens. Every ceiling refuses
  *  rather than truncating: a brief is the authoritative current record, and a
- *  record silently cut at a ceiling is the defect R-58 exists to close, not a
+ *  record silently cut at a ceiling is data loss, not a
  *  tidier version of it. The message says what the overage is so the author
  *  can decide what moves to the body — which is where the account belongs. */
 function normalizeBrief(input: BriefInput): Required<BriefInput> {
@@ -796,7 +746,7 @@ function validateActor(actor: Actor): void {
   }
 }
 
-// H-71: a mis-serialized tool call dumps parameter markup — and every field
+// A mis-serialized tool call dumps parameter markup — and every field
 // after the break — into the first free-text field, and the swallowed fields
 // are silently lost. Detection lives store-side because the writing agent is,
 // by definition, the one whose serialization is broken. Matches the tool-call
@@ -852,7 +802,7 @@ function normalizeRepo(input: string | undefined): string {
  *  against the same refs.
  *
  *  Every field is required once the key is present, as Roadmap's
- *  `operator_direction` is (H-3932): an assurance missing its authority is a
+ *  `operator_direction` is: an assurance missing its authority is a
  *  seat asserting its own, which is the one thing the provenance exists to
  *  prevent.
  */
@@ -914,7 +864,7 @@ export class Store {
     // milliseconds) and exists to absorb pileups: four loops polling, a sweep
     // spawning schedule instances, the dashboard answering. It is the ceiling
     // on how long any caller stalls behind a writer, so it must stay well
-    // under the callers' own patience — rev polls on 60s (H-134).
+    // under the callers' own patience — rev polls on 60s.
     this.db.pragma('busy_timeout = 5000');
     this.db.pragma('foreign_keys = ON');
     // The pragma alone is not enough, and the gap is silent: every write here
@@ -925,21 +875,21 @@ export class Store {
     // busy_timeout never gets a chance to apply. Every write transaction below
     // therefore runs .immediate(): the lock is taken at BEGIN, where waiting is
     // safe and the timeout does its job. Removing an .immediate() reintroduces
-    // H-134 without failing a single test that doesn't contend.
+    // immediate lock-upgrade failures under contention.
     this.db.exec(SCHEMA);
-    // Additive migration for stores created before recurring templates (H-22).
+    // Additive migration for stores created before recurring templates.
     try {
       this.db.exec('ALTER TABLE tickets ADD COLUMN schedule TEXT');
     } catch {
       /* column already exists */
     }
-    // Additive migration for stores created before the project tag (H-172).
+    // Additive migration for stores created before the project tag.
     try {
       this.db.exec('ALTER TABLE tickets ADD COLUMN project TEXT');
     } catch {
       /* column already exists */
     }
-    // Additive migration for stores created before the date gate (H-732).
+    // Additive migration for stores created before the date gate.
     try {
       this.db.exec('ALTER TABLE tickets ADD COLUMN not_before TEXT');
     } catch {
@@ -956,7 +906,7 @@ export class Store {
     } catch {
       /* column already exists */
     }
-    // Additive migration for the line a sitting carries (H-1761). Tickets
+    // Additive migration for the line a sitting carries. Tickets
     // marked before it exists keep needs_human with a null sitting; the
     // dashboard says so rather than guessing.
     try {
@@ -964,7 +914,7 @@ export class Store {
     } catch {
       /* column already exists */
     }
-    // Additive migration for the agent a sitting is with (R-42 I13). Rows
+    // Additive migration for the agent a sitting is with. Rows
     // marked before it exists keep a null, and the dashboard says it does not
     // know rather than naming a seat nobody chose.
     try {
@@ -972,13 +922,13 @@ export class Store {
     } catch {
       /* column already exists */
     }
-    // Additive migration for stores created before workstream seats (H-1026).
+    // Additive migration for stores created before workstream seats.
     try {
       this.db.exec('ALTER TABLE workstreams ADD COLUMN seat TEXT');
     } catch {
       /* column already exists */
     }
-    // Additive migration for stores created before spend acknowledgement (H-1715).
+    // Additive migration for stores created before spend acknowledgement.
     try {
       this.db.exec('ALTER TABLE hygiene_dispositions ADD COLUMN at_cost REAL');
     } catch {
@@ -1002,7 +952,7 @@ export class Store {
     } catch {
       /* column already exists */
     }
-    // Additive migration for the concise completion account (R-44). Every
+    // Additive migration for the concise completion account. Every
     // ticket closed before it existed stays null, which the reading states as
     // missing; nothing is back-filled from a title, a note or a done status.
     try {
@@ -1010,7 +960,7 @@ export class Store {
     } catch {
       /* column already exists */
     }
-    // Additive migration for the authoritative current record (R-58). Every
+    // Additive migration for the authoritative current record. Every
     // existing ticket stays brief-null, which reads as unrecorded: the
     // division between what is live and what is discharged is the author's to
     // make, and a brief derived from a body would be exactly the accidental
@@ -1034,22 +984,14 @@ export class Store {
       "CREATE INDEX IF NOT EXISTS idx_events_spawned_due ON events(json_extract(payload, '$.spawned_from'), json_extract(payload, '$.due')) WHERE event_type = 'created'",
     );
 
-    // H-392 migration: older answers reopened the ticket but left the legacy
+    // Compatibility migration: older answers reopened the ticket but left the legacy
     // needs_human / sitting markers materialized. Clear each one only when the
     // latest genuine resume answer is newer than the event that established
     // THAT marker; a later, independent marker remains untouched, and so does
     // a current release handoff, whose sitting has its own lifecycle.
     //
-    // This must derive exactly what `resumeAnswered` derives on replay, or the
-    // rows stop being a materialized view of the log (H-2971). Three things
-    // that divergence cost us, all measured on the live stores:
-    //   - a `status = 'open'` filter here, absent on replay, left four closed
-    //     personal tickets holding needs_human = 1 that the log clears;
-    //   - one shared recency guard keyed only on needs_human events cleared a
-    //     Good Plumb sitting that a LATER event had established (H-513), so
-    //     the guards are now per-field;
-    //   - replay only clears for a LEGACY answer (no `clear_sitting` bit) or
-    //     an explicit true, so an explicit false must not clear here either.
+    // Keep this migration aligned with replay: compare recency per marker,
+    // regardless of status, and honor explicit false clear_sitting values.
     const legacyResumeAnswer = `
       EXISTS (
         SELECT 1 FROM events a
@@ -1367,7 +1309,7 @@ export class Store {
     return stored;
   }
 
-  /** The supported writer for workflow objects (H-2521). The authority rule,
+  /** The supported writer for workflow objects. The authority rule,
    * revision semantics and security review are WORKFLOW-ADMIN.md: only an
    * environment-bound human or orchestrator outside any supervised session
    * administers, every request names its subject so an identical replay
@@ -1540,7 +1482,7 @@ export class Store {
     }
     // A rejected or cancelled attempt is over: admitting it again would set it
     // back to running and execute it twice, when its recovery is a retry
-    // (H-2521). An advanced one keeps its ordinary routing round trips.
+    //. An advanced one keeps its ordinary routing round trips.
     if (this.db.prepare("SELECT 1 FROM workflow_outcomes WHERE attempt_id = ? AND json_extract(outcome, '$.outcome') != 'advanced'").get(attemptId)) {
       throw new HelmoError(`workflow_admission_denied ${JSON.stringify({ attempt_id: attemptId, missing: [], stale: ['outcome'], failed: [] })}`);
     }
@@ -1595,7 +1537,7 @@ export class Store {
     if (!workstream.trim() || !assignee.trim() || !launchId.trim()) throw new HelmoError('launch-admit requires exact non-empty workstream, assignee, and launch-id values.');
     return this.db.transaction(() => {
       // A seat launched without a claim of its own is held to the delivery
-      // scope here, at the one call Rev makes before every launch (H-2070).
+      // scope here, at the one call Rev makes before every launch.
       const scope = this.deliveryScope();
       const released = scope ? this.releaseOutOfDelivery(assignee, scope.projects, launchId) : [];
       const ticket = this.listTickets({ ready: true, workstream, caller: assignee, projects: scope?.projects, limit: 1 })[0];
@@ -1631,7 +1573,7 @@ export class Store {
    * back together breaks every installed caller, because this one must be
    * written BY the worker — launch-admit is written by the harness.
    *
-   * `tickets` is an exact allowlist (H-671): two workers of one role in the
+   * `tickets` is an exact allowlist: two workers of one role in the
    * SAME project draw disjoint work only when each names the tickets it may
    * take, because a shared project tag alone lets either claim the other's.
    * `excludeTickets` is its complement for a worker with no allowlist: the
@@ -1684,7 +1626,7 @@ export class Store {
         return prior;
       }
       this.refuseRetiredGeneration(worker);
-      // Ship Next decides what autonomous work exists at all (H-2070); the
+      // Ship Next decides what autonomous work exists at all; the
       // roster's project, allowlist and lane only divide it between workers.
       const scope = this.deliveryScope();
       const resumed = this.resumeExecution(worker, workstream, assignee, launchId, project, allow, deny, lane, scope?.projects);
@@ -1700,7 +1642,7 @@ export class Store {
     }).immediate();
   }
 
-  /** Unfinished work stays with the worker that holds it (H-574): its next
+  /** Unfinished work stays with the worker that holds it: its next
    *  generation takes the claim over before any new selection, and the old
    *  generation is retired in the same transaction, so a child that outlived
    *  its loop cannot write after the hand-forward. A held ticket outside the
@@ -1708,7 +1650,7 @@ export class Store {
    *  second claim. Workflow-bound work keeps the permission its original
    *  launch consumed, revalidated now rather than reused blind. Its receipt
    *  names that original launch as admission_launch_id, the pair the harness
-   *  revalidates and quarantines by (H-687). Authority that no longer holds
+   *  revalidates and quarantines by. Authority that no longer holds
    *  ends the claim instead of refusing every later launch of this worker:
    *  the ticket goes back to the human, withheld from agent queues, because
    *  an attempt whose launch admission is spent cannot be admitted again. */
@@ -1724,7 +1666,7 @@ export class Store {
     const prior = this.db.prepare('SELECT claim FROM launch_claims WHERE launch_id = ? AND ticket_id = ?')
       .get(held.generation, t.id) as { claim: string } | undefined;
     const priorWorkstream = prior ? (JSON.parse(prior.claim) as { scope: { workstream: string } }).scope.workstream : t.workstream;
-    // A project taken out of Ship Next stops at this boundary (H-2070): the
+    // A project taken out of Ship Next stops at this boundary: the
     // claim is put down, its work kept and still reserved to the seat, so the
     // worker draws in-scope work now and resumes this when its project
     // returns. Workflow-bound work cannot be released and re-admitted, so it
@@ -1748,7 +1690,7 @@ export class Store {
       throw new HelmoError(`launch_claim_scope_conflict ${JSON.stringify({ launch_id: launchId, held_ticket_id: t.id, workstream: t.workstream, project: t.project, lane: t.lane })}`);
     }
     // A held claim whose ticket is date-gated has nothing to do until the gate
-    // (H-710): resuming it spent a full pass every poll and kept the worker
+    //: resuming it spent a full pass every poll and kept the worker
     // off its ready queue. Release it to the gate instead — still reserved to
     // the assignee — so the gate opening is what wakes the worker and the
     // ordinary claim takes it once. Workflow-bound work keeps its claim: its
@@ -1810,7 +1752,7 @@ export class Store {
   }
 
   /** Read-only eligibility for the specific pre-fix same-owner checkpoint
-   * defect (H-1646). No arbitrary abandoned ticket or ended generation qualifies. */
+   * defect. No arbitrary abandoned ticket or ended generation qualifies. */
   inspectMissingClaim(ticketId: string, session: string, generation: string) {
     const conflict = () => { throw new HelmoError('missing_claim_repair conflict: exact checkpoint strand required; nothing was written.'); };
     if (!/^rev:[a-zA-Z0-9_-]+$/.test(session) || !generation.startsWith(`${session}:`)) conflict();
@@ -1923,7 +1865,7 @@ export class Store {
     }).immediate();
   }
 
-  /** Delivery scope (H-2070): the projects autonomous work may start or
+  /** Delivery scope: the projects autonomous work may start or
    *  resume in, read from the roadmap's Ship Next at the moment of asking.
    *  null when this store names no roadmap, which keeps the old behaviour for
    *  installations that never opted in. A roadmap that cannot be read is an
@@ -1969,7 +1911,7 @@ export class Store {
   }
 
   /** When each in-scope project entered Ship Next, for the wake. An unread
-   *  roadmap gives no edge: the scope is already empty then (H-2070). */
+   *  roadmap gives no edge: the scope is already empty then. */
   private shipNextEnteredAt(scope: DeliveryScope | null): Map<string, string> | undefined {
     if (!scope || scope.error || !scope.projects.length) return undefined;
     try {
@@ -1986,7 +1928,7 @@ export class Store {
     throw new HelmoError(`delivery_scope_refused ${JSON.stringify({ ticket_id: ticketId, project: project ?? null, ship_next: scope.projects })}: autonomous work starts only on tickets in a Ship Next project, and ${why}. Leave it queued; a note is still accepted. Nothing was written.`);
   }
 
-  /** Put down supervised claims the delivery scope no longer covers (H-2070),
+  /** Put down supervised claims the delivery scope no longer covers,
    *  for a seat that is launched without a claim of its own. The session that
    *  held one has ended; releasing it before the next launch is the safe
    *  boundary, and the reservation stands so the seat resumes it when its
@@ -2092,11 +2034,11 @@ export class Store {
     return ev ? (JSON.parse(ev.actor) as Actor) : null;
   }
 
-  /** A supervised launch is bound to the one ticket it claimed (H-667). The
+  /** A supervised launch is bound to the one ticket it claimed. The
    *  claim check above only guards tickets someone already holds, so without
    *  this a bound session could take a still-open ticket outside its
    *  allowlist and carry two claims on one generation. Related record updates
-   *  may support that assignment without starting another one (GP H-2642).
+   *  may support that assignment without starting another one.
    *  Notes, open child filing and orchestrator or human routing stay available. */
   private refuseOutsideLaunch(actor: Actor, ticketId: string | null, what: string, relatedRecord = false): void {
     if (actor.kind !== 'agent' || !actor.generation) return;
@@ -2216,7 +2158,7 @@ export class Store {
   /** Durable name claimed by the first explicitly named writer. A derived-only
    *  installation deliberately leaves old single-store use unchanged. */
   /** The installation this store was opened as, for a surface that has to
-   *  qualify a record reference with it or check one against it (H-2502).
+   *  qualify a record reference with it or check one against it.
    *  Undefined for a store opened without one — a library caller or a test —
    *  where a qualified reference has nothing to check and is refused rather
    *  than assumed. */
@@ -2224,7 +2166,7 @@ export class Store {
     return this.installation;
   }
 
-  /** The agent this installation names as its leader (H-2073), or null. The
+  /** The agent this installation names as its leader, or null. The
    *  leader's own filings skip the self-triage rule: it is the seat that sets
    *  direction, so what it files is already judged. Every write still records
    *  its true actor; only that one refusal changes. Unset by default. */
@@ -2235,18 +2177,12 @@ export class Store {
 
   /** Name the leader, or clear it. No agent can name itself — the grant comes
    *  from someone else — and naming, replacing or clearing one needs a caller
-   *  writing as an attended session or a human. A caller writing as a
-   *  supervised worker could once name the first leader of a store that had
-   *  none, which cost nothing alone and everything in composition (H-3405):
-   *  one loop named a second loop leader, and that leader, exempt by this
-   *  grant, turned the self-triage rule off installation-wide with nobody
-   *  attending. Naming the leader IS the grant, so it is held to the same bar
-   *  as removing the check it exempts from.
+   *  writing as an attended session or a human. Treat assigning this
+   *  exemption like changing self-triage itself.
    *
    *  What that check verifies is the actor THIS CALL states: `supervised` reads
    *  `kind` and the `session` stamp, both supplied by the caller, so the gate
-   *  binds this code path and not a boundary the store can enforce (H-3402,
-   *  ward's R2 on H-3401). Store access is write authority in Helmo; the record
+   *  binds this code path, not direct access to the store file. The record
    *  below is what makes a grant answerable afterwards. */
   setLeaderActor(actor: Actor, name: string | null): string | null {
     validateActor(actor);
@@ -2274,7 +2210,7 @@ export class Store {
     return name;
   }
 
-  /** Whether this installation runs the self-triage rule (H-2147). On by
+  /** Whether this installation runs the self-triage rule. On by
    *  default; meta self_triage = 'off' turns it off for every filer, so a seat
    *  that files a finding sees it in its own ready queue and may claim it at
    *  once. For an installation with no seat giving second eyes, the rule only
@@ -2285,7 +2221,7 @@ export class Store {
   }
 
   /** Who last changed one of the two installation settings, and from what to
-   *  what (H-3402). Null when the standing value never went through Helmo — a
+   *  what. Null when the standing value never went through Helmo — a
    *  store older than this record, or a hand-written `meta` row — which is
    *  reported as unattributable rather than guessed at. The actor is as that
    *  caller stated itself; `setLeaderActor` says what that does and does not
@@ -2312,9 +2248,9 @@ export class Store {
    *  As with `setLeaderActor`, the distinction is the actor this call states,
    *  not one the store can verify, and the leader exemption here is worth no
    *  more than what naming the leader costs — which is why that needs an
-   *  attended session or a human too (H-3405). So the honest claim is about
+   *  attended session or a human too. So the honest claim is about
    *  this code path; the event below and the `self_triage_off` hygiene check
-   *  are what keep a lifted guard visible (H-3402). */
+   *  are what keep a lifted guard visible. */
   setSelfTriage(actor: Actor, on: boolean): boolean {
     validateActor(actor);
     if (supervised(actor) && actor.name !== this.leaderActor()) {
@@ -2360,7 +2296,7 @@ export class Store {
 
   /** One bounded page of the log, newest first — what every served surface
    *  reads, so the MCP tool, the CLI, the API and the dashboard cannot
-   *  disagree about what a ticket's history is (R-58, H-3897).
+   *  disagree about what a ticket's history is.
    *
    *  `getEvents` above is untouched and still whole: it is how the store
    *  answers its own questions, and nothing internal has to page. The bound
@@ -2389,10 +2325,9 @@ export class Store {
 
   /** The record state of one ticket: the seq of its latest event. A reader
    *  paging a long body compares it between pages to know whether the
-   *  document moved under it (R-58).
+   *  document moved under it.
    *
-   *  One indexed MAX rather than the log: `getEvents` on the ticket this was
-   *  measured against reads 12 MB to answer the same question. */
+   *  Use one indexed MAX instead of reading the whole event log. */
   revisionOf(ticketId: string): number {
     const row = this.db.prepare('SELECT MAX(seq) AS seq FROM events WHERE ticket_id = ?').get(ticketId) as { seq: number | null };
     return row?.seq ?? 0;
@@ -2400,7 +2335,7 @@ export class Store {
 
   /** A ticket's state as every surface serves it: the body as a page, every
    *  other field bounded, and a reading that says where the authority is,
-   *  what is missing and how to get it (R-58, H-3897).
+   *  what is missing and how to get it.
    *
    *  One reader behind all four surfaces, for the reason the history page has
    *  one: the ticket asked that the human view and the agent-facing output
@@ -2418,16 +2353,16 @@ export class Store {
   ): { state: Record<string, unknown>; reading: StateReading } {
     const ticket = this.getTicket(ticketId);
     // A template's readout rides on every state surface, so whoever reads a
-    // standing responsibility sees whether it is running (H-2744).
+    // standing responsibility sees whether it is running.
     if (ticket.schedule) extras = { ...extras, recurrence: this.recurrence(ticketId) };
-    // What a withdrawal must quote, beside the request it binds (H-2900).
+    // What a withdrawal must quote, beside the request it binds.
     const fingerprint = pendingFingerprint(ticket);
     if (fingerprint) extras = { ...extras, question_fingerprint: fingerprint };
     return ticketState(ticket, this.revisionOf(ticketId), extras, request);
   }
 
   /** How a recurring template is running, derived from its instances at read
-   *  time — nothing here is stored (H-2744). `state` is retired (cancelled),
+   *  time — nothing here is stored. `state` is retired (cancelled),
    *  paused (a future `not_before`, the resume date), degraded (an
    *  `obstacle`, still spawning) or active. `next_due` is the next slot after
    *  now; `pending_slot` is a slot already due but not spawned, with why. An
@@ -2491,12 +2426,8 @@ export class Store {
    *
    *  Every surface that serves both goes through this rather than calling the
    *  two readers side by side, because the thing that must hold is a bound on
-   *  the WHOLE response and that cannot be expressed as two independent
-   *  numbers. Measured on the real record: 20,000 state plus 24,000 log is
-   *  44,000 and under the 46,695 observed served, and two of the seven
-   *  heaviest tickets still came back over — the two readings and the envelope
-   *  are three to four thousand bytes neither budget counted. The state is
-   *  measured first, then the log is given what is left (R-58, H-3897). */
+   *  the whole response, including both sets of paging metadata. Measure
+   *  the state first and give the remaining budget to the log. */
   getTicketReading(
     ticketId: string,
     extras: Record<string, unknown> = {},
@@ -2512,22 +2443,9 @@ export class Store {
     const whole = () => Buffer.byteLength(JSON.stringify({
       ...state.state, state_reading: state.reading, events: page.events, history_reading: page.reading,
     }));
-    // Then MEASURE what is about to be returned, and trim until it fits.
-    //
-    // This loop exists because two rounds of arithmetic over the constants
-    // both got it wrong on the real record. The log's own reading is the part
-    // no formula can predict: it is an index with one entry per withheld
-    // value, so its size depends on the page that was just built — measured
-    // at up to 11,413 bytes on this record, against a headroom guess of
-    // 3,128. Deriving a budget that has to be solved for itself is how both
-    // earlier versions shipped a number nobody could check. So the invariant
-    // is what it should always have been: what this returns fits, measured on
-    // what this returns — against the ceiling the CALLER names, because only
-    // the calling surface knows how it serializes. The MCP envelope
-    // pretty-prints with one space of indentation, which added 8,881 bytes to
-    // the heaviest real response and is invisible to a compact measurement
-    // here; it lowers `ceiling` by what it measures of its own text. The CLI
-    // and the dashboard route have no host ceiling at all.
+    // Measure the complete serialized response. The log's index grows with
+    // the number of elided values, so a fixed metadata allowance cannot work.
+    // The caller accounts for its own outer response formatting.
     //
     // It converges because a smaller event budget shrinks the events AND the
     // index over them together, and it is bounded rather than trusted to:
@@ -2545,11 +2463,7 @@ export class Store {
   /** One value a state response elided, served whole — the state-side twin of
    *  `getEventValue`, and the reason eliding a ticket field loses nothing.
    *
-   *  Resolved over the ticket AND the extras every surface assembles, because
-   *  that is where the weight actually is: the longest string the record
-   *  holds is a `product_acceptance.completion.note` at 8,316 bytes, and a
-   *  marker whose `read` line cannot resolve its own path would be worse than
-   *  no marker. */
+   *  Resolve paths over the record and every extra supplied by its reader. */
   getStateValue(ticketId: string, path: string): string {
     const whole: Record<string, unknown> = {
       ...this.getTicket(ticketId),
@@ -2585,13 +2499,7 @@ export class Store {
   /** Which completions are still holding a verdict on commits the caller
    *  names — `productAcceptance` asked from the other end.
    *
-   *  `productAcceptance` answers "is THIS ticket's work accepted?", so a
-   *  caller holding a commit and no ticket id had to guess which tickets to
-   *  ask. Crew's publication gate enumerated every live ticket, every ticket
-   *  the outgoing commit messages name, and one dep hop out of those — around
-   *  45 reads per push, and still blind to a completion on a terminal ticket
-   *  that no message names and no edge reaches, which is exactly what H-3002
-   *  was when the gate was written (H-3008, H-3012).
+   *  Index the query by commits so a caller need not know their tickets.
    *
    *  Ask by `repo` for every hold in one repo, or by `refs` for one exact
    *  manifest. Both at once is refused: they are two questions, and an AND or
@@ -2642,7 +2550,7 @@ export class Store {
       if (acceptance.state !== 'pending' && acceptance.state !== 'failed') continue;
       // A ref named only by a superseded completion is not a hold: a verdict
       // answers the latest offer, and that is the one the ticket is standing
-      // behind (acceptance.ts §2.1).
+      // behind.
       const names = acceptance.completion!.artifacts.map((a) => a.ref).filter((ref) => refsHere.has(ref));
       if (!names.length) continue;
       held.push({ ticket_id, state: acceptance.state, reason: acceptance.reason, refs: names, completion_seq: acceptance.completion!.seq });
@@ -2656,16 +2564,10 @@ export class Store {
    *
    *  That read returns only `pending` and `failed`, which is right for a hold
    *  and blind as a clearance: an accepted completion and a commit nobody ever
-   *  reviewed are the same empty answer. Crew's publication gate read that
-   *  silence as "nothing is holding this" and left four commits publishable
-   *  to a PUBLIC remote by any seat's push for the seven minutes between a
-   *  technical PASS resolving the only completion naming them and a security
-   *  clearance first being filed — the pass is what opened the gate, and
-   *  nothing happened to ride out through it (H-3029). So this read states
-   *  facts about every state, including the absence of one.
+   *  reviewed are the same empty answer. Report every state here instead.
    *
    *  It does NOT say whether that is enough. How many reviews a destination
-   *  requires is policy, and acceptance.ts §2.5 deliberately leaves it to the
+   *  requires is policy, and is left to the
    *  caller; the exit code of `acceptance-coverage` carries no verdict for the
    *  same reason. The decision each row reports is the same
    *  `productAcceptance` every other reader runs, and the standing-verdict
@@ -2717,7 +2619,7 @@ export class Store {
       }
       // Only the ticket's CURRENT offer is coverage: a verdict answers the
       // offer it was recorded against, and an earlier completion's refs are
-      // not what the ticket stands behind (acceptance.ts §2.1). A ref dropped
+      // not what the ticket stands behind. A ref dropped
       // from a re-offered manifest therefore reports as superseded, not as
       // judged — it has no standing verdict even though its ticket does.
       if (judged.completion_seq === row.seq) here.completions.push(judged);
@@ -2767,7 +2669,7 @@ export class Store {
     const answer = JSON.parse(row.payload) as Answer;
     // The payload cannot say who wrote it, so a reader acting on the answer
     // could not tell the human's own words from a relay without opening the
-    // event log (H-3591). Agent-kind is the tell; the log holds the name.
+    // event log. Agent-kind is the tell; the log holds the name.
     return (JSON.parse(row.actor) as Actor).kind === 'agent' ? { ...answer, relayed_by_agent: true } : answer;
   }
 
@@ -2803,19 +2705,18 @@ export class Store {
     return answered;
   }
 
-  /** A human's answer to this same ask on a connected ticket (H-390, narrowed
-   *  by H-994). Connected means parent/source/related or cited by id in the
+  /** A human's answer to this same ask on a connected ticket. Connected means parent/source/related or cited by id in the
    *  title, body, situation or question; a qualified ref (H-n@other) names
    *  another installation's ticket and connects nothing here. Same means every
    *  field of the ask — situation, question, recommendation, options and
    *  if_unanswered — is identical, case, Unicode and whitespace included:
    *  prose and identifiers share these fields, and folding either merges
-   *  distinct resources (H-1047). Nothing is inferred from prose, so a changed
+   *  distinct resources. Nothing is inferred from prose, so a changed
    *  condition, an added action or a different resource is a new ask. The answer must be by a human, not relayed, and must be the latest
    *  answer anywhere in the connected set: any later answer may have changed
    *  or withdrawn it, and telling which is the inference this refuses to
    *  make. Two rounds of matching actions, resources and conditions by
-   *  keyword certified asks that were not the same (H-1005, H-1040); a guard
+   *  keyword certified asks that were not the same; a guard
    *  that misses a paraphrase costs a meeting slot, one that swallows a new
    *  decision costs the human his say. */
   priorDecision(ticketId: string, ask: Question): { ticket: string; answer: Answer; at: string; by: string } | null {
@@ -2867,10 +2768,10 @@ export class Store {
    *  most recent event declared. Store-wide and read once per page render.
    *
    *  The view needs a kind to draw an actor: an agent and a human wear
-   *  different frames (R-11 H-713). Tickets carry only an assignee *name*, so
+   *  different frames. Tickets carry only an assignee *name*, so
    *  without this the view would have to guess a kind from the name, which is
    *  exactly the assertion the design system forbids — the first agent to run
-   *  under a human's name, or a crew member who gained an orchestrator
+   *  under a human's name, or an agent who gained an orchestrator
    *  harness, would be drawn wrong and nothing would say so. Here the kind is
    *  read from the record that stated it.
    *
@@ -2995,7 +2896,7 @@ export class Store {
   }
 
   /** The open blockers of each id, in ONE query rather than an `isBlocked` per
-   *  row (H-621). List rows disclose blocking now, and the per-row form would
+   *  row. List rows disclose blocking now, and the per-row form would
    *  have put a query per returned ticket on the call every loop is told to
    *  make first. The ready filter reads it too, so "open blocker" keeps one
    *  definition; ids are sorted so the same row reads the same way twice. */
@@ -3049,13 +2950,10 @@ export class Store {
   }
 
   /** First transition into in_progress per ticket, exact to the newest event
-   *  seq, kept between reads by the process that asks (H-1400).
+   *  seq, kept between reads by the process that asks.
    *
-   *  Finding it means parsing the JSON of every event a ticket has, and an
-   *  `updated` event carries the body diff: the GP record held 40,750 events
-   *  and 505 MB of payload on 2026-11-04, and the 30-day forecast window cost
-   *  ~500ms of an Overview poll's ~1s, every fifteen seconds, to rediscover
-   *  instants that do not move. The log is append-only and seq follows commit
+   *  Updated events can carry large body diffs. Avoid rereading all prior
+   *  events on every poll. The log is append-only and sequence follows commit
    *  order, so MIN over the events already read, merged with MIN over the
    *  events after them, is the MIN a full read returns — a fresh Store is that
    *  full read. A newest seq that went backwards means the store was swapped
@@ -3095,7 +2993,7 @@ export class Store {
 
 
   /** Everything the activity reading counts, inside one window, each item
-   *  carrying the instant the store stamped on it (R-44 H-3090).
+   *  carrying the instant the store stamped on it.
    *
    *  Three sources, audited before anything was drawn, because each one is a
    *  different kind of record and only one of them is an event at all:
@@ -3105,7 +3003,7 @@ export class Store {
    *    figure arrives later as a `spend` event. Reading only `spend` would show
    *    a fraction of the week, and reading only `updated` would miss every
    *    metered session. Deltas may be negative on purpose — a harness that
-   *    meters a session nets out the agent's own guess (H-57) — so this returns
+   *    meters a session nets out the agent's own guess — so this returns
    *    the deltas and lets the reading net them in the bucket where each was
    *    REPORTED. No delta is ever moved to the bucket of the work it describes:
    *    nothing in the record says when that work ran.
@@ -3201,7 +3099,7 @@ export class Store {
     return { tokens, completions, requests, recording_began_at: earliest.first ?? null };
   }
 
-  /** When each ticket's current runway exclusion cause began (R-44 H-3206 §3).
+  /** When each ticket's current runway exclusion cause began.
    *
    *  `runway`'s exclusions are computed from current state and answer "why can
    *  this not run now". The check-in reading asks about an interval, and a
@@ -3229,12 +3127,8 @@ export class Store {
    *  - **The run's start, not the last write.** A hold amended mid-run, or a
    *    gate moved, has been in force since the original; reading the amendment
    *    would understate the cause's reach and demote an interval the records can
-   *    actually speak for. Measured on the personal record at 2026-10-12: none
-   *    of the six held open tickets had a prior clear, so this is semantics the
-   *    unit tests exercise rather than something the live store shows today.
-   *  - **A field set at FILING has no diff.** 6 of the 22 tickets carrying
-   *    `not_before` were created with it, so a read of `updated` diffs alone
-   *    would call a quarter of all gated work undatable for no reason. The
+   *    actually speak for.
+   *  - **A field set at filing has no diff.** Use the
    *    `created` payload is the fallback. `capacity_hold` needs none: no create
    *    path accepts one.
    *
@@ -3329,7 +3223,7 @@ export class Store {
   }
 
   listTickets(filter: ListFilter): Ticket[] {
-    // Lazy materialization (H-22): every ticket-list read catches up recurring
+    // Lazy materialization: every ticket-list read catches up recurring
     // templates first, so due instances exist by the time the queue is answered.
     this.materializeDue();
     return this.selectTickets(filter);
@@ -3340,7 +3234,7 @@ export class Store {
     const clauses: string[] = [];
     const params: unknown[] = [];
     if (filter.status) { clauses.push('status = ?'); params.push(filter.status); }
-    // Assignment is explicit routing (H-661): in a caller's ready queue, a
+    // Assignment is explicit routing: in a caller's ready queue, a
     // workstream filter scopes only the UNASSIGNED pool — a ticket assigned to
     // the caller is ready wherever it lives. ANDing the workstream over the
     // assignee clause left a ticket routed to a loop's agent from another
@@ -3365,7 +3259,7 @@ export class Store {
       // A template's assignee routes the instances it spawns; it is not a
       // reservation of the standing template itself. The loop's first queue
       // read is an assignee query, so returning templates here offers work that
-      // the claim path correctly refuses (H-440).
+      // the claim path correctly refuses.
       clauses.push('schedule IS NULL');
     }
     if (filter.type) { clauses.push('type = ?'); params.push(filter.type); }
@@ -3374,10 +3268,7 @@ export class Store {
       clauses.push("status = 'open'");
       clauses.push('schedule IS NULL'); // templates are standing work, never claimable
       clauses.push(`NOT ${HUMAN_WITHHOLD}`);
-      // Date gate (H-732): work that genuinely cannot start until a date is
-      // withheld rather than offered. Shouting it in the body was the only
-      // tool available, and it cost every reader a full ticket read to learn
-      // it must not act — H-718 was read and released seven times in one day.
+      // Offer date-gated work only once it can start.
       clauses.push(EXECUTABLE_DATE);
       params.push(at);
       clauses.push(EXECUTABLE_HOLD);
@@ -3392,11 +3283,7 @@ export class Store {
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const limit = filter.limit ?? 20;
     const offset = filter.cursor ?? 0;
-    // Terminal statuses sort last (H-669): every loop is told to open with
-    // {assignee: <name>}, and that query paged history first — an agent with 20
-    // closed tickets read "all done" and missed its live assignment. Within each
-    // group the old priority/age order stands; the view buckets by status, so
-    // this only reorders across a boundary it already draws.
+    // Sort terminal statuses last so a first page cannot hide active work.
     const rows = this.db
       .prepare(
         `SELECT * FROM tickets ${where}
@@ -3409,7 +3296,7 @@ export class Store {
       const blockers = this.blockersFor(tickets.map(t => t.id));
       tickets = tickets
         .filter((t) => !this.startConditions(t, blockers.get(t.id) ?? [], at).length)
-        // Triage rule (H-55): work an agent filed for itself needs a second
+        // Triage rule: work an agent filed for itself needs a second
         // pair of eyes before that same agent may draw it — otherwise the
         // queue is fed by its own consumer and never empties.
         .filter((t) => !(filter.caller && !filter.all_assignees && this.selfFiledUntouched(t.id, filter.caller)))
@@ -3425,9 +3312,9 @@ export class Store {
    *  still self-filed. */
   private selfFiledUntouched(id: string, caller: string, seen: ReadonlySet<string> = new Set()): boolean {
     // The installation's named leader directs the backlog; its filings are
-    // that direction, not a discovery awaiting a second pair of eyes (H-2073).
+    // that direction, not a discovery awaiting a second pair of eyes.
     if (caller === this.leaderActor()) return false;
-    // An installation that turned the rule off (H-2147) has no gate to hold.
+    // An installation that turned the rule off has no gate to hold.
     if (!this.selfTriage()) return false;
     const created = this.db
       .prepare(
@@ -3437,9 +3324,7 @@ export class Store {
       .get(id) as { creator: string | null; template: string | null } | undefined;
     if (!created) return false;
     // The scheduler is the store's clock and spend is the meter's bookkeeping —
-    // neither is judgment, so neither counts as the second pair of eyes (H-242:
-    // rev meters every loop session onto the tickets it touched, including the
-    // ones the agent just filed).
+    // Neither is judgment, so neither counts as a second reviewer.
     const others = this.db
       .prepare("SELECT COUNT(*) AS n FROM events WHERE ticket_id = ? AND event_type != 'spend' AND json_extract(actor, '$.name') NOT IN (?, 'helmo-scheduler')")
       .get(id, caller) as { n: number };
@@ -3449,18 +3334,8 @@ export class Store {
     if (others.n > 0 || directed.n > 0) return false;
     if (created.template) return this.selfFiledUntouched(created.template, caller, seen);
     if (created.creator !== caller) return false;
-    // The rule guards backlog an agent filed and later drew back, and the
-    // sanctioned form for "my own next step" is `status: 'in_progress'` — which
-    // a chain's next step cannot use, because it is filed behind the work it
-    // waits on. That left it with no honest form at all: withheld from its
-    // filer by this rule and from every other seat by the reservation the door
-    // gives it, so an authorized chain stopped on a mechanism (H-3646). What it
-    // cost on H-3582 was not time — a cultivation sweep supplied the touch
-    // 2m47s after the blocker closed — but two of another seat's passes and a
-    // needs_human marker asking Arthur for a decision he had already made,
-    // which is the opposite of what this store is for. Work filed already
-    // blocked carries the same "starting this as soon as I can" intent as an
-    // in_progress filing, so clearing the last blocker releases it.
+    // Work filed behind a prerequisite is a planned next step, not
+    // untouched backlog. Release it when the prerequisite clears.
     if (this.filedBehindClearedBlocker(id, caller, seen)) return false;
     return true;
   }
@@ -3479,21 +3354,9 @@ export class Store {
    *  too and the reason the marker is not a ts comparison.
    *
    *  And the blocker must not be the filer's own untouched filing either. The
-   *  first two conditions alone released ANY ticket with no second pair of eyes
-   *  anywhere (H-3740): file a disposable blocker, file the real work behind it,
-   *  close the blocker yourself — closing your own ticket is never gated, by
-   *  design — and the wake condition is satisfied by the filer alone. So a
-   *  release here INHERITS the blocker's judgment rather than manufacturing it:
-   *  a chain flows only once it is rooted in work somebody other than the filer
-   *  has seen, which is the same bar every other ticket meets (any event by
-   *  another agent). Note what this deliberately does NOT check: WHO closed the
-   *  blocker. On the live instance this feature exists for, mason filed H-3582
-   *  behind H-3573 and closed H-3573 itself — the common shape, since a seat
-   *  usually finishes its own current step — so refusing a same-actor close
-   *  would refuse the case rather than the bypass. The recursion is the right
-   *  semantics for a longer chain: each released step then roots the next, and
-   *  `seen` is copied per branch so a cycle terminates without a diamond
-   *  reading as one. */
+   *  release inherits the blocker's independent touch. The filer can still
+   *  close their own prerequisite. Recursion preserves this rule across
+   *  longer chains and distinguishes cycles from shared dependencies. */
   private filedBehindClearedBlocker(id: string, filer: string, seen: ReadonlySet<string> = new Set()): boolean {
     if (this.isBlocked(id) || seen.has(id)) return false;
     const rows = this.db
@@ -3584,7 +3447,7 @@ export class Store {
   /** The tickets a date gate is withholding from `caller`'s ready queue, each
    *  with the instant that releases it — returned alongside the queue so a
    *  reader learns "come back on the 10th" from one line rather than paying a
-   *  ticket read to find it shouted in a body (H-732). Withheld, not hidden. */
+   *  ticket read to find it shouted in a body. Withheld, not hidden. */
   gatedPending(caller: string): { id: string; not_before: string }[] {
     const rows = this.db
       .prepare(
@@ -3624,7 +3487,7 @@ export class Store {
     return rows.map((r) => r.id).filter((id) => !this.isBlocked(id));
   }
 
-  /** Record hygiene that needs no judgment and no tokens (H-23): deterministic
+  /** Record hygiene that needs no judgment and no tokens: deterministic
    *  queries over the store, surfaced in the view and `helmo-cli hygiene`.
    *  Pure read — never mutates. `nowTs` is injectable for tests. */
   hygiene(nowTs: Date = new Date()): HygieneFinding[] {
@@ -3649,12 +3512,9 @@ export class Store {
     // is that tickets are a materialized view of events, so such a row was not
     // written by Helmo — it went straight into the table. It is reported rather
     // than repaired: what to do with someone else's write is a human's call,
-    // and the event log has nothing to reconstruct it from (H-448).
-    // The tell is a missing 'created' event, not an empty history: a foreign
-    // row that later actors touched through the front door (as bosun's
-    // hand-written '446' was — cancelled and spend-charged before anyone
-    // noticed it was never minted, H-463) accumulates events and would pass
-    // a no-events-at-all test forever.
+    // and the event log has nothing to reconstruct it from.
+    // Test for a missing creation event, not for an empty log. Subsequent
+    // edits can add events to a row that was never created through Helmo.
     for (const r of this.db
       .prepare(`SELECT id FROM tickets t WHERE NOT EXISTS (SELECT 1 FROM events e WHERE e.ticket_id = t.id AND e.event_type = 'created')`)
       .all() as { id: string }[]) {
@@ -3692,16 +3552,8 @@ export class Store {
       });
     }
 
-    // The two standing exemptions from that same second-eyes check, reported
-    // because nothing else showed them (H-3402). A named leader and a lifted
-    // self-triage rule lived in `meta` alone: the dashboard said nothing, and
-    // only `helmo-cli leader` / `helmo-cli self-triage` revealed either. Both
-    // are legitimate settings, so these read as disclosure and name the actor
-    // that set them — the composition ward flagged on H-3401 (one loop names
-    // a second leader, the leader then lifts the rule for everyone) leaves a
-    // trail here instead of none. Neither is disposable: each clears by
-    // restoring the rule or clearing the leader, which is the right end state
-    // for a check somebody removed.
+    // Report standing exemptions with the actor that set them. These
+    // installation settings clear at the source, not by disposition.
     const setBy = (which: 'leader' | 'self_triage'): string => {
       const p = this.settingProvenance(which);
       return p ? `set by ${p.actor.name}, writing as ${p.writing_as}, at ${p.at}`
@@ -3725,7 +3577,7 @@ export class Store {
     // Done without evidence: a claim, not a record (first-class here; the view
     // already badges it per-row). A question ticket the human closed via
     // helmo_answer_ticket is exempt — its closure IS on the record, as the
-    // answer (H-81); only 'done' resolutions matter since cancelled tickets
+    // answer; only 'done' resolutions matter since cancelled tickets
     // are never flagged here.
     for (const r of this.db
       .prepare(
@@ -3769,9 +3621,7 @@ export class Store {
     // Answers an agent wrote rather than the human. A relay from an attended
     // session is legitimate and ordinary — his words reaching the record
     // through whoever was sitting with him — but it carries his weight to
-    // every later reader, and until H-3591 the only way to see one was to
-    // open the event log, which is where a relay stayed until someone went
-    // looking. Reported per ticket because that is how a disposition is keyed;
+    // every later reader. Surface it without requiring an event-log search. Reported per ticket because that is how a disposition is keyed;
     // what it names is each relay on it.
     const relayClauses = new Map<string, string[]>();
     for (const r of this.db
@@ -3802,12 +3652,8 @@ export class Store {
           ? `${who} wrote its last body edit before the return`
           : null;
       const clause = `${who} answered ${r.returner === who ? 'its own ask' : `the ask ${r.returner ?? 'nobody on record'} returned`} at ${r.ts}`
-        // Any session string at all, not a supervised one: a desk sitting
-        // stamps `desk:ward:H-891` as readily as a loop stamps `rev:ward`, and
-        // this clause called both supervised — telling Arthur a sitting he was
-        // at was an unattended iteration (H-3612). Nothing marks the `rev:`
-        // case, because `answerTicket` refuses it: every answer that reaches
-        // this check is one someone sat for.
+        // An attended session may carry a stamp. Unattended answers are
+        // refused before they can appear in this readout.
         + (r.session ? ` from session ${r.session}` : ' from an attended session')
         + (shaped ? ` — ${shaped}` : '');
       if (!relayClauses.has(r.ticket_id)) relayClauses.set(r.ticket_id, []);
@@ -3823,7 +3669,7 @@ export class Store {
       });
     }
 
-    // Spend anomalies: cost far above the workstream norm (H-19 made cost real).
+    // Spend anomalies: cost far above the workstream norm.
     // Recurring templates accumulate the cost of every run forever, so they
     // are neither a comparable unit nor a useful peer for one-off tickets.
     const spent = this.db
@@ -3848,7 +3694,7 @@ export class Store {
       }
     }
 
-    // Budget pressure: a workstream past 80% of its disclosed budget (H-55).
+    // Budget pressure: a workstream past 80% of its disclosed budget.
     // Disclosure elsewhere is the plan; this is the operator-facing flag.
     for (const ws of this.listWorkstreamInfo()) {
       if (!ws.budget_usd || ws.spent_usd < ws.budget_usd * BUDGET_PRESSURE_RATIO) continue;
@@ -3860,7 +3706,7 @@ export class Store {
       });
     }
 
-    // Silent assignees (H-61): an open reservation whose assignee has written
+    // Silent assignees: an open reservation whose assignee has written
     // nothing anywhere for 7d — or never at all (mistyped, renamed, retired) —
     // while the rest of the store was active. The activity guard keeps a
     // store-wide quiet week from lighting up every reservation; in_progress
@@ -3881,16 +3727,11 @@ export class Store {
       });
     }
 
-    // Unseated pools (H-1026): open, unassigned, non-template work in a
+    // Unseated pools: open, unassigned, non-template work in a
     // workstream with no seat is ready to no loop — rev loops draw only from
     // their bound stream's pool and tickets in their name. One finding per
     // stream: the fix is a seat, not a disposition per ticket.
-    // Only work a seat could actually run is counted (H-2556): a stream whose
-    // pool is entirely held for capacity, or gated to a future date, is not
-    // stranded for want of routing, and asking Arthur to seat it is a decision
-    // he cannot usefully make — R-25's parked white paper asked him to seat
-    // 'voice' a week after he put it on ice. Both gates are self-clearing, so
-    // the finding returns of its own accord when the work becomes runnable.
+    // Exclude capacity- and date-gated work. It can be routed when runnable.
     for (const r of this.db
       .prepare(
         `SELECT t.workstream, COUNT(*) AS n FROM tickets t
@@ -3908,16 +3749,8 @@ export class Store {
       });
     }
 
-    // Unaccounted work (H-1126): open, startable work carrying nothing that
-    // says what it is for — no project tag, no obj:OBJ-n label, no acct: label,
-    // and not in a stream whose work accounts for itself. Arthur's ruling at the Monday
-    // retrospective is that intent lives in the charter and the roadmap, not
-    // in prose steering copied onto Helmo, so the sweeping agent should start
-    // from a list rather than a read of the whole queue. The check makes no
-    // judgment about whether the accounting is honest, or about roadmap
-    // status: that is the sweeper's, from a roadmap Helmo deliberately cannot
-    // see. Recurring instances are exempt — a standing sweep IS the estate
-    // functioning, and its template already carries the why.
+    // Report runnable work with no project, objective, or accounting label.
+    // Recurring instances inherit their purpose from the template.
     for (const r of this.db
       .prepare(
         `SELECT t.id, t.workstream, t.labels FROM tickets t
@@ -3954,10 +3787,10 @@ export class Store {
       findings.push({ check: 'priority_inversion', ticket_id: r.id, detail: `P${r.priority} ready while lower-priority '${r.workstream}' work is in motion` });
     }
 
-    // Disposed findings (H-81): examined once, judgment recorded, never
+    // Disposed findings: examined once, judgment recorded, never
     // re-reported. On a terminal ticket the disposition stands forever, since
     // nothing about the ticket can change again. A live ticket carries an
-    // at_cost instead (H-1715): the acknowledgement holds only while the spend
+    // at_cost instead: the acknowledgement holds only while the spend
     // it answered for holds, and the finding returns once the ticket has cost
     // half as much again.
     const disposed = new Map(
@@ -3976,7 +3809,7 @@ export class Store {
       if (!d) return true;
       // A relay finding reports events, not a state the ticket can be worked
       // out of, so the judgment stands for the relays it could see and a
-      // later one is news again (H-3591).
+      // later one is news again.
       if (f.check === 'agent_relayed_answer') return (relayedAt.get(f.ticket_id) ?? '') > d.ts;
       if (d.at_cost == null) return false; // terminal-ticket disposition: stands
       return (costs.get(f.ticket_id) ?? 0) > d.at_cost * SPEND_ACK_REGROWTH;
@@ -4091,7 +3924,7 @@ export class Store {
   }
 
   /** What the operator has been told about every incident, derived from the
-   *  same events the records are (H-3216). No ticket is withheld from an agent
+   *  same events the records are. No ticket is withheld from an agent
    *  queue to raise one of these: `needs_human` parks work, and an incident
    *  being worked on is exactly the work that must not be parked. A response is
    *  asked for separately, through the request path, only when one is needed. */
@@ -4104,15 +3937,14 @@ export class Store {
   }
 
   /** Catch up recurring templates: spawn an instance for each template whose
-   *  next occurrence has passed (H-22). Called from every ticket-list read —
+   *  next occurrence has passed. Called from every ticket-list read —
    *  Helmo has no daemon, so the read path is the clock. Skip-if-in-motion: no
    *  new instance while a previous one is in_progress, awaiting_human, or
    *  carries a human answer. A plain open instance nobody has started is
    *  superseded — cancelled by the scheduler — when the next slot comes due;
-   *  before H-618 it silently stalled the schedule for as long as it sat. After
-   *  downtime, only the latest missed slot spawns — a backlog of stale
+   *  After downtime, only the latest missed slot spawns — a backlog of stale
    *  instances would be silt, not work. A template's own future `not_before`
-   *  pauses it without retiring it (H-2744): nothing spawns and nothing is
+   *  pauses it without retiring it: nothing spawns and nothing is
    *  superseded, and once the date passes or is cleared the coalesce above
    *  yields exactly one catch-up. An `obstacle` marks it degraded but keeps it
    *  spawning, so due work is not lost. Returns spawned ids. */
@@ -4124,9 +3956,7 @@ export class Store {
     for (const t of templates) {
       if (t.not_before && t.not_before > nowTs.toISOString()) continue;
       // Blocking check and insert share one IMMEDIATE transaction: as two
-      // separate steps, two concurrent readers both saw no open instance and
-      // both spawned (H-169, twins 8ms apart). Nested createTicket becomes a
-      // savepoint inside it.
+      // separate transactions could spawn the same instance twice.
       const id = this.db.transaction((): string | null => {
         const live = this.db
           .prepare(
@@ -4151,7 +3981,7 @@ export class Store {
           this.updateTicket(SCHEDULER_ACTOR, {
             ticket_id: i.id,
             status: 'cancelled',
-            note: `Superseded by the ${dueIso.slice(0, 16)}Z slot of ${t.id} — still unclaimed when the next occurrence came due (H-618).`,
+            note: `Superseded by the ${dueIso.slice(0, 16)}Z slot of ${t.id} — still unclaimed when the next occurrence came due.`,
           });
         }
         // An explicit template assignee is deliberate routing and wins over
@@ -4164,7 +3994,7 @@ export class Store {
           type: t.type,
           labels: t.labels,
           priority: t.priority,
-          // The project is what the instance serves (H-2070): without it a
+          // The project is what the instance serves: without it a
           // recurring task under a Ship Next project could never be worked.
           project: t.project ?? undefined,
           assignee: t.assignee ?? undefined,
@@ -4188,7 +4018,7 @@ export class Store {
   }
 
   /** Count of ready tickets in scope (open, unblocked, unassigned-or-reserved-
-   *  for-caller). Reserved-for-caller crosses the workstream filter (H-661). */
+   *  for-caller). Reserved-for-caller crosses the workstream filter. */
   readyCount(workstream?: string, caller?: string): number {
     return this.listTickets({ ready: true, workstream, caller, limit: 1000 }).length;
   }
@@ -4198,11 +4028,8 @@ export class Store {
    *  Every field here feeds a single harness decision — wake or re-idle, and at
    *  what cursor — so they have to describe one instant. Read as separate
    *  statements they do not: each takes its own WAL snapshot, and a handoff
-   *  committing between two of them is seen by one and not the other. rev
-   *  logged a wake reporting `ready=0` that way (rev H-1895), and the same
-   *  window can put max_seq past an event the ready set had not yet seen —
-   *  which is worse, because the loop then re-idles at a cursor beyond the
-   *  handoff and sleeps through the very wake this call exists to deliver. The
+   *  committing between reads can be skipped if the new cursor advances
+   *  past a handoff that the older ready reading did not see. The
    *  transaction holds one snapshot across all of them, and the ready set is
    *  read once and reused, so newly_ready can never name a ticket missing from
    *  ready_ids. */
@@ -4222,7 +4049,7 @@ export class Store {
       // null is the general pool worker. Undefined is every caller that does
       // not claim by lane, which keeps the whole queue. Held work is already
       // this caller's, so the lane does not narrow it.
-      // A seat's wake matches what it may launch on (H-2070): out-of-scope work,
+      // A seat's wake matches what it may launch on: out-of-scope work,
       // ready or held, must not buy a pass. Store-wide loops (no assignee)
       // still see it all.
       const scope = assignee ? this.deliveryScope() : null;
@@ -4239,7 +4066,7 @@ export class Store {
         newly_ready_ids: newlyReadyIds,
         // held_count only when the caller is identified: work already in hand.
         // With ready_count it lets a harness spot the probe case — nothing to
-        // draw, nothing mid-flight — and run that pass cheap (rev H-412).
+        // draw, nothing mid-flight — and run that pass cheap.
         ...(assignee ? { held_count: this.heldCount(assignee) } : {}),
         changed_since: this.scopeChangedSince(seq, workstream, assignee),
       };
@@ -4357,7 +4184,7 @@ export class Store {
       const current = now();
       for (const t of ready) {
         if (t.not_before && t.not_before > cursor.ts && t.not_before <= current) candidates.add(t.id);
-        // Its project entered Ship Next after the cursor (H-2102): the same
+        // Its project entered Ship Next after the cursor: the same
         // kind of gate opening as a date, recorded in the roadmap, not here.
         const entered = t.project ? shipNextEntered?.get(t.project) : undefined;
         if (entered && entered > cursor.ts) candidates.add(t.id);
@@ -4390,8 +4217,8 @@ export class Store {
   }
 
   /** In_progress tickets assigned to `assignee`, each with the actor that put
-   *  it in_progress and when — the same-seat guard's raw material (rev H-558).
-   *  Two live sessions sharing one crew name (a rev loop and a desk subagent)
+   *  it in_progress and when — the same-seat guard's raw material.
+   *  Two live sessions sharing one actor name (a rev loop and a desk subagent)
    *  write indistinguishable `name`s; the claiming actor's `session` stamp is
    *  what tells the seat's own mid-flight work from a foreign hold. A ticket
    *  whose claim event cannot be found is reported with null actor/ts — the
@@ -4415,7 +4242,7 @@ export class Store {
 
   /** Count of in_progress tickets assigned to `assignee` — work already in
    *  hand. A harness that knows this alongside readyCount can tell "the agent
-   *  has nothing to draw AND nothing mid-flight" — the probe case (rev H-412):
+   *  has nothing to draw AND nothing mid-flight" — the probe case:
    *  that iteration only answers "is there anything to do?" and can run on the
    *  cheapest model. */
   heldCount(assignee: string): number {
@@ -4447,7 +4274,7 @@ export class Store {
    *  real diff. A note-only update does not count. Writing "still blocked,
    *  nothing to do" is the cheapest possible event and, counted as production,
    *  it re-certifies a loop as busy and buys it another whole iteration —
-   *  which is how rev's ladder lost the chance to idle (H-412).
+   *  which is how rev's ladder lost the chance to idle.
    *
    *  Claim motion is the same kind of record: taking a ticket to
    *  in_progress or putting it back to open, with the assignee unchanged, the
@@ -4479,9 +4306,9 @@ export class Store {
    *  returned ticket, and how. `session` narrows to one actor session: the
    *  dashboard's /answer route writes as the operator with session
    *  'dashboard', and that route is gated only by loopback, so any same-user
-   *  process could forge an approval in the human's name (H-143). Replaying
+   *  process could forge an approval in the human's name. Replaying
    *  those answers daily is how a forged one gets caught — and this method is
-   *  why the sweep doing the replay never opens the store file itself (H-936).
+   *  why the sweep doing the replay never opens the store file itself.
    *  Read-only; `answer` is truncated to a scannable line. */
   answersSince(seq: number, session?: string): AnswerEvent[] {
     const filter = session ? "AND json_extract(actor, '$.session') = ?" : '';
@@ -4517,13 +4344,13 @@ export class Store {
    *  A verdict is recorded in the reviewer's name, Helmo's actor is
    *  caller-supplied, and the store file is user-writable, so a forged PASS
    *  is only caught by showing every verdict to the reviewer it names
-   *  (H-1830). `actorName` narrows to one reviewer, `workstream` to the
+   * . `actorName` narrows to one reviewer, `workstream` to the
    *  ticket's CURRENT stream. The join is a LEFT one on purpose: a verdict
    *  whose ticket has since vanished is the loudest thing this read can
    *  find, and an inner join would silently drop it. `max_seq` comes from
    *  the caller's own read so its checkpoint advances without a second
    *  query — same reason as `answers`, and the same reason the sweep doing
-   *  the replay never opens the store file itself (H-936).
+   *  the replay never opens the store file itself.
    *  Read-only; `note` is truncated to a scannable line. */
   verdictsSince(seq: number, actorName?: string, workstream?: string): VerdictEvent[] {
     const params: (string | number)[] = [seq];
@@ -4581,7 +4408,7 @@ export class Store {
 
   /** Spend `actorName` self-reported on its own writes since `seq` (meter
    *  'spend' events excluded) — what a harness nets out of its metered figure
-   *  so a session lands in the totals exactly once (H-57). */
+   *  so a session lands in the totals exactly once. */
   actorSelfSpendSince(actorName: string, seq: number, session?: string): { tokens: number; cost_usd: number } {
     const sessionFilter = session ? "AND json_extract(actor, '$.session') = ?" : '';
     const row = this.db
@@ -4595,10 +4422,7 @@ export class Store {
     return { tokens: row.tokens, cost_usd: row.cost };
   }
 
-  /** The same self-reported spend, per ticket — so a harness can cancel each
-   *  guess on the ticket that carries it rather than pushing one session-wide
-   *  correction onto whichever ticket it charges (H-187: that left a ticket at
-   *  −62k tokens while its neighbour kept the +80k guess). */
+  /** Account for self-reported spend on the ticket that incurred it. */
   actorSelfSpendByTicketSince(actorName: string, seq: number, session?: string): { id: string; tokens: number; cost_usd: number }[] {
     const sessionFilter = session ? "AND json_extract(actor, '$.session') = ?" : '';
     return this.db
@@ -4666,7 +4490,7 @@ export class Store {
       updated_at: row?.updated_at ?? '',
       spent_usd: spent.s,
       // Zero is the supported "no cap" sentinel. It still discloses measured
-      // spend, but there is no finite remainder to subtract it from (H-267).
+      // spend, but there is no finite remainder to subtract it from.
       remaining_usd: budget === null || budget === 0 ? null : budget - spent.s,
     };
   }
@@ -4685,7 +4509,7 @@ export class Store {
     return { project, tickets: row.tickets, cost_usd_total: row.cost_usd_total };
   }
 
-  /** The recent-work survey's selection (GP H-2710): the newest closes or
+  /** The recent-work survey's selection: the newest closes or
    *  changes by time, with an exact count of what the page leaves out. The
    *  window and order are decided here, before any grouping, so a group can
    *  never pull in a ticket the time order did not reach. Ties on the instant
@@ -4818,7 +4642,7 @@ export class Store {
     const ticket = this.getTicket(input.ticket_id);
     if (ticket.status !== 'open') throw new HelmoError('A release handoff can only be recorded on an open ticket.');
     if (input.technical_ticket !== input.ticket_id) throw new HelmoError('The release ticket must also be the technical-acceptance ticket.');
-    if (input.clearance_ticket === input.technical_ticket) throw new HelmoError('Ward clearance must live on a separate ticket.');
+    if (input.clearance_ticket === input.technical_ticket) throw new HelmoError('Disclosure clearance must live on a separate ticket.');
     if (!/^[a-f0-9]{64}$/.test(input.manifest_sha256)) throw new HelmoError('manifest_sha256 must be a lowercase SHA-256 digest.');
     for (const [name, receipt] of [['gate', input.gate_receipt], ['publisher', input.publisher_receipt]] as const) {
       if (!receipt?.path?.trim() || !/^[a-f0-9]{64}$/.test(receipt.sha256)) throw new HelmoError(`${name} receipt requires a path and lowercase SHA-256 digest.`);
@@ -4840,7 +4664,7 @@ export class Store {
       };
       const technical = check('technical', input.technical_ticket, input.technical_completion_seq, input.technical_verdict_seq, input.technical_reviewer);
       check('clearance', input.clearance_ticket, input.clearance_completion_seq, input.clearance_verdict_seq, input.clearance_reviewer);
-      if (input.technical_reviewer === input.clearance_reviewer) throw new HelmoError('Technical acceptance and Ward clearance require different reviewers.');
+      if (input.technical_reviewer === input.clearance_reviewer) throw new HelmoError('Technical acceptance and Disclosure clearance require different reviewers.');
       const manifestRefs = Array.isArray(input.manifest?.['refs']) && input.manifest['refs'].every((ref) => typeof ref === 'string')
         ? normalizeRefs(input.manifest['refs'] as string[])
         : null;
@@ -4856,28 +4680,22 @@ export class Store {
     }).immediate();
   }
 
-  /** Set a workstream's budget and/or seat — the human's steering (H-55).
+  /** Set a workstream's budget and/or seat — the human's steering.
    *  Agent-kind writes are rejected in the store, not just the tool docs: an
    *  agent must never set or raise the budget of the stream it draws from.
    *  Events ride the log under ticket_id `ws:<name>` so steering stays
    *  derivable and attributed like everything else. Steering is numbers and
    *  names only: a prose `goal` was a standing instruction every agent read
-   *  on every queue pass, outside caps and review — retired H-1186, and a
+   *  on every queue pass, outside normal context limits. A
    *  write carrying one is refused so the channel cannot quietly reopen. */
   setWorkstream(actor: Actor, input: { name: string; budget_usd?: number; seat?: string }): WorkstreamInfo {
     validateActor(actor);
     if ('goal' in input) {
       throw new HelmoError(
-        'Workstream goals were retired (H-1186): standing prose in a store field is agent context outside caps and review. Intent lives in the seat\'s profile or the project body; steering here is budget_usd and seat only.',
+        'Workstream goals were retired: standing prose in a store field is agent context outside caps and review. Intent lives in the seat\'s profile or the project body; steering here is budget_usd and seat only.',
       );
     }
-    // Before the stated kind, because `kind` stays the caller's to state and a
-    // gate that asked for it alone was shed by a loop calling itself an
-    // orchestrator — measured through the real MCP server on the answer gate
-    // (H-3612). Measured here too before this was used as a gate: of the 23
-    // workstream_set events the live record holds, 0 are `rev:`-stamped. Every
-    // one is attended — no session, or a desk/summon one — so this refuses
-    // nothing the record shows anyone legitimately doing (H-3933).
+    // Check the runtime-bound session before trusting the stated actor kind.
     if (revLoopIteration(actor)) {
       throw new HelmoError(
         'A Rev loop iteration cannot steer a workstream, whatever kind it states: raising the budget of the stream you draw work from, or routing that stream to yourself, is the failure this field exists to prevent. Record what you think should change on the ticket and leave the steering to an attended session.',
@@ -4908,13 +4726,8 @@ export class Store {
     }).immediate();
   }
 
-  /** The standing notice (H-172) is RETIRED (H-1126, Arthur's ruling at the
-   *  Monday retrospective 2026-09-07): a hand-maintained line of current
-   *  priority is a copy of what the charter and the roadmap already say, and
-   *  copies drift. There is no writer any more; the table, the replay of
-   *  historical `notice_set` events, and this reader remain so the event log
-   *  still rebuilds byte-for-byte — the record is the record. Nothing reads a
-   *  notice into a queue response or the dashboard. */
+  /** Compatibility reader for historical notices. There is no writer.
+   *  Retain the table and replay support for older event logs. */
   getNotice(): Notice | null {
     const row = this.db.prepare('SELECT text, provenance, updated_at FROM notice WHERE id = 1').get() as Notice | undefined;
     return row && row.text.trim() ? row : null;
@@ -4950,7 +4763,7 @@ export class Store {
     if (status === 'in_progress') this.refuseOutsideLaunch(actor, null, 'Starting a new ticket');
     if (status === 'in_progress') this.refuseOutsideDelivery(actor, null, input.project);
     if (status === 'in_progress' && !input.assignee) input = { ...input, assignee: actor.name };
-    // Workstream seat (H-1026): an unassigned filing is reserved to the
+    // Workstream seat: an unassigned filing is reserved to the
     // stream's seat at the door, so it is ready for that seat's loop from the
     // moment it exists. Rev loops see only their bound stream's pool plus
     // tickets in their name; a pool nobody is bound to was ready to no one.
@@ -4961,7 +4774,7 @@ export class Store {
     }
     input = { ...input, deps: input.deps?.map(d => ({ ...d, type: canonicalDep(d.type) })) };
     for (const d of input.deps ?? []) this.getTicket(d.to); // existence check before mint
-    // Project inheritance (H-2070): a subtask filed without a project takes
+    // Project inheritance: a subtask filed without a project takes
     // its parent's, so work created to support an in-flight ticket runs under
     // the same Ship Next item rather than needing an exemption class. Only an
     // empty project is filled; an explicit one is never overridden.
@@ -5005,7 +4818,7 @@ export class Store {
         this.checkNoBlocksCycle(id, d.to, d.type);
         // `at_filing` marks an edge declared by the filing itself, which is
         // what lets a chain's next step release its own triage hold when its
-        // blocker closes (H-3646, selfFiledUntouched). It has to be on the
+        // blocker closes. It has to be on the
         // event, because nothing already in the log distinguishes this write
         // from a `linkTickets` call: the two share a ts whenever they land in
         // the same millisecond, which a test two statements apart reliably
@@ -5072,9 +4885,8 @@ export class Store {
     }
 
     if (t.status === 'done' || t.status === 'cancelled') {
-      // `completion_account` joins note and evidence as append-only (contract
-      // §2): an author who closed work and then found a truer sentence for it
-      // records the correction, and the event log keeps both readings.
+      // Completion-account corrections are append-only, like notes and
+      // evidence. The event log retains the original and the correction.
       const forbidden = suppliedKeys.filter((key) => !['ticket_id', 'note', 'evidence', 'completion_account'].includes(key));
       if (forbidden.length) {
         throw new HelmoError(
@@ -5082,11 +4894,7 @@ export class Store {
         );
       }
     }
-    // An evidence role is guarded here, not only at the tool boundary. The
-    // column is JSON, so a value the zod enum never saw persists silently and
-    // every later read has to cope with it — which is how `kind: "test"`
-    // (H-884) got into the personal store. The CLI and in-process callers come
-    // straight here; this is the only gate all of them pass.
+    // Validate here so callers outside the MCP schema get the same check.
     for (const item of input.evidence ?? []) {
       if (item.role !== undefined && !EVIDENCE_ROLES.includes(item.role)) {
         throw new HelmoError(
@@ -5134,7 +4942,7 @@ export class Store {
           `${t.id} is awaiting_human — its status moves when the human's answer is recorded, and helmo_answer_ticket is how you record it. IF THE HUMAN HAS ANSWERED — in a meeting, at the desk, anywhere — relay it now with helmo_answer_ticket (resolution 'done' closes it, 'resume' reopens it for whoever takes it next); that is a normal thing for an attended session to do, not a role you need, though a Rev loop iteration is refused and withdraws its own mistaken ask with helmo_withdraw_human_return instead. Quote their reasoning, not just the choice. If they have NOT answered, leave it: you may still add notes and evidence.`,
         );
       }
-      // Triage enforcement (H-56): the ready-queue withholding (H-55) is a
+      // Triage enforcement: the ready-queue withholding is a
       // rule, not advice — an agent may not claim its own untouched filing
       // directly either. Sits upstream of the reservation checks on purpose:
       // takeover exists for stale claims and never releases self-triage.
@@ -5177,12 +4985,9 @@ export class Store {
       }
       diffs['status'] = { from: t.status, to: input.status };
       if (input.status === 'in_progress') diffs['assignee'] = { from: t.assignee, to: actor.name };
-      // Putting work down is not giving it up (H-954). Releasing to 'open'
+      // Putting work down is not giving it up. Releasing to 'open'
       // drops the claim and leaves the reservation standing, so work routed to
-      // a seat is still that seat's when its next session starts. Clearing the
-      // assignee here returned H-952 to a pool no builder watched: the loop
-      // woke on its own unfinished work, its ready query said 0, and it idled.
-      // Repooling is real, so it is now said out loud — handoff_to ''.
+      // a seat stays with that seat when it resumes.
       if (input.status === 'done' && !input.completion_account && !t.completion_account) {
         throw new HelmoError(
           `Closing ${t.id} needs a completion_account: {category, summary} saying what this work produced. Categories: ${COMPLETION_CATEGORIES.join(', ')}. The summary is the OUTCOME in one paragraph (up to ${COMPLETION_SUMMARY_MAX} characters) — what someone can now do, what now works, what was decided and what remains open — not the activity. It is what the operator reads in the past-24-hours results beside nine others, and a 'done' status on its own is not an account of anything. Cancelling needs none.`,
@@ -5225,7 +5030,7 @@ export class Store {
 
     // An empty-string project clears the tag; the column goes back to NULL.
     if (input.project === '') input = { ...input, project: null };
-    // Same for the date gate — '' opens it now, a date moves it (H-732).
+    // Same for the date gate — '' opens it now, a date moves it.
     if (input.not_before === '') input = { ...input, not_before: null };
     else if (input.not_before) input = { ...input, not_before: parseNotBefore(input.not_before) };
     if (input.lane === '') input = { ...input, lane: null };
@@ -5236,7 +5041,7 @@ export class Store {
         diffs[field] = { from: (t as unknown as Record<string, unknown>)[field], to: v };
       }
     }
-    // The marker and its line are one fact, so they move together (H-1761):
+    // The marker and its line are one fact, so they move together:
     // a sitting can never be marked without saying what it needs, and
     // clearing it takes the line away with it.
     const sitting = parseSitting(input.needs_human, input.sitting_with);
@@ -5334,7 +5139,7 @@ export class Store {
   }
 
   /** Notes written on a held ticket by anyone but its claimant, since the
-   *  claim and before `beforeSeq` (H-2946). Null unless `actor` is the
+   *  claim and before `beforeSeq`. Null unless `actor` is the
    *  claimant — a note-only write by someone else gets nothing back — or when
    *  no foreign note exists, so the ordinary response is unchanged. "Own" is
    *  the claim actor's name and session together: two seats of one role, or a
@@ -5393,7 +5198,7 @@ export class Store {
     return this.db.transaction(() => {
       // A total below zero is impossible, so a delta that would take one there
       // is bad arithmetic upstream: floor at zero and say so in the event,
-      // loudly, rather than let the record carry a negative (H-187).
+      // loudly, rather than let the record carry a negative.
       const cur = this.getTicket(ticketId);
       let tokens = input.tokens;
       let cost = input.cost_usd;
@@ -5445,21 +5250,19 @@ export class Store {
   }
 
   /** Record that a hygiene finding was examined and dealt with, so sweeps stop
-   *  re-spending attention on it (H-81).
+   *  re-spending attention on it.
    *
    *  On a terminal ticket the judgment stands forever: nothing about the ticket
    *  can change again, so nothing live is masked.
    *
-   *  The one live-ticket case is spend_anomaly (H-1715). Every other check
+   *  The one live-ticket case is spend_anomaly. Every other check
    *  reports a state that either holds or does not, and masking one on open
    *  work could hide a real problem indefinitely; spend_anomaly reports a
    *  number that only grows, and "this spend is accounted for" stays true
    *  until the number moves. So a live acknowledgement is recorded AT the
    *  figure it answered for, and the finding returns on its own once the
    *  ticket has cost half as much again — at which point it can be
-   *  acknowledged afresh. Without this, a long-lived blocked ticket that trips
-   *  the check re-surfaces every sweep, and each re-reading is itself metered
-   *  onto the ticket: the spiral that produced H-1715.
+   *  acknowledged afresh. This avoids metering repeated checks of unchanged spend.
    *
    *  Like spend, this is bookkeeping, not motion — it never touches status or
    *  updated_at. Append-once per (check, ticket) while the judgment holds. */
@@ -5487,7 +5290,7 @@ export class Store {
       // Each disposition answers for what the finding said when it was
       // written, so re-recording is refused until the finding is being
       // reported again: spend by growing past the figure acknowledged
-      // (H-1715), a relay by a newer one arriving (H-3591).
+      //, a relay by a newer one arriving.
       const reported = input.check === 'agent_relayed_answer'
         ? this.relayedAnswersSince(t.id, existing.ts) > 0
         : existing.at_cost != null && t.cost_usd_total > existing.at_cost * SPEND_ACK_REGROWTH;
@@ -5514,11 +5317,11 @@ export class Store {
     }).immediate();
   }
 
-  // ---------- harness friction (H-2523) ----------
+  // ---------- harness friction ----------
 
   /** One optional report that something in the harness behaved unexpectedly.
    *  It appends no event and touches no ticket, so it cannot wake a worker,
-   *  move a claim or readiness, or reach Arthur. A retry — the caller's own
+   *  move a claim or readiness, or contact the operator. A retry — the caller's own
    *  idempotency key, or failing that the same reporter, launch, ticket and
    *  words — returns the report already stored rather than a second one. */
   reportFriction(actor: Actor, input: FrictionReportInput): { report: FrictionReport; replayed: boolean; group: FrictionGroup } {
@@ -5651,6 +5454,25 @@ export class Store {
     };
   }
 
+  /** The complete selection from one read snapshot, without the inbox's
+   *  page limits. Only report text enters the draft, not attribution or links. */
+  frictionIssueDraft(opts: { all?: boolean; group_key?: string }): string {
+    return this.db.transaction(() => {
+      const groups = this.frictionGroups(opts.group_key);
+      if (opts.group_key && groups.length === 0) throw new HelmoError('No friction group ' + opts.group_key + '.');
+      const selected = groups.filter((g) => opts.group_key || opts.all || g.needs_triage);
+      const rows = this.db.prepare(
+        'SELECT summary, subject, observation FROM friction_reports WHERE group_key = ? ORDER BY n DESC',
+      );
+      function* reports(group: string) {
+        for (const row of rows.iterate(group) as Iterable<Pick<FrictionRow, 'summary' | 'subject' | 'observation'>>) {
+          yield { ...row, observation: JSON.parse(row.observation) as FrictionReport['observation'] };
+        }
+      }
+      return frictionIssueDraft(selected.map((g) => ({ kind: g.kind, reports: reports(g.group_key) })));
+    })();
+  }
+
   /** Link a group to an existing ticket, dismiss it, or promote it to a new
    *  ticket. Reports are never touched; each disposition is appended. Repeating
    *  the current disposition — above all a promotion — returns it rather than
@@ -5713,7 +5535,7 @@ export class Store {
     ].join('\n');
   }
 
-  // ---------- operator notices (R-71, H-2526) ----------
+  // ---------- operator notices ----------
 
   /** Tell the operator something, pinned to a ticket, until he says he has
    *  seen it. It appends no event and touches nothing on the ticket, so it
@@ -5819,13 +5641,8 @@ export class Store {
         throw new HelmoError(`${field} is required. The human works these in batched meetings; an incomplete question wastes the attention Helmo exists to protect.`);
       }
     }
-    // None, two, or three (H-939). Options used to be mandatory, and the cost
-    // of that showed up in the meetings: an asker whose recommendation stood on
-    // its own still had to name a second course to satisfy the schema, and the
-    // human then read a manufactured alternative as a real one. One option is
-    // that same problem with the disguise off. Four is past what anyone holds
-    // in their head while being asked to pick — and past the a/b/c the reading
-    // surfaces letter.
+    // A recommendation can stand on its own. When choices really exist,
+    // offer two or three, matching the choices the dashboard can present.
     const options = q.options ?? [];
     if (options.length === 1 || options.length > 3) {
       throw new HelmoError('options: give 2 or 3 genuinely equal choices, each {label, consequence} — or none at all. When your recommendation is the answer, leave options out and let it stand; do not manufacture alternatives to fill the field.');
@@ -5836,7 +5653,7 @@ export class Store {
     rejectSwallowedMarkup({ situation: q.situation, question: q.question, recommendation: q.recommendation, if_unanswered: q.if_unanswered });
     // Normalised on the way in: every reader downstream sees an array.
     // The kind is explicit from the first write; a stored request without
-    // one is a decision written before kinds existed (R-42 I13).
+    // one is a decision written before kinds existed.
     const { operation_manifest_id, ...question } = q;
     const stored: HumanRequest = { kind: 'decision', ...question, options };
     return this.db.transaction(() => {
@@ -5868,13 +5685,8 @@ export class Store {
           }
         }
       }
-      // Inside the transaction for the same reason the answer's fingerprint
-      // check is (H-1053): the answer can land between the caller's read and
-      // its write. That is exactly the shape this refuses — on H-2099 a single
-      // live session returned a question, had it answered 35 seconds later,
-      // rewrote the body, and then returned the byte-identical ask again,
-      // apparently never seeing the answer arrive. The human's dashboard drew
-      // a decision he had already made, and the session was metered for it.
+      // Check inside the transaction: an answer can land after the caller's
+      // last read, making this an already answered request.
       const already = this.answeredAsks(t.id).get(questionFingerprint(stored));
       if (already) {
         const said = already.answer.answer.replace(/\s+/g, ' ').trim();
@@ -5942,15 +5754,11 @@ export class Store {
    *  transaction, because the gap between drawing a card and clicking it is
    *  long enough for another session to answer the ticket and the agent to
    *  return a fresh question — and consent belongs to the ask it was given
-   *  for, not to the ticket id (H-1053). */
+   *  for, not to the ticket id. */
   answerTicket(actor: Actor, ticketId: string, a: Answer, expectQuestion?: string): Ticket {
     validateActor(actor);
-    // An answer is the human's decision, and `last_answer` reads the same
-    // whoever typed it — so a loop iteration answering its own escalation
-    // writes a decision in his voice that every later seat takes as his
-    // (H-3591). Attended relays stay allowed: someone was sitting with him.
-    // Every `rev:`-stamped answer the record holds was an agent correcting its
-    // own ask, which is what the two routes named here are for.
+    // Attended relays can record a human answer. An unattended loop must
+    // withdraw a mistaken escalation rather than answering on the human's behalf.
     if (revLoopIteration(actor)) {
       throw new HelmoError(
         `A Rev loop iteration cannot answer ${ticketId}: an answer records the human's decision, and nothing downstream can tell yours from his. If the ask was mistaken, duplicated, or already decided, withdraw it with helmo_withdraw_human_return — that hands the work to a live owner, and you can park it from there with a note and not_before. If the ask stands, leave it and take other work; notes and evidence are still open to you. If you are carrying something he actually said, record it from an attended session, where the record shows a person was present.`,
@@ -5960,7 +5768,7 @@ export class Store {
     if (t.status !== 'awaiting_human') {
       throw new HelmoError(`${t.id} is ${t.status}, not awaiting_human — there is no pending question to answer.`);
     }
-    // The whole point of separating the kinds (R-42 I13): an action is not
+    // The whole point of separating the kinds: an action is not
     // answered, it is done. Letting this through would write question = NULL
     // and silently discard the action request.
     if (t.action) {
@@ -5983,7 +5791,7 @@ export class Store {
       if (resolution === 'resume' && t.workflow_attempt_id) this.admitWorkflow(t.id, t.workflow_attempt_id, 'answer_resume');
       if (resolution !== 'resume') this.refuseQuarantinedWorkflowMutation(t.id, `answer_${resolution}`);
       // An answer completes the one operator interaction represented by both
-      // legacy shapes (H-392). Other gates are independent columns/links and
+      // legacy shapes. Other gates are independent columns/links and
       // remain, as does a current release handoff's own sitting.
       const clearSitting = resolution === 'resume' && t.needs_human && !t.release_handoff?.current;
       this.append(ts, t.id, 'answered', actor, { ...a, resolution, assignee, clear_sitting: clearSitting } as unknown as Record<string, unknown>);
@@ -5998,16 +5806,14 @@ export class Store {
     }).immediate();
   }
 
-  /** Ask the human to DO something (R-42 I13). The same axis as a question —
+  /** Ask the human to DO something. The same axis as a question —
    *  `awaiting_human`, claim released, nobody working it — because that is what
    *  a pending request is. What differs is the response: an action comes back
    *  through `reportAction`, never through an answer, so a completed action can
    *  never be recorded as permission.
    *
-   *  `why_human` is required. Arthur's complaint was not that agents asked him
-   *  to do things, it was that he could not tell "please do this" from "may I
-   *  do this"; an asker who cannot say why their own hands will not serve owes
-   *  a decision instead. */
+   *  Require a reason the caller cannot perform the action. If the caller
+   *  can do it with permission, return a decision instead. */
   requestAction(actor: Actor, ticketId: string, r: ActionRequest): Ticket {
     validateActor(actor);
     const t = this.getTicket(ticketId);
@@ -6029,7 +5835,7 @@ export class Store {
     rejectSwallowedMarkup({ situation: r.situation, action: r.action, why_human: r.why_human, if_unanswered: r.if_unanswered });
     const stored: { kind: 'action' } & ActionRequest = { kind: 'action', ...r };
     return this.db.transaction(() => {
-      // The same guard the re-ask has, for the same reason (H-2126): a session
+      // The same guard the re-ask has, for the same reason: a session
       // that did not see the report land would otherwise put a job the human
       // has already done back on their dashboard.
       const already = this.actedRequests(t.id).get(actionFingerprint(stored));
@@ -6057,7 +5863,7 @@ export class Store {
    *
    *  `expectRequest` is the fingerprint of the request the reporter was looking
    *  at, checked inside the write transaction for the same reason the answer's
-   *  is (H-1053): consent belongs to the request it was given for, not to the
+   *  is: consent belongs to the request it was given for, not to the
    *  ticket id. */
   reportAction(actor: Actor, ticketId: string, report: ActionReport, expectRequest?: string): Ticket {
     validateActor(actor);
@@ -6140,7 +5946,7 @@ export class Store {
     }).immediate();
   }
 
-  /** Project inheritance on a new link (H-2070). A ticket made a subtask of
+  /** Project inheritance on a new link. A ticket made a subtask of
    *  in-flight work, or one that in-flight work now waits on, supports that
    *  work: with no project of its own it takes the supported ticket's, as an
    *  ordinary recorded update. A ticket that already has a project keeps it,
@@ -6209,7 +6015,7 @@ export class Store {
           case 'answered': {
             const res = (ev.payload['resolution'] as string) ?? 'resume';
             if (res === 'resume') {
-              // Historical answer events predate the explicit bit (H-392). They
+              // Historical answer events predate the explicit bit. They
               // still complete a legacy combined question/sitting interaction,
               // unless the sitting belongs to a current release handoff.
               const bit = ev.payload['clear_sitting'];
@@ -6238,8 +6044,7 @@ export class Store {
             break;
           // `linkTickets` stamps the FROM ticket's updated_at after the edge;
           // replaying the edge alone left the row behind whenever a link was
-          // the last write a ticket ever saw — 38 of the 43 drifting rows
-          // across the two live stores (H-2971). `createTicket`'s own deps
+          // the last write a ticket saw. `createTicket`'s own deps
           // share the created event's ts, so stamping there changes nothing.
           case 'linked':
             this.applyLinked(ev.ticket_id, ev.payload['to'] as string, ev.payload['type'] as DepType, true);
@@ -6275,10 +6080,7 @@ export class Store {
    *  nothing away from the log, which never knew about it. A row with even one
    *  event has history, and history is not deleted here at any bar.
    *
-   *  Returns the row as it was, so the caller can record what it removed. Added
-   *  under H-448, when bosun inserted a ticket straight into the table and the
-   *  only sanctioned repair was "Arthur runs SQL by hand" — which is exactly
-   *  the habit that caused the incident. */
+   *  Returns the removed row so the caller can record it. */
   purgeOrphan(ticketId: string): Record<string, unknown> {
     const row = this.db.prepare('SELECT * FROM tickets WHERE id = ?').get(ticketId) as Record<string, unknown> | undefined;
     if (!row) throw new HelmoError(`${ticketId} does not exist.`);
@@ -6304,8 +6106,7 @@ export class Store {
    *  already issued unrecoverable: the INSERT collides, the transaction rolls
    *  back, the counter rolls back with it, and the SAME id is minted forever.
    *  Every write blocks — and because `wake-check` materializes due recurring
-   *  instances, so does every harness poll. On 2026-08-27 that took the whole
-   *  fleet down for forty minutes over one bad row (H-448).
+   *  instances, so does every harness poll.
    *
    *  So the table gets a vote. The counter can only ever move forward past the
    *  highest id that exists, which recovers from drift in one step and cannot
@@ -6333,7 +6134,7 @@ export class Store {
   private append(ts: string, ticketId: string, type: string, actor: Actor, payload: Record<string, unknown>): number {
     this.assertInstallationForWrite();
     // Every write path ends here, so an ended launch is fenced even on a
-    // route that has no reason of its own to check (H-574).
+    // route that has no reason of its own to check.
     this.refuseRetiredGeneration(actor);
     const result = this.db
       .prepare('INSERT INTO events (ts, ticket_id, event_type, actor, payload) VALUES (?, ?, ?, ?, ?)')
@@ -6366,9 +6167,8 @@ export class Store {
   }
 
   // The seat alone. getWorkstreamInfo also sums the stream's spend over every
-  // ticket in it, and every create and handoff asks for the seat, so going
-  // through it made each write cost the size of the stream: seeding 10,000
-  // tickets took ~4 minutes, quadratically (H-2505).
+  // ticket in it, and every create and handoff asks for the seat, so a separate lookup
+  // keeps those writes independent of the size of the stream.
   private workstreamSeat(name: string): string | null {
     const row = this.db.prepare('SELECT seat FROM workstreams WHERE name = ?').get(name) as { seat: string | null } | undefined;
     return row?.seat ?? null;
@@ -6463,7 +6263,7 @@ export class Store {
   }
 
   private applyHygieneDisposed(ts: string, ticketId: string, actor: Actor, p: Record<string, unknown>): void {
-    // A live spend acknowledgement replaces the one it outgrew (H-1715), so
+    // A live spend acknowledgement replaces the one it outgrew, so
     // the row always carries the figure the current judgment answered for.
     // Terminal dispositions carry no figure and, being append-once, never
     // reach the update arm.
@@ -6551,7 +6351,7 @@ function rowToTicket(row: Record<string, unknown>): Ticket {
   };
 }
 
-/** One stored column, two read fields (R-42 I13). `question` keeps its exact
+/** One stored column, two read fields. `question` keeps its exact
  *  meaning — the pending DECISION — so answer.ts, view.ts, tools.ts and every
  *  external `get_ticket` consumer are unchanged, and a reader that knows only
  *  about questions sees null on an action ticket instead of misreading the

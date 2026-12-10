@@ -1,21 +1,7 @@
-/* The release floor: the numbers, and the reading of one served document
- * against them. It ships rather than sitting in the test folder because two
- * things run it — `test/view-release-floor.test.ts` against a seeded record
- * at declared capacity, and `scripts/live-floor.mjs` against a deployed
- * service holding a real one (H-202).
- *
- * A budget measured on a record smaller than the real one is not a budget. The
- * first version of these checks asserted 300,000 bytes on an 80-row seed of
- * one-line tickets while the record it shipped against served 2,718,021 bytes
- * — nine times the ceiling, and the ship passed. Every number below is
- * measured, and the measurement it came from is written beside it.
- */
+/* Budget constants and helpers for isolated fixtures and deployed readbacks. */
 
-/** The deployed Good Plumb record, measured 2026-09-29 on the service at
- *  localhost:4420 and in a `.backup` copy of its store. This is the thing the
- *  budget has to be appropriate to. */
+/** Reference dimensions for the record rendering fixture. */
 export const REAL_RECORD = {
-  measured: '2026-09-29',
   tickets: 207,
   /** Rows the current record draws: live work plus the closed tail. */
   currentRows: 79,
@@ -41,14 +27,7 @@ export const REAL_RECORD = {
   bytesPerRow: { current: 10_613, whole: 13_130 },
 } as const;
 
-/** An evidence item may now state what it is for (R-42: `Evidence.role`), and
- *  nothing is back-filled — so no live store carries one and the measurement
- *  above cannot show what the field costs. This is the arithmetic instead: one
- *  short string per item, `,"role":"supporting"` at its longest, on the
- *  heaviest evidence list the real record holds. It is declared rather than
- *  derived at the call site so the seed and the document budget grow by the
- *  same number, and so a reader can see which part of the floor is measured
- *  and which part is an allowance for a field the stores have not used yet. */
+/** Allow the longest serialized evidence role on each item in the largest fixture list. */
 export const EVIDENCE_ROLE_BYTES = 20;
 export const ROLED_EVIDENCE_ALLOWANCE = REAL_RECORD.mostEvidenceItems * EVIDENCE_ROLE_BYTES;
 
@@ -71,22 +50,7 @@ export const CAPACITY = {
 } as const;
 
 export const FLOOR = {
-  /* Measured as warm render CPU time, three runs, on the capacity seed: current record
-     1,706,985 bytes / 146 rows / 100ms, whole record 3,836,822 / 246 / 137ms,
-     embedded section 53,698 / 4 / 25ms. The deployed record, measured
-     2026-09-29: 838,498 / 79 / 85ms, 2,718,020 / 207 / 128ms, 136,548 / 2 /
-     15ms. Five consecutive isolated capacity runs on 2026-10-01 bounded the
-     current view at 91–100ms and the whole record at 133–137ms; a release run
-     on the same candidate saw a single 485ms current-view sample under host
-     contention.
-
-     The time budget is four times the slowest of those. It is not tighter
-     because a laptop under load is several times slower than an idle one and
-     a flaky floor check is worse than none; it is not looser because the
-     regression worth catching has to fail it, and one extra store-wide query
-     per row — the shape a render turns quadratic in — takes the whole record
-     to roughly 3s. The byte budgets are deterministic and sit 20% above the
-     capacity measurement. */
+  /* Allow for contention while still catching one full-store query per row. */
   RENDER_MS: 600,
 
   /* Per served document, at declared capacity. The whole record at 244 rows
@@ -122,10 +86,7 @@ export const FLOOR = {
  *   default /api/v1/work      3,231,174 bytes / 146 rows / 22,131 per row
  *   archive /api/v1/work?whole=1  7,294,694 bytes / 326 rows / 22,376 per row
  *
- * Fixture rows are about four times the weight of the deployed record's
- * (22 KB against a 5,194-byte median), which is what makes a ceiling measured
- * on them a ceiling rather than a trap: the same two documents on the live
- * store read 249,205 and 21,281 bytes once the store came off the wire.
+ * The synthetic fixture uses heavy rows to exercise the worst page shape.
  */
 export const API_FLOOR = {
   WORK_DOCUMENT_BYTES: 3_900_000,
@@ -176,19 +137,8 @@ export function overApiBudget(
 export const LIVE_ROUTES = ['/api/v1/work', '/api/v1/work?whole=1', '/api/v1/overview'] as const;
 
 export const LIVE_FLOOR = {
-  /* Warm end-to-end median of three reads, measured on the GP record (2,508
-     tickets, 40,750 events, 505 MB of event payload) under a Rev fleet at
-     load 7.5–9.6, 2026-11-04, after H-1400's read changes: Work 576ms,
-     Overview 692ms, archive page 755ms. Before them, on the same copy at
-     the same load: 650, 1,520 and 940ms.
-
-     Four times the slowest, the same headroom `FLOOR.RENDER_MS` took. It is
-     not tighter because this is wall-clock through the host, which a loaded
-     laptop slows several-fold, and a live check that flakes is ignored. It
-     is therefore NOT the check that would have caught the 1.5s Overview
-     H-1400 fixed — the byte budgets and the comparisons in that ticket are.
-     It is the check for the shape a read goes quadratic in: one whole-store
-     read per drawn row costs ~170ms × 77 rows, thirteen seconds. */
+  /* Allow host load without hiding regressions that perform a full-store read
+     per visible row. */
   READ_MS: 3_000,
   /** Overview's `records` are its four area cards. More than this is a
    *  list of something else, and the thing that was there before was every

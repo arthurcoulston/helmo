@@ -31,20 +31,11 @@ copyFileSync(join(root, 'packages/runtime/examples/roster.toml'), join(dir, 'run
 mkdirSync(join(dir, 'runtime/constitutions'));
 writeFileSync(join(dir, 'runtime/constitutions/example-worker.md'), 'A fixture member profile with a clear responsibility.');
 mkdirSync(join(dir, 'runtime/state/example-worker'), { recursive: true });
-/* A stoppage, not a queue. The wording here used to describe a wait — "needs a
-   prerequisite before work can resume" — and a reviewer reading the ochre chip
-   beside it took BLOCKED for an ordinary dependency wait and called the colour a
-   contract conflict (H-2981). It is not: `loopStateRole` keeps every DELIBERATE
-   pause neutral and BLOCKED is a loop that has downed tools, which Arthur
-   confirmed should stay amber (H-2987@dev.rev). The fixture says so now. */
+/* BLOCKED is an unexpected stoppage, not an ordinary dependency wait. */
 writeFileSync(join(dir, 'runtime/state/example-worker/BLOCKED'), 'reason=The fixture worker has downed tools and will not resume without intervention.');
 writeFileSync(join(dir, 'runtime/state/example-worker/events.log'), '2026-10-06 fixture event: a complete recent trace.\n');
-/* Team's readings exist only where the configuration puts them. A live
-   installation today has no roster skill on most seats, no file over its cap
-   and no unreadable one, so without these three the skills segment, the amber
-   over-cap alert and the red unreadable alert render nowhere and pass every
-   assertion below by being absent (H-3001). The shipped example roster stays
-   documentation; these seats are appended to the copy. */
+/* Synthetic inputs exercise the skills, over-cap, and unreadable states
+   without relying on the example roster to contain them. */
 const seatTree = join(dir, 'runtime/seat');
 mkdirSync(join(seatTree, 'memory'), { recursive: true });
 /* A real repository with a stated identity, not a `.git` file holding prose.
@@ -53,7 +44,7 @@ mkdirSync(join(seatTree, 'memory'), { recursive: true });
    git reads nothing — so the pinned-authorship reading this run exists to
    prove would render as "git could not answer" and pass by being the wrong
    state (H-3898). The identity is the fixture's own, never the machine's:
-   GIT_CONFIG_GLOBAL below keeps Arthur's own `.gitconfig` out of the answer,
+   GIT_CONFIG_GLOBAL below excludes inherited user Git configuration,
    so a green here is about this tree. */
 execFileSync('git', ['-C', seatTree, 'init', '-q'], { stdio: 'ignore' });
 execFileSync('git', ['-C', seatTree, 'config', 'user.name', 'Fixture Owner'], { stdio: 'ignore' });
@@ -69,8 +60,7 @@ for (let i = 0; i < 12; i += 1) writeFileSync(join(seatTree, `memory/lesson-${i}
    roster whose constitutions sit in one flat directory that section renders
    nothing and passes every assertion below by being absent. Relocating a seat
    rather than adding one keeps the six seats every roster reading here counts.
-   The live installation has four such agents and GP's has four; this fixture
-   has two, one in each state that takes colour. */
+   The fixture has two unseated agents, one in each state that takes colour. */
 const estate = join(dir, 'runtime/estate');
 mkdirSync(join(estate, 'doctrine'), { recursive: true });
 writeFileSync(join(estate, 'doctrine/fixture-doctrine.md'), 'A fixture estate instruction body a profile can require.');
@@ -96,19 +86,12 @@ appendFileSync(join(dir, 'runtime/roster.toml'), [
   'skills = ["constitutions/fixture-skill.md"]',
   `memory_dir = ${JSON.stringify(join(seatTree, 'memory'))}`,
   '',
-  /* This one carries the widest workstream and model the live roster holds, so
-     the two columns Runtime deliberately sizes UNDER their widest row are
-     exercised here rather than only in a live probe (H-3048). Both are real
-     values: "knowledge-base" is a live workstream, and a parked loop still runs
-     the dated model id from before the names were short. Each is wider than its
-     column and so must wrap — and the fixture is where that stays true, because
-     with three loops named "fixture" nothing in this run reached a column's
-     declared width at all and leaving them nowrap was green. */
+  /* Long synthetic values exercise wrapping in bounded columns. */
   '[loops.over-its-cap]',
-  'workstream = "knowledge-base"',
+  'workstream = "example-workstream"',
   `cwd = ${JSON.stringify(seatTree)}`,
   'runtime = "claude"',
-  'model = "claude-haiku-4-5-20251001"',
+  'model = "sample-provider-model-20260101"',
   'constitution = "constitutions/over-cap.md"',
   '',
   '[loops.cannot-be-read]',
@@ -273,8 +256,8 @@ store.updateTicket({ name: 'well-found', kind: 'agent', model: 'fixture', versio
 const forecast = (title, extra = {}) => create(title, { assignee: 'well-found', ...extra });
 const nextUp = forecast('The next thing a configured seat will do');
 const alsoNext = forecast('And the one after it', { assignee: 'pair' });
-const needsArthur = forecast('A step the team cannot take without Arthur');
-store.updateTicket(actor, { ticket_id: needsArthur.id, blast_radius: 'published', note: 'This one ends in a publication, which is Arthur\u2019s to perform.' });
+const needsOperator = forecast('A step the team cannot take without Operator');
+store.updateTicket(actor, { ticket_id: needsOperator.id, blast_radius: 'published', note: 'This one ends in a publication, which is Operator\u2019s to perform.' });
 const notRunway = forecast('Deliberately held work is not runway');
 legacyHoldUpdate(store, actor, { ticket_id: notRunway.id, note: 'Held while the commissioned tranche finishes.', capacity_hold: {
   reason: 'A later phase that must not start ahead of the current tranche.',
@@ -430,10 +413,8 @@ clock.close();
 
 const child = spawn(process.execPath, [join(root, 'packages/cli/bin/serve.js')], {
   /* GIT_CONFIG_GLOBAL at a path with no file, and no system config: the
-     execution-policy reading must be about the fixture seat's own repository,
-     and on this machine Arthur's `~/.gitconfig` sets the same two keys — so
-     without this the section would render an `overridden` field naming his
-     config and a green would say nothing about the fixture. */
+     execution-policy reading must reflect fixture configuration, independent
+     of what global or system Git settings exist on the test host. */
   env: env({
     HELMO_HOME: join(dir, 'work'), ROADMAP_HOME: join(dir, 'roadmap'), REV_HOME: join(dir, 'runtime'),
     HELMO_APP_PORT: '0', HELMO_OPERATOR: 'fixture-operator',
@@ -463,7 +444,7 @@ try {
 
   /* ---------- the status palette, measured where it is painted (H-2978) ----------
 
-     Arthur's approved colours, as the browser must compute them. A role is
+     Expected palette colors computed by the browser. A role is
      found by the token it NAMES in its class attribute rather than by the
      selectors this change happened to touch, so a role added later to any
      surface is measured without anyone remembering to widen this. */
@@ -486,10 +467,8 @@ try {
   const seen = new Set();
   /* How far each role's fill stands off the ground it is on, grouped by that
      exact ground so the comparison is between chips on the same page and never
-     between a chip on a card and one on a hovered row. Arthur's H-2987 decision
-     is an ordering — red louder than amber — so what is asserted is the
-     ordering, measured on what the renderer actually produced rather than on
-     the hexes. `test/status-palette.test.mjs` is where the 0.2 floor under the
+     between a chip on a card and one on a hovered row. Assert greater contrast
+     for failure red than attention amber using the rendered pixels. `test/status-palette.test.mjs` is where the 0.2 floor under the
      margin is decided and explained; this is the same floor on real pixels. */
   const LOUDER_BY = 0.2;
   const standoff = new Map();
@@ -974,10 +953,8 @@ try {
 
   /* Every configured agent the roster gives NO loop, which the table above
      cannot hold: a row's state, spend, inventory and receipt all come from
-     having a loop. The live roster has four of these and GP's has four, and
-     before this section the page counted its loops and called them the
-     configured members (H-3933). Asserted on the rendered page because an
-     absent section passes a JSON test by having nothing to disagree with. */
+     having a loop. The browser assertion checks that the separate section is
+     rendered instead of silently omitting these agents. */
   await page.keyboard.press('Escape');
   const unseated = page.getByRole('region', { name: 'Configured agents with no Rev loop' });
   await unseated.getByText(/2 constitutions sit beside the ones the roster names/).waitFor();
@@ -1172,7 +1149,7 @@ try {
   /* The incident band (H-3216). The fixture's incident is unresolved and was
      recorded as still happening, so the band is drawn here — and the four
      readings above were measured WITH it in place, which is the whole reason
-     it is a band and not a card: an incident may push Arthur's readings down,
+     it is a band and not a card: an incident may push Operator's readings down,
      an ordinary day may not, and on an ordinary day this draws nothing. */
   const band = page.locator('[aria-label="Incident notices"]');
   await band.waitFor();
@@ -1224,7 +1201,7 @@ try {
   for (const [seat, reading] of Object.entries({
     'well-found': new RegExp(`^well-found Working ${seatHolds.id}$`),
     'over-its-cap': /^over-its-cap Awaiting work$/,
-    // The reason is in the glance view for the two states that need Arthur,
+    // The reason is in the glance view for the two states that need Operator,
     // and this is the one that proves it is rendered rather than merely sent.
     'example-worker': /^example-worker Blocked The fixture worker has downed tools/,
     'cannot-be-read': /^cannot-be-read Stopped$/,
@@ -1281,8 +1258,8 @@ try {
      give. */
   await runway.getByText('Hours unavailable').waitFor();
   await runway.getByText(/comparable closed build work to measure \(0 of 5 needed\)/).waitFor();
-  /* The step Arthur keeps, named even though nothing can time it. */
-  await runway.getByText(/Publishing needs Arthur, timing unknown/).waitFor();
+  /* The step Operator keeps, named even though nothing can time it. */
+  await runway.getByText(/Publishing needs the operator, timing unknown/).waitFor();
   /* And the basis behind the disclosure, which no server-rendered proof sees. */
   await runway.getByRole('button', { name: 'How this was estimated', exact: true }).click();
   await runway.getByText(/25th to 75th percentile/).waitFor();
@@ -1383,11 +1360,8 @@ try {
   }
   await page.evaluate(() => document.documentElement.className = 'light');
 
-  /* An exact figure from the KEYBOARD, not only from a pointer. Arthur asked
-     for every value to be reachable by hover, focus and touch; hover and touch
-     share recharts' pointer path, and this is the one of the three that a
-     keyboard-only reader depends on and that nothing else here would notice
-     losing. */
+  /* A keyboard user must be able to focus the chart and read exact values
+     without using the pointer. */
   const surface = activity.locator('[data-slot="chart"] .recharts-surface').first();
   await surface.focus();
   assert.equal(
@@ -1398,7 +1372,7 @@ try {
   await page.keyboard.press('ArrowRight');
   await activity.locator('.recharts-tooltip-wrapper').getByText(/tokens$/).waitFor();
 
-  /* The other range Arthur asked for, which is a different section of one
+  /* The daily range is a different section of one
      reading and not a refetch: one `as_of`, both ranges. */
   await activity.getByRole('button', { name: 'Week', exact: true }).click();
   await activity.getByText(/the past 7 days, in days/).waitFor();
@@ -1425,7 +1399,7 @@ try {
   await activity.getByText(/the past 7 days, in days/).waitFor({ timeout: 1_000 });
   assert.equal((await table()).length, 7, 'the refresh closed the numbers or put the reader back on the day');
 
-  /* And the board behind the band: what Arthur has been told about this
+  /* And the board behind the band: what Operator has been told about this
      incident, on the page that holds the incident records (H-3216). Read here
      rather than left to the layout walk below, because an unwired board and a
      quiet record draw exactly alike. */
@@ -1571,9 +1545,7 @@ try {
       const right = box.right - parseFloat(style.paddingRight);
       const room = box.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       /* Every descendant's right edge against the cell's content box — geometry
-         rather than structure. This read the direct children's widths until
-         H-3048, which is a narrower question than it looks and left two whole
-         classes of spill invisible:
+         rather than structure. Reading only direct child widths misses two classes of spill:
 
          - A control behind a BLOCK child. Runtime's trace column holds its
            button inside a Collapsible's own div, and a block stretches to the
@@ -1650,7 +1622,7 @@ try {
     ['attention/dark', 'attention/light', 'failure/dark', 'failure/light', 'info/dark', 'info/light', 'success/dark', 'success/light'],
     'a role was never rendered anywhere, so nothing measured it',
   );
-  /* Red outranks amber, as Arthur decided in H-2987@dev.rev — on the rendered
+  /* Red outranks amber — on the rendered
      fills, on each ground a chip was actually found on. Only grounds carrying
      failure AND something else can say anything, and the pair that has to be
      compared is named explicitly below, because an ordering asserted over an

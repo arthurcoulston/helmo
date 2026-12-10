@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { buildIsolatedRefinement, refinementArtifactTarget, isolatedRefinementCallbacks } from '../src/refinement-artifact.js';
+import { buildIsolatedRefinement, refinementArtifactTarget as artifactTarget, isolatedRefinementCallbacks, validArtifactLayout } from '../src/refinement-artifact.js';
 import { refinementPreparationPass } from '../src/refinement-preparation.js';
 import type { PreparationEnvelope } from '../src/refinement-preparation.js';
 
@@ -12,13 +12,55 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const markdown = '# Synthetic project\n\n## Purpose\nHelp synthetic users.\n';
 const e: PreparationEnvelope = { identity: 'prep_1', orgId: 'org_1', projectId: 'project_1', orgSlug: 'org', projectSlug: 'project',
   meetingId: 'booking:2026-10-02T18:04:11.512Z', directiveVersionId: 'v1', contentHash: sha(markdown), feedbackSha256: sha('[]'),
-  attemptId: 'attempt_1', attemptCount: 1, leaseExpiresAt: '2030-01-01T00:00:00.000Z', providerPublicationDecisionRef: 'H-1523@dev.helmo.gp' };
-const product = process.env.REFINEMENT_TEST_PRODUCT;
-const publishing = process.env.REFINEMENT_TEST_PUBLISHING;
-const files = ['booking/scripts/refinement-provider-publication.mjs', 'booking/scripts/refinement-publication-preflight.mjs', 'booking/scripts/admin.mjs', 'booking/src/server/refinement-feedback.js', 'booking/src/server/signup-document.js', 'booking/src/lib/doc.ts',
-  'booking/src/lib/calibration-brief.ts', 'booking/src/lib/guide-brief.ts',
-  'docs/voice/agent/build-refinement-prompt.mjs', 'docs/voice/agent/elevenlabs.mjs', 'agents/lead/PROFILE.md', 'agents/lead/FAQ.md', 'skills/directive-review.md', 'docs/REFINEMENT-MEETING-DRAFT.md'];
-
+  attemptId: 'attempt_1', attemptCount: 1, leaseExpiresAt: '2030-01-01T00:00:00.000Z', providerPublicationDecisionRef: 'H-7@dev.helmo.gp' };
+const layout = { promptRoot: 'generated/prompts', adminModule: 'adapter/admin.mjs', feedbackModule: 'adapter/feedback.mjs',
+  promptModule: 'adapter/prompt.mjs', agentModule: 'adapter/agent.mjs', publicationModule: 'adapter/publish.mjs' };
+const refinementArtifactTarget = (e: PreparationEnvelope) => artifactTarget(e, layout.promptRoot);
+const modules = {
+  [layout.adminModule]: `
+export const api = async (path, data) => (await fetch('http://127.0.0.1:1' + path, data ? { method: 'POST', body: JSON.stringify(data) } : undefined)).json();
+`,
+  [layout.feedbackModule]: `
+import { createHash } from 'node:crypto';
+export const meetingName = id => id.slice(8).replace(/[:.]/g, '-');
+export const feedbackSha256 = a => createHash('sha256').update(JSON.stringify(a)).digest('hex');
+`,
+  [layout.promptModule]: `
+import { readFileSync } from 'node:fs';
+export const promptPath = target => 'generated/prompts/' + target + '.md';
+export const readMeeting = target => {
+  const [org, project, meeting] = target.split('/');
+  return JSON.parse(readFileSync('clients/' + org + '/projects/' + project + '/refinement/' + meeting + '/meeting.json', 'utf8'));
+};
+export const buildPrompt = target => readMeeting(target).markdown;
+`,
+  [layout.agentModule]: `
+import { createHash } from 'node:crypto';
+export const api = async (path, data) => (await fetch('https://provider.example.invalid' + path, data ? { method: 'POST', body: JSON.stringify(data) } : undefined)).json();
+export const agentConfig = ({ name, prompt }) => ({ name, prompt, platform_settings: { auth: { enable_auth: true } } });
+export const promptHash = config => createHash('sha256').update(JSON.stringify(config)).digest('hex');
+export const agentsNamed = async (name) => (await api('/v1/convai/agents')).agents.filter(a => a.name === name);
+`,
+  [layout.publicationModule]: `
+export class RefinementProviderRefused extends Error {}
+export const verifyRefinementProvider = async ({ vendor, config, agentId }) => {
+  const { agent_id, ...actual } = await vendor('/v1/convai/agents/' + agentId);
+  return agent_id === agentId && JSON.stringify(actual) === JSON.stringify(config);
+};
+export const publishVerifiedRefinement = async ({ org, project, config, promptHash, gitRef, api, vendor, agentsNamed, checkpoint }) => {
+  const endpoint = '/api/admin/refinement-agent';
+  await checkpoint();
+  const existing = (await agentsNamed(config.name))[0];
+  if (!existing) await checkpoint();
+  const agentId = existing?.agent_id ?? (await vendor('/v1/convai/agents/create', config)).agent_id;
+  if (!await verifyRefinementProvider({ vendor, config, agentId })) throw new RefinementProviderRefused();
+  const prior = await api(endpoint);
+  const receipt = { agentId, gitRef, promptHash };
+  if (!prior.binding) { await checkpoint(); await api(endpoint, { org, project, ...receipt }); }
+  return receipt;
+};
+`,
+};
 const hook = `
 import cp from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
@@ -36,7 +78,7 @@ globalThis.fetch = async (input, options = {}) => {
     if (method === 'GET') return response(state);
     if (method === 'POST') { state.binding = body; state.published = true; save(); if (state.lose === 'bind') { state.lose = null; save(); throw new Error('private provider body'); } return response({ agentId: body.agentId }); }
   }
-  if (url.origin === 'https://api.elevenlabs.io') {
+  if (url.origin === 'https://provider.example.invalid') {
     if (method === 'GET' && url.pathname === '/v1/convai/agents') return response({ agents: state.agent ? [{ name: state.agent.name, agent_id: state.agent.agent_id }] : [], has_more: false });
     if (method === 'POST' && url.pathname === '/v1/convai/agents/create') { state.agent = { ...body, agent_id: 'agent_refinement_000001' }; save(); if (state.lose === 'create') { state.lose = null; save(); throw new Error('private provider body'); } return response({ agent_id: state.agent.agent_id }); }
     if (method === 'GET' && url.pathname === '/v1/convai/agents/agent_refinement_000001') return response(state.agent);
@@ -46,15 +88,13 @@ globalThis.fetch = async (input, options = {}) => {
 `
 function fixture() {
   const room = mkdtempSync(join(tmpdir(), 'refinement-artifact-'));
-  // The company's own publishing tools resolve a repository by its home, so
-  // the synthetic source sits where they look for the product (gp-crew H-1922).
-  const source = join(room, 'good-plumb', 'product'), remote = join(room, 'remote.git'), workRoot = join(room, 'private');
+  const source = join(room, 'source'), remote = join(room, 'remote.git'), workRoot = join(room, 'private');
   mkdirSync(source, { recursive: true });
   const env = { ...process.env, GIT_AUTHOR_NAME: 'Synthetic', GIT_AUTHOR_EMAIL: 'synthetic@example.invalid', GIT_COMMITTER_NAME: 'Synthetic', GIT_COMMITTER_EMAIL: 'synthetic@example.invalid' };
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env, stdio: 'pipe' }).trim();
-  for (const f of files) { mkdirSync(dirname(join(source, f)), { recursive: true }); cpSync(join(product!, f), join(source, f)); }
+  for (const [f, text] of Object.entries(modules)) { mkdirSync(dirname(join(source, f)), { recursive: true }); writeFileSync(join(source, f), text); }
   writeFileSync(join(source, 'package.json'), '{"type":"module"}');
-  git(source, 'init', '-q', '-b', 'main'); git(source, 'add', '--', ...files, 'package.json'); git(source, 'commit', '-q', '-m', 'Synthetic product source');
+  git(source, 'init', '-q', '-b', 'main'); git(source, 'add', '--', ...Object.keys(modules), 'package.json'); git(source, 'commit', '-q', '-m', 'Synthetic product source');
   const baseRef = git(source, 'rev-parse', 'HEAD');
   git(room, 'init', '--bare', '-q', remote); git(source, 'remote', 'add', 'origin', remote); git(source, 'push', '-q', '-u', 'origin', 'main');
   const preload = join(room, 'preload.mjs'), state = join(room, 'fixture.json'); writeFileSync(preload, hook);
@@ -62,12 +102,26 @@ function fixture() {
     meeting: { meetingId: e.meetingId, directiveVersionId: e.directiveVersionId, directiveVersion: 1, contentHash: e.contentHash, feedback: [], feedbackSha256: e.feedbackSha256 },
     markdown, preparation: { state: 'current' }, published: false };
   writeFileSync(state, JSON.stringify(value));
-  const options = { source, baseRef, workRoot, origin: 'http://127.0.0.1:1', syncScript: join(publishing!, 'sync.mjs'), scanScript: join(publishing!, 'scan.mjs'),
-    env: { ...env, PLUMB_OPERATOR_KEY: 'synthetic', NODE_OPTIONS: `--import=${preload}`, FIXTURE_STATE: state, GP_SYNC_PROJECTS: room, GP_SYNC_VISIBILITY: 'private', GP_SYNC_RECEIPTS: join(room, 'receipts') } };
+  const scanScript = join(room, 'scan.mjs'), syncScript = join(room, 'sync.mjs');
+  writeFileSync(scanScript, `import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+export const scanCommitCandidate = (repo, paths) => paths.filter(p => /ghp_[A-Z]{36}/.test(readFileSync(join(repo, p), 'utf8')));`);
+  writeFileSync(syncScript, `import { execFileSync } from 'node:child_process';
+const cwd = process.argv[2];
+const branch = execFileSync('git', ['symbolic-ref', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
+execFileSync('git', ['push', 'origin', branch + ':' + branch], { cwd });`);
+  const options = { source, baseRef, workRoot, layout, origin: 'http://127.0.0.1:1', syncScript, scanScript,
+    env: { ...env, NODE_OPTIONS: `--import=${preload}`, FIXTURE_STATE: state } };
   return { room, source, remote, options, git, state, value, dispose: () => rmSync(room, { recursive: true, force: true }) };
 }
 
 describe('isolated refinement target validation', () => {
+  it('requires a complete, checkout-relative layout', () => {
+    expect(validArtifactLayout(layout)).toBe(true);
+    expect(validArtifactLayout({ ...layout, promptRoot: 'nested/../outside' })).toBe(false);
+    expect(validArtifactLayout({ ...layout, adminModule: '/other/admin.mjs' })).toBe(false);
+    expect(validArtifactLayout({ ...layout, publicationModule: undefined })).toBe(false);
+  });
   it('keeps the branch stable across lease/attempt changes and different across evidence changes', () => {
     expect(refinementArtifactTarget({ ...e, attemptId: 'attempt_2', attemptCount: 2 }).branch).toBe(refinementArtifactTarget(e).branch);
     expect(refinementArtifactTarget({ ...e, contentHash: 'c'.repeat(64) }).branch).not.toBe(refinementArtifactTarget(e).branch);
@@ -77,10 +131,8 @@ describe('isolated refinement target validation', () => {
   });
 });
 
-// Explicit integration inputs: immutable reviewed product source plus the
-// existing company tools. No network/provider/keychain fall-through allowed.
-// The bare local remote is declared private fixture data, not a live remote.
-describe.skipIf(!product || !publishing)('actual product builder and scanner-backed private artifact sync', () => {
+// Synthetic modules run from the pinned checkout, with a local Git remote and no live API.
+describe('configured refinement adapter and artifact sync', () => {
   it('composes real callbacks with owned protocol delivery and never repeats effects after a lost result response', async () => {
     const f = fixture();
     try {
@@ -103,7 +155,7 @@ describe.skipIf(!product || !publishing)('actual product builder and scanner-bac
       const calls = JSON.parse(readFileSync(f.state, 'utf8')).calls;
       expect(await refinementPreparationPass(options)).toBe('bound');
       expect(JSON.parse(readFileSync(f.state, 'utf8')).calls).toEqual(calls);
-      expect(calls.filter((s: string) => s.startsWith('POST https://api.elevenlabs.io'))).toHaveLength(1);
+      expect(calls.filter((s: string) => s.startsWith('POST https://provider.example.invalid'))).toHaveLength(1);
     } finally { f.dispose(); }
   });
   it('refuses a symlink in an artifact parent before any evidence write', async () => {
@@ -117,7 +169,7 @@ describe.skipIf(!product || !publishing)('actual product builder and scanner-bac
       expect(f.git(f.remote, 'show-ref', '--heads')).not.toContain(refinementArtifactTarget(e).branch);
     } finally { f.dispose(); }
   });
-  it.each(['create', 'bind'])('runs actual provider callbacks and independently verifies after a lost %s response', { timeout: 15000 }, async phase => {
+  it.each(['create', 'bind'])('runs configured provider callbacks and independently verifies after a lost %s response', { timeout: 15000 }, async phase => {
     const f = fixture();
     try {
       const callbacks = isolatedRefinementCallbacks(f.options);
@@ -129,12 +181,12 @@ describe.skipIf(!product || !publishing)('actual product builder and scanner-bac
       expect(receipt).toEqual({ ...a, agentId: 'agent_refinement_000001' });
       expect(beats).toBeGreaterThanOrEqual(1);
       state = JSON.parse(readFileSync(f.state, 'utf8'));
-      expect(state.calls.filter((s: string) => s.startsWith('POST https://api.elevenlabs.io'))).toHaveLength(1);
+      expect(state.calls.filter((s: string) => s.startsWith('POST https://provider.example.invalid'))).toHaveLength(1);
       expect(state.calls.filter((s: string) => s.startsWith('POST http://127.0.0.1:1'))).toHaveLength(1);
       const before = state.calls.length;
       expect(await callbacks.verify(e, receipt)).toBe(true);
       state = JSON.parse(readFileSync(f.state, 'utf8'));
-      expect(state.calls.slice(before)).toEqual(['GET https://api.elevenlabs.io/v1/convai/agents/agent_refinement_000001']);
+      expect(state.calls.slice(before)).toEqual(['GET https://provider.example.invalid/v1/convai/agents/agent_refinement_000001']);
       state.agent.platform_settings.auth.enable_auth = false; writeFileSync(f.state, JSON.stringify(state));
       expect(await callbacks.verify(e, receipt)).toBe(false);
       await expect(callbacks.publish(e, a, async () => {})).rejects.toThrow('publication refused');
@@ -168,7 +220,7 @@ describe.skipIf(!product || !publishing)('actual product builder and scanner-bac
       expect(prompt).toContain('Help synthetic users');
       const again = await buildIsolatedRefinement(f.options, { ...e, attemptId: 'attempt_2', attemptCount: 2 }, checkpoint);
       expect(again).toEqual(a);
-      // Lose the CLI response after a real successful scanner-backed push.
+      // Lose the CLI response after a real successful local push.
       const other = { ...e, meetingId: 'booking:2026-10-03T18:04:11.512Z' };
       f.value.meeting.meetingId = other.meetingId; writeFileSync(f.state, JSON.stringify(f.value));
       const wrapper = join(f.room, 'lose-sync.mjs');

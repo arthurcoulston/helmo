@@ -437,7 +437,7 @@ describe('session git identity (H-787)', () => {
 // settings file: without this variable the session named
 // ~/.claude/projects/-private-tmp-…/memory, with it set the same session
 // named no memory directory at all
-// (crew:agents/mason/workspace/h3933/9b-envvar-probe.txt).
+// (the installation-side tooling).
 //
 // These cases read the OVERRIDES — the launcher's decision — for the reason
 // the authorship cases above now do: a merged environment can be supplied by

@@ -1,5 +1,4 @@
-/* What got done in the past 24 hours — the first of Arthur's selected Overview
-   widgets (R-44, `crew:projects/r39/RECENT-RESULTS-CONTRACT.md`).
+/* What got done in the past 24 hours — the first Overview widget. See `docs/RECENT-RESULTS-CONTRACT.md`.
 
    The discipline here is that nothing is inferred. A `done` status is not a
    result, a review link is not a deliverable, and a ticket whose author never
@@ -79,7 +78,7 @@ const CATEGORY: Record<string, string> = {
   incident: "Incident",
 }
 
-/* The release review, in the operator's words. Every `pending` reason — a
+/* Release review display labels. Every `pending` reason — a
    missing verdict, a stale one, one the author wrote themselves — reads as
    Awaiting review here: the distinction between them is a reviewer's business
    and the Work record carries it; what this card answers is "has anyone

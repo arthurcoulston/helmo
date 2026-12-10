@@ -60,7 +60,7 @@ export const WORKING_LEVEL = 0.75;
 export type FileState = 'ok' | 'tight' | 'over' | 'uncapped' | 'unreadable';
 
 /** The most of a file this surface will read. Configured context is instruction
- *  prose — the largest thing in this installation's inventory is 14KB — so a
+ *  prose — ordinary instruction files are much smaller than this ceiling — so a
  *  ceiling here costs nothing real and bounds what one request can pull into
  *  memory. */
 export const MEASURE_BYTE_CEILING = 1_048_576;
@@ -78,8 +78,7 @@ export const MEASURE_BYTE_CEILING = 1_048_576;
  *  A byte ceiling alone does not bound this — 256KB whose every run is 1KB
  *  still costs 22s — so the ceiling is on the work. At four million it refuses
  *  anything whose merge loops would hold the event loop past ~360ms, and
- *  admits around 770KB of ordinary prose; this installation's worst real file
- *  measures far under it (H-3004, H-3007).
+ *  admits large prose files without allowing a pathological single chunk.
  *
  *  The other term is per chunk rather than quadratic, ~1-2us, and is what
  *  MEASURE_BYTE_CEILING bounds: a megabyte of prose is 250,000 chunks. */
@@ -106,7 +105,7 @@ export const TOKENIZE_DOCUMENT_BUDGET = 24_000_000;
  *  call that belongs to it.
  *
  *  It does two things the per-file ceiling cannot. It measures each unique path
- *  ONCE: `crew:AGENTS.md` is in all ten seats' walks, so the live document was
+ *  ONCE: `the repository’s AGENTS.md` is in all ten seats' walks, so the live document was
  *  tokenizing it ten times per request (24 measures, 13 unique files). And it
  *  spends `TOKENIZE_DOCUMENT_BUDGET` across the whole document rather than per
  *  file.
@@ -695,17 +694,15 @@ export const AGENT_DISCOVERY_CEILING = 64;
 
 /** A constitution this installation configures, that no roster loop launches.
  *
- *  R-57 asks the surface to show all CONFIGURED agents, and the roster holds
- *  only loops — so before this, four crew constitutions (herald, kron, moxie,
- *  walker) and four of GP's had contracts nobody could read on any surface,
- *  under a heading that counted the loops and called them the members.
+ *  Configured agents without loops are listed separately so the roster's
+ *  loop count is not mistaken for the number of configured members.
  *
  *  Only the ad-hoc route is configured for one of these: there is no
  *  `[loops.<agent>]` entry, so the roster route's refusal — whose remedy is a
  *  roster line — is not a reading that exists here (H-3912), and `summon` is
  *  unsupported as it is everywhere. The same `contract()` record, the same
  *  resolver, the same version string: a reader comparing one of these rows to
- *  crew's at-rest agreement check gets the same 16 hex characters. */
+ *  an installation-side agreement check gets the same 16 hex characters. */
 export interface AgentWithoutLoop {
   /** The directory that holds the constitution — the name the estate calls it. */
   id: string;

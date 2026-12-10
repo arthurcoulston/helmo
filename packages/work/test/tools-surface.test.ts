@@ -228,7 +228,7 @@ describe('explicit human request doors (R-42 I11/I13)', () => {
       ticket_id: t.id,
       situation: 'The preview is verified and only the registrar binding remains.',
       action: 'Five minutes in the registrar: bind example.test to the supplied nameservers.',
-      why_human: 'The registrar account belongs to Arthur and agents have no credential.',
+      why_human: 'The registrar account belongs to Operator and agents have no credential.',
       if_unanswered: 'The preview stays on its temporary hostname.',
     } });
     expect(requested.isError).not.toBe(true);

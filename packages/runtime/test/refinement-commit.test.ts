@@ -263,7 +263,7 @@ describe('refinement commit executor', () => {
   it('refuses any file but the project library schema, or words that miss their hash (H-2190)', () => {
     expect(() => validateRefinement(withSchema())).not.toThrow();
     for (const path of ['clients/test-org/projects/test-project/library/other.yaml', 'clients/other-org/projects/test-project/library/schema.yaml',
-      'booking/src/server.ts', 'clients/test-org/projects/test-project/library/../directive.md']) {
+      'unrelated/server.ts', 'clients/test-org/projects/test-project/library/../directive.md']) {
       expect(() => validateRefinement(withSchema({ files: [{ path, text: schemaText, sha256: hash(schemaText) }] })), path).toThrow(/library schema/);
     }
     expect(() => validateRefinement(withSchema({ files: [{ path: SCHEMA, text: 'tampered', sha256: hash(schemaText) }] }))).toThrow(/sha256/);

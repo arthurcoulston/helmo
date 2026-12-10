@@ -16,8 +16,8 @@ import { createHash } from 'node:crypto';
 
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
-const PROFILE = 'When you start, load crew `doctrine/leadership.md` and the chapters it lists.\n'
-  + 'At an assignment, read crew `doctrine/research-team.md`.\n';
+const PROFILE = 'When you start, load `doctrine/leadership.md` and the chapters it lists.\n'
+  + 'At an assignment, read `doctrine/research-team.md`.\n';
 const LEADERSHIP = '# Leadership\n\n## Chapters\n\n- [agent-context.md](agent-context.md) — sizing.\n';
 const AGENT_CONTEXT = '# Agent context\n';
 const RESEARCH = '# Research team\n';

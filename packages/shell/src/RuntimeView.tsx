@@ -24,51 +24,9 @@ const COLUMNS = [
   ["model", "Runtime / model"], ["pace", "Pace"], ["spend", "Spend"], ["trace", "Recent trace"],
 ] as const
 
-/* What each column declares under the fixed layout below: its width, and
-   whether what it holds wraps.
-
-   The widths are measurements of the live roster (H-3048), not estimates — each
-   the widest thing the column actually carries plus the cell's 16px of padding:
-   loop 45px ("mason"), State's badge 75 ("RUNNING"), workstream 111
-   ("knowledge-base"), a current loop's runtime and model 111
-   ("claude / claude-fable-5-1"), pace 34 (its own heading), spend's token line
-   124, and the trace control 105.
-
-   Trace takes the remainder — `w-full`, which under fixed layout is how one
-   column gets what the others leave. Not because it needs the most width at
-   rest (its control is the narrowest thing here) but because it is the only
-   column that OPENS: the recent-events trace renders inside this cell, and a
-   cell under fixed layout cannot grow to hold it the way automatic layout did.
-   Measured on ward's live trace: fixed at 144 the longest event wraps to 8
-   lines and the row to 649px, where taking the remainder reads at 190 and 5
-   lines in a 1280 window — exactly what the page reads like today — and a
-   wider window now buys the trace width instead of leaving it pinned. At 390
-   the table sits at its floor and the trace is the 144 case, which is the
-   narrow-window trade: by then it is behind the horizontal scroll the region's
-   label offers. It is still a column rather than the full-width disclosure ROW
-   Work's preview reads in — that is a different shape, and this one was already
-   cramped at 174px before any of this (H-3048 residual).
-
-   State is 256 for the same reason it used to carry `max-w-64`: that is the
-   width a loop's reason was written to read at. Stating it as the column is
-   what makes it hold at every window rather than only where there was room.
-
-   Two columns are deliberately sized under their widest row. `page` is parked
-   on `claude-haiku-4-5-20251001`, a dated id from before model names were
-   short; a column sized for it would cost every row ~60px, so it wraps instead
-   — the same call UI.md records for Work's one legacy assignee. "knowledge-base"
-   wraps at its hyphen for the same reason. In fact everything that can be long
-   wraps rather than widening its column, and that is load-bearing beyond
-   taste: `verify:ui`'s spill check reads a cell's ELEMENT children, so a
-   `whitespace-nowrap` text node reaching into its neighbour was, until H-3048
-   widened it, the one spill nothing could see. It reads geometry now — every
-   descendant's right edge against the cell's content box, and the cell's own
-   text where it cannot wrap — so these declarations are checked rather than
-   merely written down.
-
-   `satisfies` rather than an annotation: each width still reads as its own
-   literal, and a column renamed or added to COLUMNS without one of these is a
-   type error rather than a cell that silently declares nothing. */
+/* Fixed columns bound the table, wrapping long values without widening the
+   page. Trace takes the remaining width because its disclosure opens inside the
+   cell. On narrow screens, the labeled scroll region contains the table. */
 const cell = {
   loop: "w-20 whitespace-normal [overflow-wrap:anywhere]",
   state: "w-64",
@@ -124,8 +82,7 @@ export function RuntimeView({ data, workAvailable }: { data: RuntimeData; workAv
           table — but it keeps that module's contract: `data-column`,
           `data-above-fold`, fixed layout and a declared width per column. The
           loop and its state are what a 390 window has to read, and `verify:ui`
-          fails naming either one the fold cuts. Before H-3001@dev.rev this
-          table was in no fold measurement at all.
+          fails if either column is clipped by the fold.
 
           Its widths used to come from its content instead, which is a worse
           thing than it sounds: the automatic minimum of a table 995px wide in a
@@ -134,9 +91,8 @@ export function RuntimeView({ data, workAvailable }: { data: RuntimeData; workAv
           window — a number that grew with the longest loop name, workstream or
           model id in the roster and that nothing in the product bounded. The
           page-overflow assertion that should have caught it was green
-          throughout, because `verify:ui` sizes this table from a fixture roster
-          narrower than Arthur's (H-3048). Declaring the geometry is what makes
-          the fixture's pass a statement about the product.
+          with short fixture values. Fixed columns make containment independent of
+          the roster's longest values.
 
           Measured, not reasoned: fixed layout plus the floor below removes the
           leak at 390, 640 and 1280 on its own. Containing the intrinsic width
@@ -173,7 +129,7 @@ export function RuntimeView({ data, workAvailable }: { data: RuntimeData; workAv
             <TableCell data-column="trace" className={`align-top ${cell.trace}`}>
               {loop.recent_events.length ? <Collapsible>
                 {/* The loop's name is read out but not drawn: a button labelled
-                    "Recent events for knowledge-base-sweeper" would be the one
+                    "Recent events for example-workstream-worker" would be the one
                     thing in this table still sizing its column from the roster,
                     and this column holds nothing else. Same split as
                     `RecordTable`'s disclosure control. */}

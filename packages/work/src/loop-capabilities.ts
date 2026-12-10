@@ -35,7 +35,7 @@ export const UNATTENDED_WITHHELD = [
   },
   {
     tool: 'helmo_acknowledge_notice',
-    because: "a notice is the operator's record of what he has seen, cleared only by him or an attended relay naming him (R-71)",
+    because: "a notice is the operator's record of what he has seen, cleared only by him or an attended relay naming him",
   },
 ] as const;
 

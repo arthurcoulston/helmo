@@ -76,19 +76,19 @@ describe('autonomous runway', () => {
     expect(result.range).toEqual({ low: 6, high: 12 });
   });
 
-  it('keeps one branch running while another sits with Arthur', () => {
+  it('keeps one branch running while another sits with Operator', () => {
     const result = runway(input({
       tickets: [ticket('H-1', { status: 'awaiting_human' }), ticket('H-2', { assignee: 'ward' })],
     }));
-    expect(result.excluded).toEqual([{ id: 'H-1', title: 'H-1', reason: 'missing_human_input', detail: 'Sitting with Arthur for an answer' }]);
+    expect(result.excluded).toEqual([{ id: 'H-1', title: 'H-1', reason: 'missing_human_input', detail: 'Sitting with the operator for an answer' }]);
     expect(result.range).toEqual({ low: 2, high: 4 });
   });
 
-  it('names the first step Arthur keeps without stopping the forecast there', () => {
+  it('names the first step Operator keeps without stopping the forecast there', () => {
     const result = runway(input({
       tickets: [ticket('H-1', { blast_radius: 'published' }), ticket('H-2', { assignee: 'ward' })],
     }));
-    expect(result.first_human_boundary).toEqual({ id: 'H-1', title: 'H-1', after: { low: 2, high: 4 }, reason: 'Publishing needs Arthur' });
+    expect(result.first_human_boundary).toEqual({ id: 'H-1', title: 'H-1', after: { low: 2, high: 4 }, reason: 'Publishing needs the operator' });
     expect(result.range).toEqual({ low: 2, high: 4 });
   });
 

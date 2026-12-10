@@ -1,21 +1,10 @@
 import { AcceptanceVerdict, HelmoEvent, OwnerAssurance, ProductAcceptance, ProductCompletion } from './types.js';
 
-/** The acceptance projection, as one pure function over the event log.
+/** Pure event-log projection shared by Store and replay checks.
  *
- *  It lives outside Store because it is also a deploy gate: the replay that
- *  measures what adopting this rule does to a live store (crew
- *  projects/r39/tools/replay-verdicts.mjs, VERDICT-SET-CONTRACT.md §3.4) must
- *  run the decision the store actually makes, not a copy of it. A gate that
- *  reimplements the thing it gates can pass while the real code fails.
- *
- *  The rule itself is VERDICT-SET-CONTRACT.md §2 (R-39 A1, H-2426/H-2427): a
- *  completion carries a verdict SET, a reviewer's latest verdict is theirs
- *  alone, the strictest verdict governs, and a FAIL is cleared only by a new
- *  completion. §2.7 adds the one answer that is not a verdict: where no
- *  reviewer judged the offer at all, an owner assurance recorded on the
- *  completion itself reads as `owner_assured` rather than as `accepted`. What it replaced selected the governing verdict with .at(-1),
- *  so on H-94 a PASS 557 ms after a FAIL erased the FAIL from the release
- *  path — safety was a property of who typed second.
+ *  A completion has one current verdict per reviewer. The strictest verdict
+ *  governs, and only a new completion clears a failure. With no independent
+ *  verdict, an owner's recorded assurance is reported separately.
  */
 
 const sortedRefs = (refs: string[] | undefined): string => JSON.stringify((refs ?? []).slice().sort());
@@ -98,7 +87,7 @@ export function projectAcceptance(events: HelmoEvent[], expectedRefs?: string[])
     const last = inRound.at(-1);
     if (!last) {
       // Nobody has judged this offer. An owner assurance answers exactly that
-      // gap and only that gap (§2.7, H-3895): it stands where no verdict was
+      // gap and only that gap: it stands where no verdict was
       // recorded against this completion at all, and a verdict — any verdict,
       // qualifying or not — takes the decision back off the owner. So an
       // assurance can never argue with a review, and the states below keep

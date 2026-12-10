@@ -27,7 +27,7 @@ const PROGRESS = { at: '2026-10-07T06:00:00Z', note: 'Findings 1 and 2 are deliv
 
 describe('what an expanded row says about a record', () => {
   it('leads with where the record stands, attributed', () => {
-    const text = reading(PROGRESS, 'Arthur asked in the attended session on 2026-10-06.');
+    const text = reading(PROGRESS, 'Requested in a sample planning session.');
     assert.match(text, /Where it stands Findings 1 and 2 are delivered; the preview is the one thing left\. — mason,/);
     // The note leads: a reader scanning sees it before the filing prose.
     assert.ok(text.indexOf('Where it stands') < text.indexOf('The record opens'));
@@ -68,7 +68,7 @@ describe('the two bounds are one rule', () => {
     '',
     'short',
     'Reconciled the fixture record against the real one and found the same drift again. '.repeat(5),
-    // The live store's longest note, in shape: one unbroken stretch past the bound.
+    // A synthetic unbroken note that exceeds the preview limit.
     'x'.repeat(400),
     // A cut landing exactly on a space, and one landing on the character after it.
     `${'a '.repeat(139)}trailing words beyond the bound`,

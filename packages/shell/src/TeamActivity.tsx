@@ -1,6 +1,6 @@
-/* Team activity — tokens, completions and requests for Arthur over the past day
-   and the past week (R-44, H-3090, `crew:projects/r39/TEAM-ACTIVITY-CONTRACT.md`).
-   The third of Arthur's selected Overview widgets.
+/* Team activity — tokens, completions and requests for the operator over the past day
+   and the past week (R-44, H-3090, `docs/TEAM-ACTIVITY-CONTRACT.md`).
+   The Overview activity widget.
 
    Three series that cannot share an axis, so they do not share one. Tokens are
    counted in hundreds of thousands, completions and requests in single figures;

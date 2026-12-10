@@ -1,5 +1,4 @@
-// The acceptance for the operator read surface over a context trace
-// (H-3724 requirement 6).
+// The acceptance for the operator read surface over a context trace.
 //
 // context-trace.test.ts asserts what a record HOLDS, per required category.
 // This file asserts what an operator is SHOWN: the parts of one call's
@@ -33,10 +32,7 @@ let dir: string;
 let savedCodexHome: string | undefined;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'rev-query-'));
-  // A continuation segment's history base is RESOLVED against the host store
-  // now, so a fixture carrying a real thread id and byte offset reached the
-  // operator's own ~/.codex and spliced a real record into six assertions.
-  // Every case here reads its own tmp directory and nothing else.
+  // Resolve continuations only against the synthetic store for this test.
   savedCodexHome = process.env['CODEX_HOME'];
   process.env['CODEX_HOME'] = join(dir, 'no-store');
 });
@@ -328,15 +324,7 @@ describe('where a string came from', () => {
 });
 
 describe("the host's own mark on its retained copy", () => {
-  // `metadata.retained_source` sits on the rollout ENTRY, beside the payload.
-  // `codexItem` was handed the payload alone, so the whole of a response
-  // item's entry metadata was dropped at parse time and no reader could name a
-  // field in it — 3,698 items across 892 of the 962 records on this machine
-  // carry a mark saying the host's retained copy is not the whole message, and
-  // every reading passed over it in silence (ward's PASS on increment 7).
-  //
-  // Mutation: read `payload.metadata` instead of the entry's. The real items
-  // carry nothing there, so every mark reads as absent.
+  // The host's completeness mark belongs to the entry, not the payload.
   it("carries the host's completeness mark on the slot, from the entry beside the payload", () => {
     const a = at(write('marks.jsonl', codexRecord({ retention: true, attachment: true, compaction: false, secondCall: true })), 1);
 
@@ -359,10 +347,7 @@ describe("the host's own mark on its retained copy", () => {
     const gap = a.gaps.find((g) => g.includes('retained copy')) ?? '';
     expect(gap).toContain('retained copy of 1 part above INCOMPLETE');
     expect(gap).toContain('at slot 1');
-    // The bound, said with the mark: the copy printed is this record's own.
-    // Measured over every instance on this machine where both copies exist —
-    // 460 items at 57 boundaries, 11 of them marked incomplete across 6
-    // boundaries — the two are byte-identical, image data and all.
+    // The mark describes the host’s retained copy.
     expect(gap).toContain("not a mark on the text above, which is this record's own copy");
     expect(gap).toContain('byte-identical');
     // And it is NOT a caveat: a part is not discounted by it.
@@ -377,11 +362,7 @@ describe("the host's own mark on its retained copy", () => {
       .split('\n').find((l) => l.startsWith('  #0 '))).not.toContain('retained_source');
   });
 
-  // Mutation: carry the mark onto a replacement item from its twin elsewhere
-  // in the file. A boundary's `replacement_history` items are payloads inside
-  // one `compacted` entry and have no entry of their own — not one of the
-  // 2,093 on this machine carries a `retained_source` — so a mark on such a
-  // slot would be one the host did not write there.
+  // Replacement payloads do not have an entry-level mark of their own.
   it('leaves a replacement item unmarked rather than borrowing a mark', () => {
     const a = at(write('compacted.jsonl', codexRecord({ retention: true, compaction: true, secondCall: true })), 1);
 
@@ -456,10 +437,8 @@ describe('the codex rollout', () => {
     expect(next.parts.find((p) => p.types[0] === 'custom_tool_call')!.entered).toBe(1);
   });
 
-  // Mutation: read a call off the turn boundaries. A turn is a USER turn, so
-  // one loop iteration is a single turn with a dozen calls inside it: on a real
-  // mason rollout that reading offered `--at 0` and nothing else, over a
-  // context that grew from 15,908 to 37,468 input tokens across seven calls.
+  // One user turn can contain several calls. The host usage records, not
+  // the turn boundaries, identify each call.
   it('takes a call from the host per-call usage record, with the response id and token count it carries', () => {
     const a = at(write('two-calls.jsonl', codexRecord({ secondCall: true })), 1);
 
@@ -505,11 +484,7 @@ describe('the codex rollout', () => {
     expect(a.totals).toMatchObject({ retained: 3, unreadable: 1 });
   });
 
-  // Mutation: fall back to the content part's own JSON. An image is not text,
-  // and its data URL is not what the message said: printing it dumps a base64
-  // blob as the context, which is the defect ward found on a compaction item
-  // one level down (H-3750, finding 2). One real carried-in message holds two
-  // of them, 537,630 and 223,746 characters.
+  // An image data URL is not text. Report its size without printing its data.
   it('names an image in a message with its size rather than printing its data', () => {
     const a = at(write('attachment.jsonl', codexRecord({ attachment: true, secondCall: true, compaction: false })), 1);
 
@@ -521,10 +496,8 @@ describe('the codex rollout', () => {
     expect(message.origin).toBe('retained');
   });
 
-  // Mutation: read a `full: false` world_state as a configuration. One such
-  // entry reported a tool list of 35 as 0 in the first run of the reader this
-  // one shares an index with: an absent key and an empty map are the same
-  // shape, so the reading went low rather than missing.
+  // Mutation: read a partial world_state as a full configuration, thereby
+  // clearing keys the delta did not include.
   it('takes the instructions from the last FULL world state, and names the deltas since', () => {
     const a = at(write('rollout.jsonl', codexRecord()), 0);
 
@@ -583,10 +556,7 @@ describe('what the operator is shown', () => {
   });
 });
 
-// What ward's security review of this surface found (H-3750, four honesty
-// defects on the increment at helmo@9298571): in four places what it showed
-// was not what the host supplied. The surface exists for that one property,
-// so each is its own case here.
+// Keep presentation faithful to what the host supplied.
 describe('what it shows is what was supplied', () => {
   const ESC = '\u001b';
   const BEL = '\u0007';
@@ -647,9 +617,7 @@ describe('what it shows is what was supplied', () => {
 
   // Mutation: fall back to the payload's own JSON as an item's text. The
   // `compaction` item a resumed rollout OPENS with carries only
-  // `encrypted_content`: 64KB of ciphertext, shown as the content of the first
-  // part of every such call, labelled retained and counted in the readable
-  // bytes. 58 of them on the machine this was built against.
+  // `encrypted_content`: opaque ciphertext, which is not readable content.
   it('says an item carried only as encrypted text is unreadable whatever its kind', () => {
     const a = at(write('rollout.jsonl', codexRecord({ secondCall: true })), 1);
 
@@ -685,11 +653,8 @@ describe('what it shows is what was supplied', () => {
     expect(renderContextAt(a as Parameters<typeof renderContextAt>[0], Infinity)).not.toContain('blob:1');
   });
 
-  // Mutation: list the items from 0 after a compaction. On the real rollout
-  // this reported 216 parts for a call the host sent 27 of, with no line
-  // saying 189 had left: the host REBASES the item list, and reading the file
-  // from the top shows a context two hundred items longer than the one that
-  // was sent.
+  // The host rebases its item list at compaction. Reading from the start
+  // would include items the call after the boundary did not receive.
   it('takes the context of a call after a compaction from the host own replacement list', () => {
     const a = at(write('rollout.jsonl', codexRecord({ secondCall: true })), 1);
 
@@ -709,21 +674,15 @@ describe('what it shows is what was supplied', () => {
     const a = at(write('rollout.jsonl', codexRecord({ secondCall: true })), 1);
 
     const gaps = a.gaps.join(' ');
-    // The figure is what the call before the boundary HELD — not the file's
-    // item count, which on a second boundary counts items an earlier one
-    // already took out, and here counts the first call's own tool request,
-    // which was never in any call's input (ward on H-3757, finding 3c).
+    // Count what the previous call held, excluding dropped items and that
+    // call's own tool request.
     expect(gaps).toContain('the 1 part the call before the compaction');
     expect(gaps).toContain("NOT in this call's context");
     expect(gaps).toContain('2 items it wrote as its replacement_history');
     expect(gaps).toContain('Ask --at 0 for that call, which is the last one that held them');
   });
 
-  // Mutation: report a boundary with no replacement list as one that replaced
-  // the context with nothing. Every compacted entry on this machine carries a
-  // replacement list, so this branch is reached only by a host that writes
-  // none — and then the post-boundary context is UNREADABLE rather than short,
-  // which is the one distinction the surface is for.
+  // Missing replacement data makes post-boundary context unreadable.
   it('says a boundary whose replacement list this record lacks leaves the context unreadable', () => {
     const entries = codexRecord({ secondCall: true }) as Record<string, unknown>[];
     const compacted = entries.find((e) => e['type'] === 'compacted')!;
@@ -780,16 +739,11 @@ describe('what it shows is what was supplied', () => {
     expect(notable).toContain('the host wrote 2 items as its replacement_history');
   });
 
-  // Mutation: choose the compaction by its item index rather than by the
-  // rollout's own order. The host writes the boundary AFTER the call whose
-  // window ended on the same item count, so `index <= call.before` handed the
-  // call BEFORE the compaction the context of the one after it: on the real
-  // rollout, 27 replacement parts for the call the host's own usage record
-  // puts at 204,655 input tokens.
+  // The call and the following boundary can have the same item count.
+  // Use their record order to keep the call's original context.
   it('leaves the call before a compaction with the context it was given', () => {
     const entries = codexRecord({ secondCall: true }) as Record<string, unknown>[];
-    // A call whose window ends exactly at the boundary having produced
-    // nothing — the shape the real rollout's call 66 has.
+    // This call ends at the boundary without producing an item.
     const boundary = entries.findIndex((e) => e['type'] === 'compacted');
     entries.splice(boundary, 0, {
       type: 'token_usage_record', timestamp: '2026-10-29T04:59:00.000Z',
@@ -816,11 +770,8 @@ describe('what it shows is what was supplied', () => {
     expect(a.totals.part_bytes).toBe(a.parts.filter((p) => p.origin === 'retained').reduce((sum, p) => sum + p.bytes!, 0));
   });
 
-  // Mutation: call the host's preserved list the messages carried across. On
-  // the real boundary the host lists 50 transcript entries as preserved and
-  // its next request carries 5 messages, 0 of them byte-equal to one of the
-  // 50. Both figures printed on one screen, and only the parts count came off
-  // the request the host actually sent.
+  // Preserved transcript entries are not proof of delivery to the next
+  // request. Report the two counts separately.
   it('does not call the host preserved list what the next call carried', () => {
     const e = evolution(write('compacted.jsonl', claudeRecord({ compaction: true })));
 
@@ -831,21 +782,11 @@ describe('what it shows is what was supplied', () => {
   });
 });
 
-// What ward's re-judgement of that remediation found (H-3757, acceptance FAIL
-// against helmo@370c887): findings 1, 2 and 4 closed, and finding 3 closed in
-// `--at` and `--find` — but `--changes`, the mode built for "when did the
-// context shrink", still put a codex boundary on the wrong call and stated its
-// size from the wrong pair of figures. Three defects, one kind: the timeline
-// said something other than what the host's own record says.
+// Attribute compaction to the first call using the replacement item list.
 describe('what the timeline says about a codex compaction', () => {
   const two = (): string => write('two-boundaries.jsonl', codexCompactionsRecord());
 
-  // Mutation: choose the row by the boundary's item index. The `compacted`
-  // entry is written straight after a usage record, so its item index IS the
-  // previous call's window and `index <= turn.before` lands on the call
-  // BEFORE — the call `--at` still shows holding all 216 dropped items on
-  // 01a1651a-98d5, while the first call on the replacement list showed no
-  // compaction at all.
+  // The prior call still has the old context despite the trace item order.
   it('puts a boundary on the first call whose context was the replacement list', () => {
     const e = evolution(two());
 
@@ -872,9 +813,7 @@ describe('what the timeline says about a codex compaction', () => {
   });
 
   // Mutation: keep the item index as an added part's slot. A slot is a
-  // position in THAT call's message list, and after a boundary the file's
-  // item index is past the end of it: call 68 of 01a1651a-98d5 held 29 parts
-  // and its two additions were labelled slots 216 and 217.
+  // position in THAT call's message list, and after a boundary the file index can exceed the number of slots.
   it('numbers an added part by its place in that call context, not by its item index', () => {
     const path = two();
     const e = evolution(path);
@@ -888,11 +827,8 @@ describe('what the timeline says about a codex compaction', () => {
     expect(e.changes[4]!.added.every((p) => p.slot < held.length)).toBe(true);
   });
 
-  // Mutation: quote the boundary's own pre_tokens → post_tokens as the
-  // shrink. On codex both are pre-compaction — the turn's cumulative input
-  // and the call the usage record was written after — so the row read
-  // "404925 → 204655" while 24,837, the host's figure for that very call, sat
-  // on the next row down. Two contradicting figures on one screen.
+  // The host boundary counters are both pre-compaction. Use the adjacent
+  // calls to report the actual change in input size.
   it('states the drop from the host per-call figures either side of the boundary', () => {
     const e = evolution(two());
 
@@ -906,11 +842,7 @@ describe('what the timeline says about a codex compaction', () => {
     expect(e.changes[2]!.compaction).toMatchObject({ pre_tokens: 300, post_tokens: 200 });
   });
 
-  // Mutation: count the file's items as what a boundary dropped. At a SECOND
-  // boundary that count includes everything the first one already took out:
-  // on 01a1651a-98d5 the row said "the 400 items recorded before it", where
-  // the call before it held 211 parts and 216 of those 400 had left at call
-  // 67. 8 of the 20 compacted rollouts on this machine have two or more.
+  // Count what the preceding call held, not every item in the file.
   it('counts a later boundary drop as the parts the call before it held', () => {
     const path = two();
     const e = evolution(path);
@@ -957,22 +889,14 @@ describe('what the timeline says about a codex compaction', () => {
   });
 });
 
-// A rollout the host wrote as a CONTINUATION of a thread holds only its tail:
-// `session_meta.history_base` names the thread and the ordinal this file picks
-// up at, and the entries before it are in a different record. Three of the 867
-// codex records on this machine are such a tail, and every reading of them
-// showed what the file holds as if it were the whole context: `--at 0` listed
-// 5 parts for a call the host's own usage record puts at 91,273 input tokens
-// (88,192 cached), 2 against 77,407, and 0 against 243,044 — and the boundary
-// row said "the 0 parts the call before it held left the context" on a row
-// whose own token pair reads 243,044 → 24,819 (ward on H-3763).
+// A continuation file may omit the earlier context it inherited.
 describe('what a rollout that continues a thread does not hold', () => {
-  const tail = (name = 'continues.jsonl'): string => write(name, codexCompactionsRecord({ continuesThread: true }));
+  const base = { thread_id: '11111111-1111-4111-8111-111111111111', entries_before: 123, byte_offset: 65_536 };
+  const tail = (name = 'continues.jsonl'): string => write(name, codexCompactionsRecord({ continuesThread: base }));
 
   // Mutation: read `history_base` without requiring a positive ordinal. Every
   // rollout carries `history_mode: paginated`, so a base of zero or an absent
-  // one is the ordinary case and claiming a shortfall there would put the
-  // caveat on all 867 records instead of 3.
+  // one is the ordinary case and should not show a shortfall.
   it('says nothing about a base on a rollout that opened its own thread', () => {
     for (const path of [
       write('own-thread.jsonl', codexCompactionsRecord()),
@@ -992,17 +916,14 @@ describe('what a rollout that continues a thread does not hold', () => {
   it('names the base and the host own figure on a call before the first boundary', () => {
     const gaps = at(tail(), 1).gaps.join(' ');
 
-    expect(gaps).toContain('CONTINUES thread 01a18468-eb66-7892-841e-3bc876b47680');
-    expect(gaps).toContain('history_base at ordinal 1065, byte 4150695');
-    expect(gaps).toContain('the 1065 entries the thread recorded before it are in a different rollout');
+    expect(gaps).toContain('CONTINUES thread 11111111-1111-4111-8111-111111111111');
+    expect(gaps).toContain('history_base at ordinal 123, byte 65536');
+    expect(gaps).toContain('the 123 entries the thread recorded before it are in a different rollout');
     expect(gaps).toContain('Every call before the compaction on call 2 was given the thread\'s earlier entries');
     expect(gaps).toContain('are only what this file records before this call, against the host\'s own 200 input tokens for it');
   });
 
-  // Mutation: carry the shortfall to the end of the record. A compaction ENDS
-  // it: the host writes its replacement list into THIS file, so from the first
-  // boundary on the context is wholly here, and saying otherwise would report
-  // a gap that is not there on 2 of this machine's 3 such records.
+  // Its own replacement list ends the need for an inherited item list.
   it('stops claiming the shortfall at the first boundary', () => {
     const path = tail();
 
@@ -1011,16 +932,14 @@ describe('what a rollout that continues a thread does not hold', () => {
     expect(at(path, 5).gaps.join(' ')).not.toContain('CONTINUES thread');
   });
 
-  // Mutation: count the parts this file holds as what the boundary dropped.
-  // That is not a floor, it is a wrong figure: 0 parts on a boundary whose own
-  // row says 243,044 → 24,819, and 262 on one that says 244,416 → 29,097.
+  // A partial segment cannot measure what an earlier context dropped.
   it('refuses to count a drop against a call whose own context is elsewhere', () => {
     const path = tail();
     const e = evolution(path);
 
     const row = e.changes[2]!;
     expect(row.compaction).not.toBeNull();
-    expect(row.notable.join(' ')).toContain('what left cannot be counted here: this rollout continues thread 01a18468-eb66-7892-841e-3bc876b47680 from ordinal 1065');
+    expect(row.notable.join(' ')).toContain('what left cannot be counted here: this rollout continues thread 11111111-1111-4111-8111-111111111111 from ordinal 123');
     expect(row.notable.join(' ')).not.toMatch(/\d+ parts? the call before it held left the context/);
     // The host's own per-call pair is still the measure, and still on the row.
     expect(row.notable.join(' ')).toContain('200 → 20 input tokens');
@@ -1039,22 +958,18 @@ describe('what a rollout that continues a thread does not hold', () => {
     expect(gaps).not.toContain('Ask --at 1 for that call');
   });
 
-  // Mutation: put the note on every short row. A reader scrolling 189 rows of
-  // a continuation segment lands in the middle of one, so it goes on the row
-  // the shortfall begins at and names where it ends — once, not 77 times.
+  // State where the context first becomes incomplete without repeating it.
   it('carries the statement on the timeline and on the row it begins at', () => {
     const e = evolution(tail());
 
-    expect(e.gaps.join(' ')).toContain('CONTINUES thread 01a18468-eb66-7892-841e-3bc876b47680');
+    expect(e.gaps.join(' ')).toContain('CONTINUES thread 11111111-1111-4111-8111-111111111111');
     expect(e.changes.filter((c) => c.notable.join(' ').includes('CONTINUES thread')).map((c) => c.ordinal)).toEqual([0]);
     expect(e.changes[0]!.notable[0]).toContain('not the whole of what those calls were given');
   });
 
-  // Mutation: require a compaction before saying anything. The starkest case
-  // has none: 14 calls, every one of them given the thread's earlier entries,
-  // and no boundary anywhere in the file to rebase them.
+  // A continuation can lack a compaction entirely.
   it('says every call is short where the record holds no boundary at all', () => {
-    const path = write('no-boundary.jsonl', codexCompactionsRecord({ continuesThread: true, withoutBoundary: true }));
+    const path = write('no-boundary.jsonl', codexCompactionsRecord({ continuesThread: base, withoutBoundary: true }));
 
     expect(at(path, 0).gaps.join(' ')).toContain('No compaction replaced the context at a call this record holds, so EVERY one of its 2 calls was given the thread\'s earlier entries');
     expect(at(path, 1).gaps.join(' ')).toContain('EVERY one of its 2 calls');
@@ -1068,7 +983,7 @@ describe('what a rollout that continues a thread does not hold', () => {
     const f = find(tail(), 'a string in the earlier segment');
 
     expect(f.hits).toHaveLength(0);
-    expect(f.gaps.join(' ')).toContain('CONTINUES thread 01a18468-eb66-7892-841e-3bc876b47680');
+    expect(f.gaps.join(' ')).toContain('CONTINUES thread 11111111-1111-4111-8111-111111111111');
     expect(f.gaps.join(' ')).toContain('a nil result here is "not in this segment", never "not in the context"');
   });
 
@@ -1081,16 +996,12 @@ describe('what a rollout that continues a thread does not hold', () => {
 
     expect(gaps).toContain('No earlier record was read for them');
     expect(gaps).toContain('no other rollout under');
-    expect(gaps).toContain('names thread 01a18468-eb66-7892-841e-3bc876b47680');
+    expect(gaps).toContain('names thread 11111111-1111-4111-8111-111111111111');
   });
 });
 
-// The earlier segment, READ. `history_base` carries a byte offset as well as
-// an ordinal, and the offset is what identifies the parent: on all three real
-// threads the parent file runs 9 to 11 entries PAST the cut — an aborted turn
-// written seconds before the resume — so ordinals at and after the base exist
-// in both files with different content, while the parent's byte length through
-// exactly the base's entries equals the offset on 3 of 3 (ward on H-3771).
+// The byte offset identifies the parent's cut. Parent and child can both
+// have entries at later ordinals, but those entries need not match.
 describe('the thread segment a continuation picks up from', () => {
   /** A thread written as two records: the earlier segment, and the
    *  continuation that picks up after its `cut` entries. The byte offset is
@@ -1106,19 +1017,18 @@ describe('the thread segment a continuation picks up from', () => {
     /** Write the earlier segment twice, under two names that both carry the
      *  thread id. */
     twice?: boolean;
-    /** The child records no full world_state of its own, which is the shape of
-     *  1 of the 3 real continuation segments here. */
+    /** The child records no full world_state of its own. */
     withoutConfig?: boolean;
     /** The earlier segment rewrites its whole configuration before the cut. */
     reconfigured?: boolean;
   } = {}): { child: string; parent: string; offset: number; cut: number } => {
-    const thread = over.thread ?? '01a18468-eb66-7892-841e-3bc876b47680';
+    const thread = over.thread ?? '11111111-1111-4111-8111-111111111111';
     const { entries, cut } = codexThreadParentRecord({ thread, compacted: over.compacted, reconfigured: over.reconfigured, continues: over.continues });
-    const parent = write(`rollout-2026-10-28T14-27-10-${thread}.jsonl`, entries);
-    if (over.twice === true) write(`rollout-2026-10-28T09-00-00-${thread}.jsonl`, entries);
+    const parent = write(`rollout-2030-02-03T08-00-00-${thread}.jsonl`, entries);
+    if (over.twice === true) write(`rollout-2030-02-03T07-00-00-${thread}.jsonl`, entries);
     const offset = Buffer.byteLength(entries.slice(0, cut).map((e) => JSON.stringify(e)).join('\n') + '\n', 'utf8');
     const child = write(
-      `rollout-2026-10-28T21-04-49-${thread}_01a185d4-f73f-7db2-a4db-63438f35543e.jsonl`,
+      `rollout-2030-02-03T09-00-00-${thread}_22222222-2222-4222-8222-222222222222.jsonl`,
       codexCompactionsRecord({
         continuesThread: { thread_id: thread, entries_before: cut, byte_offset: offset + (over.offBy ?? 0) },
         withoutBoundary: over.withoutBoundary,
@@ -1128,9 +1038,7 @@ describe('the thread segment a continuation picks up from', () => {
     return { child, parent, offset, cut };
   };
 
-  // Mutation: do not prepend the earlier segment's items. This is the whole
-  // of the finding: `--at 0` listed 0 parts for a call the host's own usage
-  // record puts at 243,044 input tokens, 242,432 of them cached.
+  // Omitting the parent would hide context that the call actually received.
   it('lists the items it carried in as the first parts of a call before the boundary', () => {
     const { child, parent } = writeThread();
     const a = at(child, 0);
@@ -1139,21 +1047,14 @@ describe('the thread segment a continuation picks up from', () => {
     expect(a.parts.slice(0, 3).map((p) => p.via[0])).toEqual(['earlier item 0', 'earlier item 1', 'earlier item 2']);
     expect(a.totals.parts).toBe(4);
     expect(a.gaps.join(' ')).toContain(`the first 3 parts above were read from ${parent}`);
-    // The parts are the record's; their SIZE is not the host's. On the three
-    // real segments the live items sum to 1.0, 1.4 and 1.5MB against its own
-    // per-call figures of 243,044, 91,273 and 77,407 input tokens — an image
-    // carried as a base64 data URL being one proven reason — so the host's
-    // own figure stays the only size of the context.
+    // JSON byte sizes do not replace the host's reported token count.
     expect(a.gaps.join(' ')).toContain("The host's own input figure for this call is 100 tokens, 0 of them cached, and it stays the only size of this context");
     // Carried in, so no call in this record is the one they arrived at.
     expect(a.parts.slice(0, 3).map((p) => p.entered)).toEqual([null, null, null]);
     expect(a.parts[0]!.caveat).toContain("carried in from the thread's earlier segment");
   });
 
-  // Mutation: read the parent by its ordinal — its first `entries_before`
-  // entries — instead of its first `byte_offset` bytes. The ordinals collide:
-  // the real parents run 9 to 11 entries past the cut, and an aborted turn
-  // nobody saw would be spliced into the child's context.
+  // Stop at the byte cut even when the parent contains later entries.
   it('stops at the byte the base names, so the parent own tail is not in the context', () => {
     const { child } = writeThread();
 
@@ -1161,10 +1062,8 @@ describe('the thread segment a continuation picks up from', () => {
     expect(find(child, 'an aborted turn').hits).toHaveLength(0);
   });
 
-  // Mutation: prepend every item in the parent's prefix. A parent that
-  // compacted holds items its OWN boundary had already dropped — 476 in the
-  // prefix of one real one, of which 101 were live — and the context it hands
-  // on is its replacement list plus what it recorded after it.
+  // A parent that compacted hands on its replacement list plus later items,
+  // not the entries removed by that boundary.
   it('hands on what the earlier segment held at the cut, not every item in it', () => {
     const { child } = writeThread({ compacted: true });
     const a = at(child, 0);
@@ -1193,7 +1092,7 @@ describe('the thread segment a continuation picks up from', () => {
     const gaps = at(child, 0).gaps.join(' ');
 
     expect(at(child, 0).parts.map((p) => p.text)).toEqual(['ask 1']);
-    expect(gaps).toContain('2 records name thread 01a18468-eb66-7892-841e-3bc876b47680 and hold exactly 8 entries');
+    expect(gaps).toContain('2 records name thread 11111111-1111-4111-8111-111111111111 and hold exactly 8 entries');
     expect(gaps).toContain('which one this segment continues is not readable from the record, and none is read');
   });
 
@@ -1237,10 +1136,10 @@ describe('the thread segment a continuation picks up from', () => {
   // continuation in its turn, and the context the child was given runs back
   // through all of them.
   it('follows a thread through more than one earlier segment', () => {
-    const grand = codexThreadParentRecord({ thread: '01a16f05-7c9f-7560-9ed7-0ffe9849c581' });
-    write(`rollout-2026-10-24T10-46-33-01a16f05-7c9f-7560-9ed7-0ffe9849c581.jsonl`, grand.entries);
+    const grand = codexThreadParentRecord({ thread: '44444444-4444-4444-8444-444444444444' });
+    write(`rollout-2030-02-02T06-00-00-44444444-4444-4444-8444-444444444444.jsonl`, grand.entries);
     const offset = Buffer.byteLength(grand.entries.slice(0, grand.cut).map((e) => JSON.stringify(e)).join('\n') + '\n', 'utf8');
-    const { child } = writeThread({ continues: { thread_id: '01a16f05-7c9f-7560-9ed7-0ffe9849c581', entries_before: grand.cut, byte_offset: offset } });
+    const { child } = writeThread({ continues: { thread_id: '44444444-4444-4444-8444-444444444444', entries_before: grand.cut, byte_offset: offset } });
     const a = at(child, 0);
 
     expect(a.parts.map((p) => p.text)).toEqual([
@@ -1279,8 +1178,7 @@ describe('the thread segment a continuation picks up from', () => {
   // Mutation: return null where the record holds no full world_state of its
   // own, as before. `--at 0` then reports `instructions: none in this record
   // for this call` for a call whose instruction blocks and tool inventory are
-  // one hop away — the reading of the real 2026-10-25T15-37-49 segment, which
-  // records no `world_state full: true` at all.
+  // one hop away when no `world_state full: true` is recorded in the child.
   it('reads the configuration a continuation segment was given from the earlier segment', () => {
     const { child, parent } = writeThread({ withoutConfig: true });
     const a = at(child, 0);
@@ -1329,17 +1227,7 @@ describe('the thread segment a continuation picks up from', () => {
     expect(find(child, 'only the earlier segment was given').hits).toHaveLength(0);
   });
 
-  // Ward's second residual on H-3872: "a compaction does not end the carry"
-  // was pinned for `--find`'s span only, and `--at` past the boundary — the
-  // reading an operator actually asks for — rested on prose. A boundary
-  // replaces the ITEM list; it writes no configuration, so the state the host
-  // handed over at the cut is still the one in force after it.
-  //
-  // Mutation: end the carry at the first boundary (return null, or the
-  // record's own first state, once a compaction precedes the call). `--at 3`
-  // and `--at 5` then report no instructions at all for a call whose blocks
-  // and tools are one hop away — on the real 2026-10-25T15-37-49 shape, every
-  // call of the record.
+  // Compaction replaces items without changing the effective configuration.
   it('still reports the configuration it carried in for a call past a boundary', () => {
     const { child, parent } = writeThread({ withoutConfig: true });
 
@@ -1375,7 +1263,7 @@ describe('the thread segment a continuation picks up from', () => {
   });
 });
 
-// The full-data export (R-56, H-3818). Every case here is about the
+// The full-data export. Every case here is about the
 // difference between what an operator READS and what an audit has to account
 // for: `text` is a rendering, and a rendering of an image is the word
 // "[image]". The payload is the host's own bytes, carried only when asked for.
@@ -1590,7 +1478,7 @@ describe('the export an audit reads', () => {
   });
 });
 
-// Where each ACQUIRED input in a context came from (R-56, H-3818). The
+// Where each ACQUIRED input in a context came from. The
 // largest part of a run's context is neither configured nor written by the
 // run: it is fetched, and until this it reached every reading as an anonymous
 // bucket of tool output. A result names its request by the host's call id and
@@ -1611,21 +1499,19 @@ describe('where an acquired input came from', () => {
     params: { model: 'claude-opus-5' }, keep, tail: slots,
   });
 
-  // Mutation: leave `acquired` null on every part. The question Arthur asked
-  // this capability for — what is in a run's context and where did it come
-  // from — has no answer for the bytes that make up most of it.
+  // The trace reports each retained tool result and its source together.
   it('names the file, ticket and command each result was fetched with', () => {
     const path = write('acq.jsonl', [
       shape,
       blob('m0', 'user', [{ type: 'text', text: 'go' }]),
       blob('m1', 'assistant', [
-        { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/Users/a/projects/crew/AGENTS.md' } },
-        { type: 'tool_use', id: 't2', name: 'mcp__helmo__helmo_get_ticket', input: { ticket_id: 'H-3818', format: 'state' } },
+        { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/Users/a/projects/example-team/AGENTS.md' } },
+        { type: 'tool_use', id: 't2', name: 'mcp__helmo__helmo_get_ticket', input: { ticket_id: 'H-17', format: 'state' } },
         { type: 'tool_use', id: 't3', name: 'Bash', input: { command: 'git -C /tmp log -1' } },
       ]),
       blob('m2', 'user', [
         { type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'the rules' }] },
-        { type: 'tool_result', tool_use_id: 't2', content: [{ type: 'text', text: '{"id":"H-3818"}' }] },
+        { type: 'tool_result', tool_use_id: 't2', content: [{ type: 'text', text: '{"id":"H-17"}' }] },
         { type: 'tool_result', tool_use_id: 't3', is_error: true, content: [{ type: 'text', text: 'not a repository' }] },
       ]),
       request(['m0', 'm1', 'm2']),
@@ -1633,8 +1519,8 @@ describe('where an acquired input came from', () => {
     const a = at(path, 0);
 
     expect(a.parts[2]!.acquired!.map((i) => [i.kind, i.source, i.tool, i.basis, i.source_field])).toEqual([
-      ['file', '/Users/a/projects/crew/AGENTS.md', 'Read', 'argument', 'file_path'],
-      ['ticket', 'H-3818', 'mcp__helmo__helmo_get_ticket', 'argument', 'ticket_id'],
+      ['file', '/Users/a/projects/example-team/AGENTS.md', 'Read', 'argument', 'file_path'],
+      ['ticket', 'H-17', 'mcp__helmo__helmo_get_ticket', 'argument', 'ticket_id'],
       ['command', 'git -C /tmp log -1', 'Bash', 'argument', 'command'],
     ]);
     // The request is an earlier slot of the same list, and the reader says
@@ -1674,19 +1560,16 @@ describe('where an acquired input came from', () => {
     ]);
   });
 
-  // Mutation: leave a request with no recognised source field at
-  // `no_source_field`. On the measured cohort that is 1,017,091B of acquired
-  // context — ticket queries taking filters rather than an id — reaching an
-  // audit as 0 distinct sources, so "where did this come from" answers "a
-  // tool was called" for a fifth of the bytes.
+  // A filtered query without an ID still has a source identity. Use its
+  // normalized argument set so key order does not split the count.
   it('names a call by its whole argument set when no one field names a thing', () => {
     const body = 'x'.repeat(400);
     const path = write('argset.jsonl', [
       shape,
       blob('m0', 'assistant', [
-        { type: 'tool_use', id: 't1', name: 'mcp__helmo__helmo_list_tickets', input: { project: 'R-45', limit: 30 } },
+        { type: 'tool_use', id: 't1', name: 'mcp__helmo__helmo_list_tickets', input: { project: 'R-501', limit: 30 } },
         // The same query, written in the other key order: one source, not two.
-        { type: 'tool_use', id: 't2', name: 'mcp__helmo__helmo_list_tickets', input: { limit: 30, project: 'R-45' } },
+        { type: 'tool_use', id: 't2', name: 'mcp__helmo__helmo_list_tickets', input: { limit: 30, project: 'R-501' } },
         // No arguments at all is still an identity — the unfiltered call.
         { type: 'tool_use', id: 't3', name: 'mcp__helmo__helmo_hygiene', input: {} },
         // Content, not a filter: unique to its call, so counting it as a
@@ -1707,8 +1590,8 @@ describe('where an acquired input came from', () => {
     const a = at(path, 0);
 
     expect(a.parts[1]!.acquired!.map((i) => [i.source, i.basis, i.source_field])).toEqual([
-      ['limit=30 project=R-45', 'argument_set', null],
-      ['limit=30 project=R-45', 'argument_set', null],
+      ['limit=30 project=R-501', 'argument_set', null],
+      ['limit=30 project=R-501', 'argument_set', null],
       ['()', 'argument_set', null],
       [null, 'no_source_field', null],
       [null, 'no_source_field', null],
@@ -1835,7 +1718,7 @@ describe('where an acquired input came from', () => {
   // result whatever it is called.
   it('joins a codex tool output to its call, with the namespace the host recorded', () => {
     const path = write('rollout.jsonl', [
-      { type: 'session_meta', timestamp: '2026-10-29T04:00:00.000Z', payload: { session_id: '01a185da-8c88-7463-8b6f-cf9d0d6945cd', cwd: '/tmp/seat' } },
+      { type: 'session_meta', timestamp: '2026-10-29T04:00:00.000Z', payload: { session_id: '33333333-3333-4333-8333-333333333333', cwd: '/tmp/seat' } },
       { type: 'turn_context', timestamp: '2026-10-29T04:00:02.000Z', payload: { turn_id: 'turn-1', model: 'gpt-6-astra' } },
       // An unqualified custom exec string cannot establish a shell read:
       // the same surface carries code-mode JavaScript. Keep it opaque.

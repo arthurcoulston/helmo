@@ -63,7 +63,7 @@ function answerResume(e: Env, ticketId: string): void {
   const store = new Store(join(e.home, 'helm.db'));
   try {
     store.answerTicket(
-      { name: 'Arthur', kind: 'human' },
+      { name: 'Operator', kind: 'human' },
       ticketId,
       { answer: 'Yes, resume this loop once.', chosen_option: 'Yes, resume this loop once.', resolution: 'resume' },
     );
@@ -76,7 +76,7 @@ function answerInvestigate(e: Env, ticketId: string): void {
   const store = new Store(join(e.home, 'helm.db'));
   try {
     store.answerTicket(
-      { name: 'Arthur', kind: 'human', session: 'dashboard' },
+      { name: 'Operator', kind: 'human', session: 'dashboard' },
       ticketId,
       {
         answer: 'Ratified from the dashboard',

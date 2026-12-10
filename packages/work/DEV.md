@@ -1,6 +1,6 @@
 # DEV — coding context for helmo
 
-## Related records in a worker launch (GP H-2642)
+## Related records in a worker launch
 
 A launch keeps its one execution assignment. It may update a directly linked
 ticket's record when that ticket is not in progress, including clearing an
@@ -11,7 +11,7 @@ when linked; retired generations cannot write. Notes remain available for
 coordination on other active work. A link records relevance, not a new grant
 of authority: the worker's remit and the operator's grants still govern.
 
-## Dependency and readiness agent contract (GP H-2610)
+## Dependency and readiness agent contract
 
 `depends_on` is normalized to the legacy FROM-waits-on-TO `blocks` edge before
 writing an event. Reads retain `deps` verbatim and add direct `depends_on` IDs.
@@ -36,7 +36,7 @@ prerequisites and disclose cycles, missing nodes and unfinished branches.
 The caller follows next_reads with a new root; a bound is never a no-obstacle
 verdict. Workflow admission and actual worker capacity remain separate.
 
-## Current UI (H-2937)
+## Current UI
 
 The Work UI is React composition of the official shadcn components in
 `../shell/src/App.tsx` and `WorkRecord.tsx`; root `UI.md` governs the exact
@@ -46,13 +46,13 @@ The old server-rendered HTML, bespoke CSS and DOM-replacement refresh are gone.
 Earlier renderer details below are historical; they describe the behavior to
 preserve, not permission to restore that implementation.
 
-`src/friction.ts` is harness friction (H-2523). `helmo_report_friction` is one
+`src/friction.ts` is harness friction. `helmo_report_friction` is one
 optional call by which an agent notes a tool, permission, harness or context
 surprise. `helmo_triage_friction` is the owner's paged inbox, plus link,
 dismiss and promote. `helmo-cli friction` reads the same inbox. Reports and
 dispositions sit in `friction_reports` and `friction_dispositions`. Neither
 appends an event, so a report never advances the seq Rev wakes on, never
-touches a ticket and never reaches Arthur. Rebuild leaves both tables alone,
+touches a ticket and never reaches the operator. Rebuild leaves both tables alone,
 like the workflow tables. The writes assert the installation target, as the
 workflow-admin writes do, and fence an ended generation. Several things keep
 the record honest and bounded:
@@ -71,13 +71,12 @@ the record honest and bounded:
 - **Promotion.** It files through `createTicket` inside the disposition's
   transaction. Repeating it returns the ticket already filed.
 
-`src/notices.ts` is operator notices (R-71, H-2526): a fact an agent wants
-Arthur to know, pinned to a ticket and kept on the Work page until he marks it
+`src/notices.ts` is operator notices: a fact an agent wants
+the operator to know, pinned to a ticket and kept on the Work page until he marks it
 seen. `helmo_raise_notice` (every session), `helmo_notices` (read) and
 `helmo_acknowledge_notice` are the MCP face; `helmo-cli notices`,
 `notice-raise` and `notice-ack` the CLI's; `POST /seen` the dashboard's. It is
-neither the retired standing notice (H-1126: one priority line every agent
-read) nor friction (read by the harness owner, cleared by triage).
+not a standing prompt item or a friction report.
 
 - **Nothing else moves.** Raises and acknowledgments live in
   `operator_notices` and `operator_notice_acks`, append no event and touch no
@@ -102,7 +101,7 @@ read) nor friction (read by the harness owner, cleared by triage).
 `src/issues.ts` remains the compatibility reader for historical
 `issue_observed` and `issue_disposed` events and `/api/v1/issues`; there is no
 Issues page, card, or supported issue write workflow. Existing records are
-retained and replayed. `src/incidents.ts` is the active append-only R-44
+retained and replayed. `src/incidents.ts` is the active append-only
 lifecycle projection. Incident stage is
 independent of ticket status: only investigating → mitigated → resolved is
 allowed, with containment at mitigation and cause, fix, recovery evidence and
@@ -135,7 +134,7 @@ number at all, and the widget would decay into a ready-ticket list.
   deliberately held, date-gated, unserved — plus the two the predicate has no
   opinion about: a workstream whose finite budget is spent, and a seat whose
   loop cannot draw work. The first matching reason is the one reported, most
-  decisive first, because a card naming two things for Arthur to lift argues
+  decisive first, because a card naming two things for the operator to lift argues
   with itself. A recurring TEMPLATE is never runway; the instances it has
   already spawned are ordinary tickets and are counted, which is the difference
   between a bounded forecast and an infinite one.
@@ -143,19 +142,17 @@ number at all, and the widget would decay into a ready-ticket list.
   time from a ticket's FIRST claim to its close — never from its filing, or a
   record that sat in the backlog for a month would teach the estimator that the
   work took a month. A Store remembers each first claim it has read, exact to
-  the newest event seq, and reads only later events after that (H-1400): the
-  claim is found by parsing every event's payload, which on the GP record was
-  ~500ms of each Overview poll. A fresh Store reads it all, and the test holds
-  a warm one to that. `durationBands` groups those samples by ticket type and
+  the newest event seq, and reads only later events after that: the
+  first claim is found by parsing event payloads. Tests compare cold and incremental results. `durationBands` groups those samples by ticket type and
   takes the p25–p75 band by nearest rank, needing five samples before a type
   may speak and otherwise falling back to the pooled band. The interquartile
   band rather than the full spread is deliberate: the one ticket claimed and
   left for three weeks is true and is not how long the work took, and letting
-  it set the high end hands Arthur a LONGER runway than the team has — the
+  it set the high end hands the operator a LONGER runway than the team has — the
   error that reads as "no need to check in".
 
 The one boundary it will name is a ticket's own recorded blast radius: a claim
-authorises work up to `records`, so `sent`/`published` is the step Arthur keeps.
+authorises work up to `records`, so `sent`/`published` is the step the operator keeps.
 That is a field somebody set, not a guess about what the work will need.
 
 `runwaySnapshot(seats)` in `src/view.ts` takes the reading. The seat states come
@@ -179,17 +176,10 @@ closed archive one `ARCHIVE_PAGE` (200 rows) at a time, with
 application draws both ends of the walk. `?ticket=H-n` includes an older
 bookmarked row, which is what keeps a `?whole=1#H-n` link to a deep closed
 ticket working now that the archive is paged.
-The document carries no top-level `records` array. It used to hold every
-ticket in the store — 98.4% of the default Work document and 99.9% of
-Overview's, 15 MB four times a minute on a 3,513-ticket store, drawn by
-nothing — because the composition root read the full list off the document
-instead of asking the store. `workTickets()` is that accessor, and
-`resultsSnapshot()` is the results window on its own, so Overview no longer
-builds a whole Work document to keep one field of it (H-3512 M1, issue #32).
-Materializing that list is most of what a read costs (170–390ms on 2,508
-tickets), so a document takes it once: `workSnapshot` hands it to the awaiting
-family, and `resultsSnapshot`, `runwaySnapshot` and `checkInSnapshot` take the
-list Overview or the check-in route already read (H-1400).
+The Work document carries no top-level `records` array. Internal consumers
+use `workTickets()` for the ticket list and `resultsSnapshot()` for the
+results window. Pass an existing list to the projections that need it
+rather than materializing it again.
 Overview keeps `records` holding its four area cards and nothing else. The
 shaping review found nothing renders them and recommended dropping the field;
 the suite then showed why it stays — `teamCount()` inside the `team` card is
@@ -225,7 +215,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   remains legacy mixed/unknown; a recorded zero remains an observed reading,
   while no cost event is disclosed as not recorded rather than numeric zero.
   Workflow enforcement has an additive, instance-local persistence seam
-  (H-429): immutable JSON definition revisions plus normalized run, attempt,
+ : immutable JSON definition revisions plus normalized run, attempt,
   manifest, requirement, decision, admission and terminal-outcome tables.
   Definition insertion rejects empty/duplicate stages, unknown prerequisites,
   cycles, revision replacement and fields outside the enforced schema. Stages
@@ -238,7 +228,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   a new admission, and retry change evidence must differ mechanically from
   every predecessor input/output subject set; meaningfulness remains review
   judgment. These tables do not alter ordinary ticket
-  semantics. The bounded decision seam (H-430) writes immutable manifests and
+  semantics. The bounded decision seam writes immutable manifests and
   requirements against one definition revision, then records decisions from
   the store-resolved actor only. Requirements bind one exact subject manifest,
   exact actor name + kind authorities, allowed verdicts and optional creator
@@ -246,7 +236,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   repeated revocations refuse. Decision identity is bound when the service
   opens the store from its trusted runtime actor; the decision call and MCP
   schema accept no caller-supplied identity, and an unbound/remote service
-  refuses the write. H-431 binds a ticket immutably to an optional
+  refuses the write. A ticket can bind immutably to an optional
   `workflow_attempt_id`. Ordinary tickets remain unchanged; a bound ticket can
   enter execution only through one store-side admission transaction.
   Create-in-progress, claim, handoff, decision-answer resume and action-report
@@ -259,17 +249,16 @@ Pinned releases accept both the historical three-component layout and C1's one
   requirements are returned as separate structured arrays. A racing revocation
   commits first and is observed, or the admission commits first; no queued
   snapshot can authorize the later write. Retry/outcome and invalidation
-  behavior remain later slices (GP H-2521 has since added the supported
-  administration surface; see WORKFLOW-ADMIN.md). H-509 adds the recovery half of that protocol:
+  behavior are separate from admission. See WORKFLOW-ADMIN.md for administration. Recovery uses these commands:
   `launch-receipt` resolves both immutable identities and expands only the
   captured requirement/manifest/decision evidence; `launch-revalidate` checks
   that exact authority and the attempt's complete current same-revision
   requirement set under one IMMEDIATE snapshot; and `launch-quarantine`
   idempotently invalidates only that exact launch attempt. Missing, mismatched,
-  corrupt, superseded, or revoked evidence fails closed. H-433 makes terminal
+  corrupt, superseded, or revoked evidence fails closed. The guard makes terminal
   outcomes mutually exclusive and idempotent, and permits only rejected or quarantined attempts
   to create a new evidence-bound successor which must pass fresh admission.
-  H-574 adds `launch-claim` for parallel workers on one accountable seat: the
+  `launch-claim` supports parallel workers on one accountable seat: the
   same admission plus an exclusive ticket claim and a durable per-launch
   receipt, committed together, so two workers sharing a seat cannot select the
   same candidate. It is a separate command rather than a widening of
@@ -281,7 +270,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   changed worker, session or scope refuses. Both commands admit through one
   shared rule, so a candidate released back to the queue cannot draw a second
   workflow permission under a new launch id. `--project` narrows selection to
-  one scheduling lane; `--tickets` (H-671) to an exact allowlist, which is
+  one scheduling lane; `--tickets` to an exact allowlist, which is
   what keeps two workers in the SAME project off each other's tickets. Every
   readiness gate still applies inside it, and resuming held work outside it
   refuses with `launch_claim_scope_conflict`. `--exclude-tickets` is the
@@ -299,7 +288,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   admission and cannot use the ordinary reopening path.
   Leaving in_progress retires the generation in `retired_generations`, and
   `append` refuses any write by a retired one. The owner repeating `status:
-  in_progress` is a checkpoint, not a release, and keeps its claim (H-1646);
+  in_progress` is a checkpoint, not a release, and keeps its claim;
   an explicit handoff (even to the same seat), a release or a real assignee
   change still retires the writer. Tickets stranded by the earlier behaviour
   are reopened only by `missing-claim-inspect` / `missing-claim-reconcile`:
@@ -317,11 +306,11 @@ Pinned releases accept both the historical three-component layout and C1's one
   an orphaned child is fenced; held work outside the requested scope refuses.
   A workflow-bound resume revalidates the admission its first launch consumed
   and names that launch as `admission_launch_id`, the pair the harness
-  revalidates and quarantines by (H-687). If that authority no longer holds,
+  revalidates and quarantines by. If that authority no longer holds,
   the claim ends and the ticket goes open with `needs_human`, and the worker
   draws its next ticket: a spent launch admission cannot be admitted again,
   so refusing would wedge the worker on it forever.
-  A held ticket with a future `not_before` is not resumed (H-710): the claim
+  A held ticket with a future `not_before` is not resumed: the claim
   ends, the ticket goes open still reserved to its assignee, and the worker
   draws its next ticket; the gate opening is the wake and the ordinary claim
   takes it. Workflow-bound held work is excluded, for the same spent-admission
@@ -354,26 +343,24 @@ Pinned releases accept both the historical three-component layout and C1's one
   name are aliases only when the resolved home derives that exact pair. Other
   names refuse; reads remain available. Derived-only stores do not claim a
   durable name, preserving single-install use.
-  discipline (H-55): workstream steering (budget_usd + seat, human/orchestrator
+  discipline: workstream steering (budget_usd + seat, human/orchestrator
   writes only, evented as `workstream_set` under `ws:<name>`; numbers and
-  names only — the prose `goal` was retired in H-1186, see the roadmap seam
+  names only — see the roadmap seam
   below) and the ready-
   queue triage rule — a ticket is withheld from its own filer's ready queue
   until another actor touches it (scheduler instances are judged by their
   template; scheduler and `spend` events never count — clock and meter are
-  not judgment, H-242), so an agent's queue is never fed solely by that agent. Since
-  H-56 the claim path enforces the same rule for agent actors — takeover
+  not judgment), so an agent’s queue is never fed solely by that agent.
+  The claim path enforces the same rule for agent actors — takeover
   never bypasses self-triage; create-with-in_progress stays legitimate.
-  Mangled-write gate (H-71): free-text fields carrying tool-call parameter
+  Mangled-write gate: free-text fields carrying tool-call parameter
   markup are rejected at the door — that markup is the signature of a
   mis-serialized call whose later fields would be silently swallowed;
-  deliberate quoting must break the tag. Date gate (H-732): a ticket carrying `not_before` is
+  deliberate quoting must break the tag. Date gate: a ticket carrying `not_before` is
   withheld from every ready queue until that instant and reported alongside
   `awaiting_triage` under `gated`, with its release date — withheld, not
-  hidden. It exists because the only way to say "cannot start yet" was
-  shouting it in the body, and every queue reader paid a full ticket read to
-  learn it must not act (H-718 was claimed and released seven times in one
-  day). The gate does NOT block the claim: a human, or an agent with cause,
+  hidden. A queue reader does not need to open the ticket to see the date.
+  The gate does NOT block the claim: a human, or an agent with cause,
   can still work it early — the queue's job is to stop offering, not to
   forbid. It also does not touch `scopeChangedSince`, deliberately: a gate
   opens on a clock tick, not an event, so a wake suppressed on gated tickets
@@ -388,12 +375,12 @@ Pinned releases accept both the historical three-component layout and C1's one
   conditions, and operator reserve. Only tickets explicitly given that release
   become ready; expiry makes open work held again without disturbing work
   already claimed. Date/dependency/human/reviewer gates remain independent.
-  Human sittings (H-1028) are typed separately from questions: an open ticket
+  Human sittings are typed separately from questions: an open ticket
   with `needs_human` stays open, is withheld from every agent ready queue and
   reported under `with_human`; both Helmo readings place it below questions in
   “Awaiting you” — but only while the operator can actually reach it. An open
   blocker, a future `not_before` or an active capacity hold is the primary
-  status, and the sitting falls to Blocked as a later step behind it (H-202):
+  status, and the sitting falls to Blocked as a later step behind it:
   "if something is blocked and will need me after it is blocked, the block is
   the primary status, not the waiting for me". A live bounded release restores
   it, as does the last blocker closing; none of this clears its human-needed
@@ -401,50 +388,13 @@ Pinned releases accept both the historical three-component layout and C1's one
   A question in `awaiting_human` is not demoted this way even with an open
   blocker: answering it is how the operator clears the block, so it stays where
   he can act on it.
-  An ANSWER is the operator's decision, and `last_answer` once read the same
-  whoever wrote it (H-3591). Three things now hold it apart from a relay.
-  `answerTicket` refuses a `revLoopIteration(actor)` caller outright: every
-  `rev:`-stamped answer found on a record written over months of real use was
-  an agent correcting its own ask, which `withdrawHumanReturn` and a note plus
-  `not_before` now cover, and the refusal names both. Attended agents stay
-  allowed, because a person sitting with him carrying his words is the
-  established way a decision reaches the record.
-  **The gate is the `rev:` prefix, not `supervised()`**, and the difference is
-  the whole correctness of it: `supervised()` asks only whether a session was
-  stamped, and attended sessions stamp one as readily as loops do. The live
-  record holds `desk:mason`, `desk:ward:H-891`, `desk:arthur`,
-  `voice-relay-2026-09-06`, `interactive-summon` and bare session uuids. Of
-  376 recorded answers, 73 are agent-kind, 25 carry a session and only 5 are
-  `rev:` — so gating on `supervised()` would have refused 20 legitimate
-  relays, every one a person sitting with Arthur. `revLoopIteration` reads the
-  prefix `seatId` writes (runtime/helm.ts) and nothing else writes.
-  It reads that stamp **alone, not `kind`** (H-3612). The session is the only
-  server-bound field outside a pooled launch — `writingActor` refuses a stated
-  session that differs from the environment's and inherits an omitted one,
-  while `name` and `kind` stay the caller's to state — so a gate that also
-  asked for agent-kind was shed by stating `orchestrator` or `human`, which
-  dropped the refusal, the `relayed_by_agent` mark and the hygiene finding at
-  once. Both shapes were measured landing an answer through the real MCP
-  server under a `rev:ward` environment. The matching `kind` binding in
-  `writingActor` was considered and NOT added: `loopActor` hardcodes
-  `kind: 'agent'` for every session-spec consumer including the meeting room,
-  and the record holds 16 orchestrator-kind relays on `desk:`, `codex:`,
-  `summon:` and `meeting:` stamps, so binding kind to the environment would
-  refuse the attended relays this gate exists to keep open. `lastAnswer` carries
-  `relayed_by_agent: true` when the answering actor was agent-kind, so a
-  downstream seat reads the relay off the answer instead of the event log.
-  And hygiene's `agent_relayed_answer` reports, per ticket within
-  `RELAYED_ANSWER_HOURS`, each agent-written answer on it: the answerer, the
-  actor whose return it replies to, the session it came from, and whether the
-  answerer shaped the ask it answered by filing the ticket or by writing the
-  body the question stood on. That clause names the session and nothing more:
-  it used to call every stamped session *supervised*, which printed a desk
-  sitting Arthur was at as `from supervised session desk:ward:H-891` (H-3612).
-  No answer reaching this check is from a loop — `answerTicket` refuses those. That is the one finding on live work besides
-  `spend_anomaly` that `hygiene-dispose` accepts, because a relay already
-  happened and nothing done to the ticket undoes it; its disposition carries
-  no `at_cost` and answers for an instant instead, so a LATER relay on the
-  same ticket is reported, and disposable, again.
+  An answer records the operator's decision. `answerTicket` refuses callers
+  with a server-bound `rev:` session, regardless of the caller-stated actor
+  kind. An attended relay may carry its own session stamp and is still allowed.
+  An unattended caller can withdraw its request rather than answer it.
+  `lastAnswer` marks agent relays. The `agent_relayed_answer` hygiene check
+  reports who relayed the answer, the session, and whether that actor shaped
+  the ask. A disposition applies to that occurrence, not a later relay.
   A caller that is about to return a concrete external operation may name an
   immutable `operation_manifest_id`. An operation manifest is complete only
   when it fixes target, recipient, tenant, data class, visibility, cost,
@@ -459,12 +409,12 @@ Pinned releases accept both the historical three-component layout and C1's one
   act only; it does not turn missing deployment or provider preparation into
   a permission question.
 
-  `needs_human` is that sitting's one line, not a flag (H-1761): it takes the
+  `needs_human` is that sitting's one line, not a flag: it takes the
   string saying what the sitting is for and roughly what it costs him, stored as
   `sitting` and rendered as the card's ask; `false` clears both, and
-  `sitting_with` alongside it names the agent to sit with (R-42 I13) and clears
+  `sitting_with` alongside it names the agent to sit with and clears
   with them. A genuine `resume` answer on a ticket carrying both a question
-  and a sitting completes that one operator interaction (H-392): the answered
+  and a sitting completes that one operator interaction: the answered
   event records `clear_sitting` and clears all three, leaving date, dependency
   and capacity gates intact, and a current release handoff's sitting (which
   has its own lifecycle) untouched. Replay applies the same transition, and a
@@ -477,7 +427,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   "why this exists" background, so scraping it prints the wrong thing
   confidently. Each of the three renders as its own hero card, and each NAMES
   its kind in words beside a glyph and a hue, because colour alone cannot carry
-  three meanings to a reader who has not learned the palette (H-713): a
+  three meanings to a reader who has not learned the palette: a
   decision is `.qcard` in amber with Ratify and its offered choices, an action
   is `.acard` in rust with "I've done it" and nothing that could read as
   approval, a sitting is `.scard` in blue naming `sitting_with` and carrying no
@@ -487,13 +437,8 @@ Pinned releases accept both the historical three-component layout and C1's one
   status, and everything that is not an action takes the decision path, so a
   row awaiting him with no readable request draws a card saying so instead of
   being counted in "awaits you" and drawn nowhere.
-  Three kinds of request (R-42 I13, H-2521): the harness can ask the operator
-  to DECIDE something, to DO something, or to sit down with an agent. It could
-  not tell them apart, and the confusion was in the field as well as the prose
-  — `parseSitting` asked for "what the human does", which is an action's line,
-  while the desk-claim guard (since removed, below) read the same flag as "the
-  human is present", so H-2164 carries a sitting line saying no sitting is
-  needed.
+  A decision, an action and a sitting are distinct requests. The sitting
+  marker is not an authorization or an assertion about operator presence.
   An action sits on the `awaiting_human` axis, because a pending request with
   the claim released is what that status means. The one stored request column
   carries `kind`; a request without one reads as the decision it was, so no
@@ -508,7 +453,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   `presentation.ask`; it resolves that letter against the current stored
   options after checking the fingerprint. Labels, free text, invented letters,
   mixed answers and resolution changes are not an input shape, so exposing all
-  offered choices does not restore the broad write capability removed in H-1053.
+  offered choices does not permit arbitrary record writes.
   `requestAction` requires `why_human`: an asker who cannot say why their own
   hands will not serve owes a decision instead. `reportAction` takes what the
   operator did and nothing else — no resolution, no chosen option — so by shape
@@ -516,7 +461,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   grant anything, or stand in for an agent's later verification. The two paths
   refuse each other rather than discarding the pending request: answering was
   once the only route and would have set `question = NULL` over the action.
-  The dashboard's cards landed first, deliberately (H-2530): no tool or CLI
+  The dashboard's cards landed first, deliberately: no tool or CLI
   door reaches either method yet, so no action request exists in any store —
   and had a door landed first, a pending action would have reached a renderer
   that drew nothing for it. `helmo_request_action` / CLI `action` now create
@@ -527,7 +472,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   sitting and agent instead.
   Attended claims: an agent actor with no `session` — a desk session, a
   remote MCP caller — claims, or creates work `in_progress`, through the same
-  path as a loop, under its true identity. The desk-claim guard (H-1056) that
+  path as a loop, under its true identity. The desk-claim guard that
   refused this unless the ticket was marked `needs_human` is removed: it made
   operator-directed work fake a loop session or assert a sitting it did not
   need. Every other claim rule still applies unchanged — reservation and
@@ -535,19 +480,16 @@ Pinned releases accept both the historical three-component layout and C1's one
   admission — and blockers and date gates still keep the work out of every
   ready queue. Absence of a session only means the claim carries no worker
   generation to fence later writes with.
-  Ready routing rule (H-661): in a
+  Ready routing rule: in a
   caller's ready queue a workstream filter scopes only the unassigned pool —
   a ticket assigned to the caller is ready wherever it lives. ANDing the
   filter over the assignee clause left cross-workstream assignments invisible
   to rev loops forever: the wake fired (scopeChangedSince ORs the same
-  clauses) while ready said 0. Releasing a claim (H-954) keeps that routing:
+  clauses) while ready said 0. Releasing a claim keeps that routing:
   `status: 'open'` drops the claim and leaves the assignee standing, so a seat
-  that puts unfinished work down finds it again next session. Clearing it made
-  H-661's own fix moot for one iteration — H-952 was released for a fresh
-  session, fell back to a pool nobody watched, and the seat idled on its own
-  work. Returning to the unassigned pool is still real and now explicit:
+  that puts unfinished work down finds it again next session. Returning to the unassigned pool is explicit:
   `handoff_to: ''`, spelled the way `project`/`not_before` already clear.
-  Workstream seats (H-1026, H-1096): a workstream may carry a `seat` — operator
+  Workstream seats: a workstream may carry a `seat` — operator
   steering like the budget, set by `workstream-set --seat` — and every
   unassigned filing in it, recurring instances included, is reserved to that
   seat at creation. Clearing a named receiver, resuming a human-returned ticket,
@@ -556,30 +498,28 @@ Pinned releases accept both the historical three-component layout and C1's one
   template is deliberate instance routing and wins over the stream default;
   assignee-list reads omit the template itself and return its spawned instances,
   because the route is not a reservation of the standing work. The reason is the loop
-  side: a rev loop draws only from
-  its bound workstream's pool plus tickets in its name, so a pool in a stream
-  nobody is bound to was ready to no one (fourteen clean tickets sat for days,
-  H-1024). Seats do not bypass self-triage — the filer's own ticket still waits
+  side: a Rev loop draws only from its bound workstream’s pool plus tickets
+  in its name. Unassigned work is unreachable if no loop can serve its pool.
+  Seats do not bypass self-triage — the filer’s own ticket still waits
   for another actor's touch. Hygiene reports `unseated_pool` once per stream
   that has unassigned open work and no seat, counting only work a seat could
   actually run: a pool entirely held for capacity or gated to a future date is
   withheld from every loop for a stronger reason, and asking for a routing
-  decision there is a demand on the operator he has already answered (H-2556).
+  decision there is a demand on the operator he has already answered.
   Both gates are self-clearing, so the finding returns on its own. `seat: ''`
   clears it. Templates
-  themselves stay unassigned (the H-171 stall was an inherited reservation to
-  a loopless seat; a seat is a deliberate binding to a looped one).
+  themselves stay unassigned. Routing applies when an instance is spawned.
   Human direction relayed by an orchestrator is judgment even when the relay
-  carries the same agent name that filed the ticket (H-829); otherwise the
-  name-only self-triage check makes Arthur's recorded answer invisible. A
+  carries the same agent name that filed the ticket; otherwise the
+  name-only self-triage check makes the operator's recorded answer invisible. A
   refused self-claim names `helmo_hygiene`'s `awaiting_second_eyes` route; the
   finding is limited to untouched work reserved back to its creator, because
   a different assignee can already draw and judge the ticket normally.
-  Budget zero is the explicit uncapped sentinel (H-267): measured spend remains
+  Budget zero is the explicit uncapped sentinel: measured spend remains
   disclosed, `remaining_usd` is null because no finite remainder exists, and
   pressure checks leave runnable work runnable. Positive budgets retain finite
   remaining arithmetic and exhaustion guidance.
-  Installation leader and self-triage setting (H-2073, H-2147): store meta
+  Installation leader and self-triage setting: store meta
   `leader_actor` (`leader --actor-name A | --off`) exempts that agent's own
   filings from the self-triage rule; meta `self_triage = 'off'`
   (`self-triage --off | --on`) lifts the rule for every filer, and tool
@@ -587,12 +527,12 @@ Pinned releases accept both the historical three-component layout and C1's one
   agent names itself leader; naming, replacing or clearing one needs a caller
   writing as an attended session or a human, and the self-triage setting
   changes only for a caller writing as the leader, an attended session or a
-  human. Those two gates compose (H-3405): naming the FIRST leader of a store
+  human. Those two gates compose: naming the FIRST leader of a store
   that had none was once open to a supervised worker, so one loop named a
   second loop leader and that leader, exempt by the grant it had just been
   handed, lifted the rule installation-wide with nobody attending. Naming the
   leader IS the grant, so it is held to the bar of the check it exempts from.
-  Say "writing as" and mean it (H-3402): `supervised()` reads `actor.kind` and
+  Say "writing as" and mean it: `supervised()` reads `actor.kind` and
   the `session` stamp, and the caller supplies both — a loop passing
   `--actor '{"name":"x","kind":"human"}'`, or an env actor with no `session`,
   satisfies either gate in one step. That is Helmo's standing trust model,
@@ -600,7 +540,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   what the gates buy is that the ordinary path does not lift a check by
   accident. The claim the docs and the refusals may make is therefore about
   this code path, never about a boundary the store enforces.
-  Because the gates cannot be the whole answer, the RECORD is (H-3402). Both
+  Because the gates cannot be the whole answer, the RECORD is. Both
   setters append an event — `leader_set` and `self_triage_set`, under the
   pseudo-ids `installation:leader` and `installation:self_triage`, carrying
   actor, instant, `from`/`to` and the caller's asserted `supervised` flag —
@@ -619,16 +559,16 @@ Pinned releases accept both the historical three-component layout and C1's one
   installation-level findings carrying no `ticket_id`, and
   `hygiene-dispose` refuses them by name: they clear by restoring the rule or
   clearing the leader, not by acknowledgement.
-  Seat holds (H-558): `seatHolds`/`seat-check`
+  Seat holds: `seatHolds`/`seat-check`
   reports each in_progress ticket in a name with the actor that claimed it —
   the claiming actor's `session` stamp is how rev's same-seat guard tells a
   loop's own mid-flight work from a desk session sharing the crew name.
-  Product acceptance (H-884) is a second, explicitly invoked read over that
+  Product acceptance is a second, explicitly invoked read over that
   event log: `product_completed` names immutable full `repo@commit` refs and
   their authors; `acceptance_verdict` records a non-author PASS or FAIL against
   exactly the latest refs. A new completion makes every older verdict stale.
   A `product_completed` may also carry `owner_assurance`, the owner's own
-  statement for an offer with no reviewer to judge it (H-3895); it projects as
+  statement for an offer with no reviewer to judge it; it projects as
   `owner_assured`, which is not `accepted` and is not a hold.
   The projection itself lives in `acceptance.ts`, not here, because the replay
   that gates its rollout has to run the real decision rather than a copy.
@@ -648,7 +588,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   blocked with the event that moved. The store door also requires one of the
   four named authority-exception prefixes and exact equality between manifest
   refs and the technical completion refs. The atomic writer is the CLI's
-  `release-handoff` command; Crew's
+  `release-handoff` command; an installation’s
   checked publishing handoff is its only caller. Generic MCP create/update
   schemas expose no release-handoff field. Caller identities and authors are
   provenance assertions, not authenticated identities. Body edits have two
@@ -657,9 +597,9 @@ Pinned releases accept both the historical three-component layout and C1's one
   anchor and refuses a missing or repeated anchor before an event is written.
   Terminal tickets remain closed state: `updateTicket` accepts only append-only
   notes and evidence on them; every other field still refuses without changing
-  the record (R-39 Q3/Q4, H-2439).
+  the record.
 - `tools.ts` — the MCP tool surface, registered identically by both entry
-  points below (H-116). **Tool descriptions carry the behavioral contract for
+  points below. **Tool descriptions carry the behavioral contract for
   every agent** (triage duty, evidence rules, question quality); treat
   description edits as seriously as code — they are guidance-as-deployed, and
   they live here and only here so local and remote agents can never drift.
@@ -669,7 +609,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   human remainder, without widening that route into merge, publication,
   sovereign writes or scanner bypass.
   Every tool's arguments go through `strict()`, so an undeclared key is refused
-  during validation instead of stripped (R-39 Q9): handed a raw shape the SDK
+  during validation instead of stripped: handed a raw shape the SDK
   wraps it in a plain object, and `capacity_hold` on a create or a misspelled
   `projekt` returned a new ticket ID with the field quietly unset. The refusal
   happens before the handler, so the record is untouched — and `tools-surface`
@@ -680,70 +620,43 @@ Pinned releases accept both the historical three-component layout and C1's one
   escalation: it revision-checks the exact pending request, appends a distinct
   event, preserves prior answers and holds, and requires an explicit recovery
   owner before reopening preparation. `getTicketState` serves the fingerprint
-  it checks as `question_fingerprint`, for questions and actions (H-2900).
+  it checks as `question_fingerprint`, for questions and actions.
   The owner must be the current non-human
   caller or a non-human actor recorded active in the last seven days; otherwise
    the write refuses atomically and leaves the pending question intact.
 - `server.ts` — Work-only compatibility MCP stdio entry (local agents; thin wrapper over tools.ts).
 - `unified-server.ts` — the primary `helmo mcp` entry: opens both stores and
   registers Work and Roadmap's unchanged tool builders on one stdio server.
-- `remote.ts` — MCP Streamable HTTP entry (H-116): same tools, for remote
-  agents reaching Helmo through the crew-mcp worker (OAuth front door) over
+- `remote.ts` — MCP Streamable HTTP entry: same tools, for remote
+  agents reaching Helmo through the installation MCP gateway (OAuth front door) over
   cloudflared. Binds 127.0.0.1:4401 (`HELMO_REMOTE_PORT`), refuses to start
   without `HELMO_REMOTE_TOKEN` (min 24 chars) and 401s anything not bearing
   it — the tunnel is never trusted alone. Stateless per-request servers,
   POST-only. No `HELMO_ACTOR` fallback on this path: remote writes must carry
-  a truthful per-call actor (H-3) or be rejected.
-- **Nothing writes to the store but Helmo**, enforced (H-448). A PreToolUse
-  hook, `~/.claude/hooks/protect-stores.sh`, denies write-class tool calls that
-  reach into `~/.helmo` or `~/.helmo-roadmap` directly — the same shape as the
-  sovereign guard, and the sole effective layer under `bypassPermissions`.
-  Reads pass: a read is how you diagnose, a write is how you corrupt. The front
-  doors are untouched, because they name the executable rather than the store:
-  the CLI, the MCP server, and rev's own metering all go straight through. Test
-  suite and a reviewable copy live in `crew/tools/store-guard/`; the hook itself
-  is not in git, which is a gap noted on H-448.
+  a truthful per-call actor or be rejected.
+- **Write through Helmo.** Use the CLI or MCP server for writes. Direct
+  database changes do not create the events required for replay.
 - **`purge-orphan` is the only sanctioned deletion**, and it is deliberately
-  narrow (H-448): it removes a ticket row ONLY if the event log has no events
+  narrow: it removes a ticket row ONLY if the event log has no events
   for it. That is the whole safety property — a row with no events is not a
   ticket, it is a write from outside, and removing it takes nothing from the
   log. A row with even one event is refused, at any bar; history is not deleted
   here. It requires `--confirm` and prints the removed row so the deletion can
-  be undone by hand. It exists so that the answer to a corrupt row is never
-  "run some SQL", which is the habit that caused the incident in the first
-  place.
-- **Ids: the table gets a vote** (H-448). `mintId` takes
+  be audited. Use the guarded command instead of editing a database directly.
+- **Ids: the table gets a vote**. `mintId` takes
   `max(next_id, highest existing H-n + 1)`. Trusting the counter alone made a
   single already-issued id unrecoverable — the INSERT collides, the transaction
   rolls back, the counter rolls back with it, and the same id is minted forever.
-  Because `wake-check` materializes due recurring instances, that blocked every
-  harness poll in the estate, not just writes: on 2026-08-27 one bad row took
-  the whole fleet down for forty minutes. A counter found behind the table is
+  That can also block `wake-check` when it materializes a recurring instance.
+  A counter behind the table is
   reported to stderr and surfaced by the `orphan_ticket` hygiene check — a row
   with no events was not written by Helmo, and repairing someone else's write
   is a human's call, not this store's.
-- `cli.ts` — programmatic write path for non-MCP writers (H-10). Its flag
-  parser refuses a value-taking flag written bare and a bare flag written with
-  a value (H-1783): `--needs-human` last on the line used to read as undefined,
-  indistinguishable from never passed, so the write landed with the field
-  silently unset and the failure looked exactly like success for a day (H-1782).
-  A value that itself begins with `--` must therefore use `--flag=value`, which
-  is what the callers passing free text do (`crew:tools/estate/memo-drain.mjs`,
-  `crew:tools/github-listen.mjs`). `COMMAND_FLAGS` closes the other half of the
-  same silence (R-39 Q9): a flag the command has no field for is refused before
-  anything is read, because `flag()` returns undefined for a flag nobody
-  declared and undefined is what "not passed" looks like — `create --project
-  R-41` filed an untagged ticket and `update --assinee mason` reserved nobody,
-  both exiting 0. The lock runs both ways, so the table cannot drift behind the
-  code: `flag()`/`has()` refuse a name their own command does not declare, which
-  reddens in the suite rather than in front of a caller.
-  A THIRD direction was missing until H-3934, and it is the one a caller
-  actually meets: a flag the table admits but the usage text never names. The
-  help was silent about 18 of them across `get`, `create` and `update`, and
-  about `delivery-scope` entirely — `get` declared none of its eleven, so the
-  body paging and the elided-value route R-58 had just shipped were
-  undiscoverable from the CLI's own help, which is the H-3896 failure in
-  miniature: a delivery nothing advertises. `cli.test.ts` now runs the real
+- `cli.ts` — programmatic writes for non-MCP callers. Reject unknown flags,
+  missing required flag values, and unexpected values on boolean flags.
+  Use `--flag=value` when a value itself starts with `--`. Internal accessors
+  also reject flags that the command does not declare.
+  The help text needs to list every flag a command accepts. `cli.test.ts` runs the real
   binary with no arguments and checks each command's own usage BLOCK — its line
   plus the indented continuation lines under it — against the table, so a flag
   explained in prose below the synopsis counts and one named under a different
@@ -751,34 +664,31 @@ Pinned releases accept both the historical three-component layout and C1's one
   import, so nothing could read the table from there.
   There are still fields
   the MCP surface takes and this one cannot (`capacity_hold`, `confidence` on
-  create, an edge — H-2225); the refusal now says so instead of dropping them. Rev uses
+  create, an edge); the refusal now says so instead of dropping them. Rev uses
   it for wake-checks, escalations, and spend write-back (`record-spend` +
-  `actor-tickets`, H-19; their optional `--session` filter lets Rev isolate
-  its stamped loop session from desk work under the same actor name (H-878);
+  `actor-tickets`; their optional `--session` filter lets Rev isolate
+  its stamped loop session from desk work under the same actor name;
   `actor-activity --advancing` answers "did this
   actor MOVE anything" — a note-only update is excluded, because a harness
   that counts "still blocked, nothing to do" as production re-certifies its
-  loop as busy and buys another iteration, H-412; so is bare claim motion — a
+  loop as busy and buys another iteration; so is bare claim motion — a
   claim or release between open and in_progress whose diff holds nothing but
   that status and an assignee that is unchanged, the writer's own or cleared,
   because a pool launch claims before its session runs; `actor-spend` lets the meter net out what the agent
-  self-reported so a session lands in the totals exactly once, H-57; it carries
+  self-reported so a session lands in the totals exactly once; it carries
   the same session filter — negative
   spend events are reconciliations, keep accepting them; `by_ticket` lets the
-  meter cancel each guess where it sits, H-187). `record-spend` floors a total
+  meter offset each self-report). `record-spend` floors a total
   at zero and marks the event CLAMPED — a negative total is bad arithmetic
   upstream, never a record. `spend` events are
   bookkeeping, not motion: they accept terminal tickets and never touch status
   or updated_at. `answers --since-seq N [--session S]` replays recorded
   answers from a cursor and returns `max_seq` from the same read, so a caller
-  advances its checkpoint without a second query: it exists so ward's daily
-  sweep can audit dashboard-session answers — the one channel that writes as
-  the human without a meeting — through this front door instead of opening
-  helmo.db with sqlite3 (H-143 detection, H-936 boundary).
+  advances its checkpoint without a second query.
   `verdicts --since-seq N [--actor A] [--workstream W]` is the same replay for
   the other write that can let work through unread: an acceptance verdict is
   recorded in the reviewer's name by a caller-supplied actor, so every one is
-  shown back to the reviewer it names (H-1830). Oldest first, `max_seq` from
+  shown back to the reviewer it names. Oldest first, `max_seq` from
   the same read, `note` truncated like `answers`. The join to tickets is a LEFT
   one on purpose — a verdict whose ticket row has been deleted underneath it is
   the loudest thing this read can find, and an inner join would make the tidiest
@@ -800,7 +710,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   the one exception, and only on a claim the caller itself holds: such a claim
   is never ready and a claim kept waiting on review has no blocker to close, so
   another actor's `updated`, `acceptance_verdict`, `answered` or `acted` event
-  on it is an edge (H-3064). The holder's own writes, the scheduler's, links and
+  on it is an edge. The holder's own writes, the scheduler's, links and
   spend stay quiet — a pass cannot wake itself — and notes on work the caller
   does not hold remain inert. The first
   non-meter touch by another actor (or a human/orchestrator relay) is also an
@@ -809,103 +719,98 @@ Pinned releases accept both the historical three-component layout and C1's one
   exposes both sets as `ready_ids`/`ready_count` and
   `newly_ready_ids`/`newly_ready_count`; Rev uses the edge for immediate wakes
   and the current set for periodic reconciliation. A blocker or gate opening
-  on the caller's in-progress work is therefore a one-shot wake too (H-2851).
+  on the caller's in-progress work is therefore a one-shot wake too.
   Existing `max_seq`, `held_count`, and `changed_since` fields remain compatible
-  (H-1098).
+ .
   All of it comes from `Store.wakeCheck`, one IMMEDIATE transaction over one
   ready read. Assembled as separate statements it was not one snapshot: each
   took its own WAL view, and a handoff committing partway through appeared in
   some fields and not others — rev logged a wake whose line read `ready=0`, and
   a `max_seq` read after the ready set can send a seat back to idle at a cursor
-  past the handoff, which is the wake lost outright (H-1895). Anything added
+  past the handoff, which is the wake lost outright. Anything added
   here belongs inside that transaction, derived from the ready set already in
   hand rather than re-queried.
   `acceptance-check --ticket H-n --refs '["repo@<40hex>"]'` is the release
   process seam: it exits zero only when an independent PASS covers that exact
   manifest. `product-complete` and `acceptance-verdict` record the two halves,
   and `product-complete --owner-assurance` records the third answer, for the
-  offer with no reviewer to judge it (H-3895). `owner_assured` exits NON-zero
+  offer with no reviewer to judge it. `owner_assured` exits NON-zero
   here with every other non-accepted state, deliberately: whether an owner's
   own assurance suffices is the reading gate's policy, and an exit code here
   would answer it for every caller at once.
   `acceptance-holds --repo R | --refs '[...]'` is that gate asked by COMMIT
   (`Store.unresolvedCompletions`, `helmo_acceptance_holds`), for the caller who
   holds a branch head and no ticket id: it exits zero only when no recorded
-  completion is still pending or failed on those refs. Crew's publication gate
+  completion is still pending or failed on those refs. An installation publication gate
   had no such read and enumerated the tickets that could be holding one —
   every live ticket, every ticket the outgoing messages name, one dep hop out
   of those — around 45 reads per push, and still blind to a completion on a
-  terminal ticket that no message names and no edge reaches (H-3008, H-3012).
+  terminal ticket that no message names and no edge reaches.
   One bounded query over the `product_completed` events finds the candidates;
   the decision on each is `productAcceptance` itself, so the two reads cannot
   disagree. A repo is matched as an exact prefix, never a LIKE: a ref's repo
   part is `[^\s@]+`, which admits `%` and `_`.
   `acceptance-coverage --refs '[...]'` is the half that read cannot answer
-  (`Store.acceptanceCoverage`, `helmo_acceptance_coverage`, H-3031): holds
+  (`Store.acceptanceCoverage`, `helmo_acceptance_coverage`): holds
   returns only `pending` and `failed`, so an ACCEPTED review and a commit
-  nobody ever offered are one empty answer. Crew's gate read that silence as
-  "nothing is holding this" and left four commits publishable to a public
-  remote by any seat's push for the seven minutes between a technical PASS
-  resolving the only completion naming them and a clearance first being filed
-  — the pass is what opened the gate, and nothing rode out (H-3029).
+  nobody ever offered are one empty answer. A gate that requires an
+  affirmative review must not treat that silence as proof.
   Coverage answers per asked ref: the tickets whose CURRENT completion names it
   with their state and each reviewer's own standing verdict, the tickets that
   named it only in a superseded offer, and an empty list for a commit nobody
   offered. It always exits zero: how many reviews a destination requires is the
-  caller's policy, the same reason `acceptance.ts` §2.5 keeps one PASS
+  caller's policy, which keeps one pass
   sufficient here. The standing-verdict rule is `standingVerdicts`, exported
   from `acceptance.ts` and used by both reads, because a second derivation of
   whose verdict stands could disagree with the state printed beside it.
-- `view.ts` — the dashboard at :4400 (H-2). The constitutional line, restated
-  with Arthur in H-90: the page carries no record DATA-ENTRY (agents write
+- `view.ts` — the dashboard at :4400. The page carries no general record data entry (agents write
   the record), but answering an awaiting_human question is operator steering
   — via POST /answer through
   store.answerTicket with a human actor named by HELMO_OPERATOR (unset =
-  fully read-only; the env var is the deliberate switch). Since H-2530 there is
+  fully read-only; the env var is the deliberate switch). There is
   a second, and only a second: POST /acted (`acted.ts`, `test/acted.test.ts`)
   records that a pending ACTION was carried out. It stays a separate endpoint
-  rather than a branch of the first, because collapsing them would put the
-  free-text capability H-1053 removed back within reach of whichever branch was
-  written less carefully. Its whole payload is `{ticket_id, done: true,
+  rather than a branch of the first so neither endpoint needs to accept
+  free text. Its whole payload is `{ticket_id, done: true,
   action_fingerprint}` — it cannot carry an answer, a resolution, a chosen
   option or any words, so the `did` it stores is written by the route: it says
   the report came from the dashboard with no words added and quotes the request
   as asked, which is the most a click can honestly claim. Both routes are gated
-  against browser CSRF (H-145): JSON content-type + a custom header force a
+  against browser CSRF: JSON content-type + a custom header force a
   preflight the server never answers, Origin/Sec-Fetch-Site are checked when
   present, and a per-boot nonce the page carries must be echoed — friction
   against a forged one-liner, NOT a wall against local agents (same-user
-  box; ward's threat model). The route itself lives in `answer.ts` so its
-  refusals are testable without a socket (`test/answer.test.ts`), and since
-  H-1053 it can record only an answer the current decision card itself offers:
+  box). The route itself lives in `answer.ts` so its
+  refusals are testable without a socket (`test/answer.test.ts`). It can
+  record only an answer the current decision card itself offers:
   the old `{ticket_id, ratify: true, question_fingerprint}` remains the default,
   and `{ticket_id, choice: <letter>, question_fingerprint}` selects from the
   stored options through `presentation.ask`'s shared lettering. The
   free-text/resolution payload of the removed form stays gone, because a
-  route reachable from the phone that can close or cancel a ticket as Arthur
-  is a capability the UI's shape does not narrow (ward's review). The
+  route reachable from the phone that can close or cancel a ticket as the operator
+  is a capability the UI's shape does not narrow. The
   fingerprint (`feed.questionFingerprint`, carried in `asks.fingerprint`) is
   the ask the clicker was looking at; `answerTicket` re-checks it INSIDE the
   write transaction, so a card answered and re-asked while it sat on a phone
   cannot answer the new question in the human's name. A response outside the
   offered set is still a meeting. Dashboard answers render marked as such. Everything else
   stays disclosure toggles and evidence links; add no other write affordance. Shows the
-  needs-grooming strip from `store.hygiene()` (H-23) — the deterministic
-  record checks `HYGIENE_CHECKS` names. `awaiting_second_eyes` (H-1069) makes every currently ready,
+  needs-grooming strip from `store.hygiene()` — the deterministic
+  record checks `HYGIENE_CHECKS` names. `awaiting_second_eyes` makes every currently ready,
   self-filed ticket visible store-wide until another actor judges it; this
   closes the gap where reservation to the filer hid the work from both the
-  filer and the cultivating seat. `silent_assignee` (H-61) watches unblocked
+  filer and the cultivating seat. `silent_assignee` watches unblocked
   open reservations whose assignee has written nothing for 7d or never —
   typo/rename/retirement in one rule. A live blocker already explains the lack
   of motion; when it closes, an untouched reservation becomes visible to the
-  check automatically (H-1900). Findings are also queryable via
+  check automatically. Findings are also queryable via
   `helmo-cli hygiene`; hygiene is judgment-free
-  by design, the judgment half of cultivation stays human/agent. Since H-81
+  by design, the judgment half of cultivation stays human or agent.
   that judgment has a recording surface: `helmo-cli hygiene-dispose` writes an
   evented, append-once disposition for a finding on a TERMINAL ticket and the
   sweep stops re-reporting it. Open tickets clear by being acted on, so
   dispositions there are refused — with one exception, `spend_anomaly`
-  (H-1715). Every other check reports a state that either holds or does not,
+ . Every other check reports a state that either holds or does not,
   and masking one on live work could hide a real problem indefinitely; spend
   is a number that only grows, and "this cost is accounted for" stays true
   until the number moves. So a live acknowledgement records the figure it
@@ -914,17 +819,15 @@ Pinned releases accept both the historical three-component layout and C1's one
   be acknowledged afresh, which is the one case where the row is updated
   rather than appended. Without it a long-lived blocked ticket that trips the
   check re-surfaces every sweep, and each re-reading is itself metered onto
-  the ticket: H-1570 took thirteen near-identical "accounted for" notes in a
-  day, from several harnesses, because a note is not something the check can
-  read. Also H-81:
-  done_without_evidence exempts question tickets the human closed via
+  the ticket. A free-text note does not change the check's state.
+  The `done_without_evidence` check exempts question tickets the human closed via
   helmo_answer_ticket — the recorded answer is the closure evidence.
-  H-758 exposes both halves to loop agents as `helmo_hygiene` and
+  Both halves are available to loop agents as `helmo_hygiene` and
   `helmo_dispose_hygiene_finding`; they need neither shell access nor a second
   path into the store. `spend_anomaly` compares one-off tickets only: recurring
   templates accumulate every run's cost indefinitely, so they are neither
-  candidates nor peers for a per-ticket norm (H-1124). `unaccounted_work`
-  (H-1126) lists every startable open ticket carrying no `project` tag, no
+  candidates nor peers for a per-ticket norm. `unaccounted_work`
+  lists every startable open ticket carrying no `project` tag, no
   `obj:OBJ-n` label and no stream that accounts for itself (`security`;
   recurring instances, whose template holds the why) — so a sweeping agent
   starts from a list instead of reading the queue. It judges nothing further:
@@ -932,17 +835,16 @@ Pinned releases accept both the historical three-component layout and C1's one
   is the sweeper's call from a roadmap Helmo deliberately cannot see. The
   finding clears the moment the ticket is tagged, labelled, held, returned to
   the human, blocked or gated.
-  Ready and Blocked are the queue's reading, not a second one (H-2321): a
+  Ready and Blocked are the queue's reading, not a second one: a
   ticket is offered only when no open blocker, no future `not_before` and no
   active capacity hold stands in front of it — and a hold is lifted only by a
   bounded release that has not expired, exactly as `store.ts` tests it at the
   queue and at the claim. Held work falls to Blocked carrying its reason as a
-  badge: withheld, not hidden. Reading the hold differently here (Ready did
-  not test it at all) drew H-1817 as ready while every agent queue correctly
-  withheld it, and Arthur read that gap as a fleet ignoring its backlog.
+  badge: withheld, not hidden. Applying the same check prevents the dashboard
+  from offering work that the queue withholds.
   `test/view-ready.test.ts` drives the whole page across indefinite holds,
   live and expired releases, date gates, dependencies and sittings.
-  The same three gates decide "Awaiting you" (H-202). A sitting standing behind
+  The same three gates decide "Awaiting you". A sitting standing behind
   one is drawn under Blocked, where the badge order puts the impediment first
   and the sitting last as `🪑 then a sitting`, with its line retained inside the
   row. It is also what stops a held sitting vanishing: it was excluded from the
@@ -955,7 +857,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   option letters, question fingerprints, and the bounded terminal tail.
   `view.ts` owns the only reading. The estate shell frames that HTML whole at
   `/s/helmo-view/` and embeds its `?section=awaiting` section on the landing;
-  it does not fetch, redraw, or interpret Helmo tickets (H-1066). The same
+  it does not fetch, redraw, or interpret Helmo tickets. The same
   question renderer, per-boot answer nonce, relative ratification route,
   refresh behavior, and CSS therefore serve both places.
   The section's body and hero expose `data-count`; while framed, it posts
@@ -963,7 +865,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   parent, and tracks later disclosure/refresh height changes with a
   `ResizeObserver`. The shell sizes the iframe from that contract and never
   reads ticket markup.
-  This page is phone-first (H-880): every row must survive 390px, and an
+  This page is phone-first: every row must survive 390px, and an
   explicit `.light` or `.dark` class wins over the system preference so the
   shell keeps an embedded page in theme. `npm run smoke` in the estate repo
   drives this page and the other products at 390px in both themes. Run it
@@ -972,7 +874,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   `:root { overflow-wrap: anywhere; }` lets any of them break — declared once
   rather than per selector, because three selectors had it and `.situation` did
   not, and one path in a phone-width column dragged the whole document to
-  420px (H-1176). Anything that must stay on one line says
+  420px. Anything that must stay on one line says
   `white-space: nowrap`, which still wins. `view-responsive.test.ts` asserts
   the rule directly: the estate smoke only sees the defect while some live
   ticket happens to carry a long path.
@@ -984,29 +886,12 @@ Pinned releases accept both the historical three-component layout and C1's one
   and render budget with no subresource at all, no declared width wider than
   the narrowest viewport it can apply at, and an accessibility pass over the
   served markup plus WCAG contrast for the inks Helmo composes on the surfaces
-  it draws them on. It found six dead links on the live dashboard: the
-  grooming strip names tickets the hygiene sweep found anywhere in the store,
-  and the current record draws only the newest `CLOSED_TAIL` closed, so a
-  finding against an older closed ticket linked to a row that was not on the
-  page. `groomStrip` now takes the set this document actually drew and sends
-  the rest to `?whole=1#H-n`.
-  Its budget was measured on a record at least as heavy as a deployed one:
-  `test/support/served-record.ts` seeds 244 rows to the shape of a real store —
-  body lengths, an evidence tail that reaches 118 items on one ticket,
-  64-character digests, and since H-2968 a `role` on every evidence item —
-  against the numbers in `src/floor.ts`'s `REAL_RECORD`, warming each document
-  once and requiring the slowest of three bounded warm renders' in-process CPU
-  time to meet the 600 ms budget.
-  **What runs that fixture, and what still does not.**
-  `test/view-release-floor.test.ts` and `test/view-viewport-render.test.ts`
-  were deleted with the old server-rendered view in H-2939 (helmo@218e5fc),
-  which left `FLOOR`'s HTML budget declared rather than checked — and the
-  service then shipped a 15,210,873-byte Work document against a 4,200,000
-  ceiling, 3.62× it, with nothing able to go red. `scripts/live-floor.mjs`
-  read `FLOOR` against a deployed origin but threw in `renderMs` before it
-  measured: no route emits a `helmo-render` Server-Timing header any more.
-  H-1400 rebuilt it for the JSON (see Commands); the HTML checks it ran went
-  with the view they read.
+  it draws them on. Findings can reference rows outside the bounded archive.
+  `groomStrip` checks which rows the document drew and links omitted rows
+  to `?whole=1#H-n`.
+  The synthetic fixture in `test/support/served-record.ts` models a
+  bounded archive with long bodies, deep evidence lists, and digests.
+  The current runner measures JSON responses instead of rendered HTML.
   `test/api-floor.test.ts` is the runner for the surface that replaced the
   view: `API_FLOOR` and `overApiBudget` against the served JSON on stores of
   1,000 and 10,000 closed tickets, built by `seedCapacityRecord` plus
@@ -1014,39 +899,28 @@ Pinned releases accept both the historical three-component layout and C1's one
   absolute ceiling — a document that costs more on a bigger store is carrying
   the store, which is the defect that got through. Still unchecked and named
   so: `FLOOR.RENDER_MS` (nothing emits the timing) and the HTML link/markup
-  and contrast axes on the SPA shell. Restoring a
-  render-timing header is observation the product does not currently emit and
-  sits beside R-32's paused tracing, so it was not done here.
-  The budget it shipped with before did none of that: 300,000 bytes asserted over 80
-  one-line tickets while the record it was shipped against served 2,718,020,
-  nine times the ceiling, green the whole time (H-202).
+  render-timing header requires instrumentation not currently emitted. Use
+  realistically weighted fixtures before drawing conclusions from a byte ceiling.
   Nothing in that file opens a browser, so it cannot measure real geometry or
   paint; `packages/shell/scripts/verify-ui.mjs` and `scripts/live-floor.mjs`
   do, the latter against a deployed service. See Commands.
   Budget three minutes for the file and expect no case under a second: one
   read of the 10,000-ticket store costs ~2.5s because every read of the
   archive route is a whole-store query, which is why each case declares
-  `600_000` rather than sitting on the repo's 15s floor (H-3913).
-- Evidence ref form (H-95): commit = `repo@sha` (`crew@24e8003`), one commit
-  per item; file = absolute or `repo:relative/path`, never bare-relative; url
-  as-is; other/draft free text. Prose belongs in the item's `note`. The point
-  is legibility, not parsing — Arthur's ruling (H-4, cancelled 2026-08-15) is
-  that evidence exists for documentation and to make the closing agent ask
-  "is this complete?", NOT to catch dishonesty, so there is no verifier and a
-  ref that later dangles is not a defect. Evidence is a point-in-time receipt.
-  The 08-06 corpus audit is archival; do not retrofit it (its rename map is in
-  crew/agents/mason/workspace/h4-evidence-audit-20260806.md).
-- Evidence `role` (R-42 I5, H-2968): an optional `result` | `supporting` |
+  `600_000` rather than sitting on the repo's 15s floor.
+- Evidence refs use one commit per item (`sample@24e8003`), an absolute
+  or repository-relative file reference (`sample:docs/result.md`), or a URL.
+  Other and draft refs accept free text. Add explanation in `note`. Evidence
+  records what was available at the time and is not automatically reverified.
+- Evidence `role`: an optional `result` | `supporting` |
   `review` saying what an item is FOR, independent of `kind`. Guarded in
   `store.ts` as well as the zod enum, because the CLI and in-process callers
-  never pass the tool boundary and the column is JSON — which is how
-  `kind: "test"` (H-884) got into the personal store and stayed. Nothing is
-  back-filled: all 19,956 existing items are deliberately unstated, and the
+  never pass the tool boundary and the column is JSON — which may contain older values. No roles are backfilled, and the
   read path must treat an absent role as "purpose not recorded" rather than
-  "no result". Contract: `crew:projects/r39/RESULT-ROLE-CONTRACT.md`.
+  "no result".
 - `types.ts` — the shared vocabulary (statuses, blast radii, confidence,
   evidence roles).
-- `install.ts` — which installation this process is (H-2472). All four entry
+- `install.ts` — which installation this process is. All four entry
   points resolve it here rather than each reading `HELMO_DB` on its own, so
   they cannot disagree about the target. `HELMO_HOME` names the installation
   and `HELMO_DB` names its store; either one alone determines the other, so a
@@ -1055,8 +929,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   candidates — a silent precedence rule is the bug, and an inherited value
   quietly beating an explicit one is the worst case. The installation's NAME is
   not a registry: `REV_LABEL` is the identity rev's supervisor derives from its
-  own home and writes into the service environment (rev:src/service.ts,
-  H-2452), so everything Rev spawns agrees for free; `HELMO_LABEL` overrides it
+  own home and writes into the service environment. All child processes inherit it. `HELMO_LABEL` overrides it
   for a Helmo standing without Rev; failing both it is derived from Helmo's own
   home by the same rule, keyed on the password database rather than on a `$HOME`
   the installation itself could have written. `requireInstallation(env, report, requested)`
@@ -1066,7 +939,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   Resolution verifies the Rev/Helmo/Roadmap commit set against `RELEASE.json`
   and that this process runs from the selected Helmo directory; a mixed set or
   shared-checkout fallback refuses before the store is opened.
-  H-2474 adds the naming discipline on top. Every entry point says which
+  Every entry point says which
   installation it is about: the CLI puts `installation` IN each result object
   and in each `{error}` refusal (a caller reading the fields it asked for is
   unaffected by one more), the view and remote surface print
@@ -1075,17 +948,17 @@ Pinned releases accept both the historical three-component layout and C1's one
   <name|home|db>` ASSERTS that target — on any CLI command, and on argv for the
   three surfaces a service definition starts. It cannot redirect: a value
   disagreeing with the environment refuses before the store is opened (opening
-  one migrates it, H-134), naming both candidates, and `HELMO_HOME`/`HELMO_DB`
+  one migrates it), naming both candidates, and `HELMO_HOME`/`HELMO_DB`
   remain the only things that move the target. The check lives inside
   `requireInstallation` so no entry point can resolve a target and forget to
   verify it; a bare `--installation` refuses rather than reading as absent
-  (H-1782).
-- `reference.ts` — which installation a RECORD came from (H-2502), the inbound
-  direction of the same question. Ids are minted per installation, so `H-267`
+ .
+- `reference.ts` — which installation a RECORD came from, the inbound
+  direction of the same question. IDs are minted per installation, so `H-42`
   exists in both and means two unrelated records: a reference an agent copied
   out of A used to resolve against B and answer, confidently, with the wrong
   ticket. Nothing was malformed — the id is the shape ids have, and B really
-  does have one. The spelling is `H-267@dev.helmo.b`, split at the FIRST `@` so
+  does have one. The spelling is `H-17@dev.helmo.b`, split at the FIRST `@` so
   the qualifier takes the same three words `--installation` does (label, home,
   store path) through the shared `namesInstallation()`, and asserts the same
   way: `localRecordRef()` refuses a reference naming another installation
@@ -1102,12 +975,10 @@ Pinned releases accept both the historical three-component layout and C1's one
   surface lands in an agent's context on every call; `helmo_get_ticket` adds
   `ref`, the qualified spelling, alongside the bare `id`. The DASHBOARD is
   deliberately untouched: `ref()`'s documented promise is that the id and
-  nothing else reaches the clipboard (H-2428), and a bare id is what the human
+  nothing else reaches the clipboard, and a bare id is what the human
   with one installation wants to paste.
-- `build.ts` — which BUILD this process is running (H-2490), the other half of
-  the same question. Never read the answer off the artifact: `dist` is
-  gitignored and nobody rebuilds it on restart, so on 2026-09-30 the sha beside
-  the code was eight minutes younger than the dashboard serving it (H-2432).
+- `build.ts` — which BUILD this process is running, the other half of
+  the same question. A rebuilt artifact may differ from what a process loaded.
   Each process takes ONE snapshot of its own code directory at startup
   (`loaded()`, warmed by every long-lived entry point before it serves) and
   every report compares that against the directory read fresh: `verified`,
@@ -1122,8 +993,8 @@ Pinned releases accept both the historical three-component layout and C1's one
   `postbuild`, so `npm run build` stamps with no second step to forget; a dirty
   tree is recorded, not refused, and `--check` fails a stamp older than the
   code beside it. The stamp travels WITH the artifact because a central file
-  keyed by repo name cannot describe two installations of one repo (H-2435),
-  and crew:tools/estate/builds.mjs prefers it over the deploy record. Rev's
+  keyed by repo name cannot describe two installations of one repo,
+  and the installation-side tooling prefers it over the deploy record. Rev's
   half that does NOT port is the RUNNING marker: `rev status` is one process
   answering for another, while every Helmo surface answers for itself — so the
   reading lives in module memory for the life of the process, which is exactly
@@ -1132,18 +1003,17 @@ Pinned releases accept both the historical three-component layout and C1's one
   every CLI result and refusal), and by the dashboard footer, which re-reads
   per render because a view that stays up across a rebuild is precisely the
   process whose answer changes.
-- `schedule.ts` — recurring-ticket schedules (H-22): 'every N<m|h|d>' or 5-field
+- `schedule.ts` — recurring-ticket schedules: 'every N<m|h|d>' or 5-field
   cron, UTC. A ticket with `schedule` set is a TEMPLATE — standing work, never
   ready itself. Instances spawn lazily on ticket-list reads (the read path is
   the clock; no daemon), linked via parent dep, actor `helmo-scheduler`.
   Instances inherit an explicit template assignee; otherwise the workstream
   seat routes them, and a stream without either leaves them unassigned.
-  Skip-if-in-motion, checked and inserted in ONE immediate transaction (two
-  readers spawned twins, H-169); after downtime only the latest missed slot
+  Skip-if-in-motion is checked and inserted in one immediate transaction.
+  After downtime only the latest missed slot
   spawns. An instance in_progress, awaiting_human, or carrying a human answer
   blocks the next slot; a plain open instance nobody started is superseded
-  (cancelled by the scheduler) when the next slot comes due — before H-618 it
-  silently stalled the schedule for as long as it sat unworked.
+  (canceled by the scheduler) when the next slot comes due.
 
 ## Commands
 
@@ -1196,9 +1066,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   red reading under heavy host load is re-read before it is believed; it is
   set for a read gone quadratic, not for a 2× slip (`LIVE_FLOOR` says what it
   was measured over). `test/live-floor.test.ts` runs the script against stub
-  services that carry the store, read slowly, or fail, and each goes red
-  (H-1400). It replaced an HTML floor over the server-rendered view deleted
-  in H-2939, which had thrown before measuring anything since.
+  services that carry the store, read slowly, or fail, and each goes red.
 - `npm run smoke` drives a create → claim → return → answer lifecycle with
   different truthful fixture actors, asserts every state and event, then
   proves a rejected CLI operation exits nonzero. It always uses a fresh temp
@@ -1213,12 +1081,12 @@ Pinned releases accept both the historical three-component layout and C1's one
   and setting both to disagree is refused (`install.ts`). Agent identity comes
   from `HELMO_ACTOR` env (JSON) for loops; the interactive user-scope env is
   deliberately name+kind only, so interactive writes must pass a truthful
-  per-call `actor` override (name, model, harness version) or be rejected (H-3).
+  per-call `actor` override (name, model, harness version) or be rejected.
   The two compose rather than replace (`writingActor` in types.ts, used by both
   the MCP and CLI paths): identity is the caller's to state, but the `session`
   stamp comes from the env, because it says which PROCESS is writing and no
   agent can know its own. An override that stripped it wedged a loop for 24h
-  against its own finished claim (H-687).
+  against its own finished claim.
 
 ## Invariants that bite
 
@@ -1227,10 +1095,10 @@ Pinned releases accept both the historical three-component layout and C1's one
 - `blocks` deps point FROM the waiting ticket TO its prerequisite.
 - Done-without-evidence is accepted but flagged — keep it that way; the flag
   is the feature.
-- Every ticket says what accounts for it (H-1126): a `project` tag when it
+- Every ticket says what accounts for it: a `project` tag when it
   belongs to a named project, an `obj:OBJ-n` label when it serves a charter
   objective directly, or one of three `acct:` labels for the third category —
-  `acct:direction`, `acct:security`, `acct:estate` (H-1166). That set is
+  `acct:direction`, `acct:security`, `acct:estate`. That set is
   closed: an unrecognised `acct:` spelling accounts for nothing, which is the
   point — a category a reader can check beats prose the sweep cannot read. The
   label names the category; the body still names the reason. This is a
@@ -1244,7 +1112,7 @@ Pinned releases accept both the historical three-component layout and C1's one
 - Tool-description changes deploy on the next session spawn (loops get them
   immediately; running sessions keep the old text).
 - A return carries an issue and a recommendation; options are OPTIONAL, and
-  when present there are two or three of them (H-939). Requiring them is what
+  when present there are two or three of them. Requiring them is what
   the store used to do, and it bought a meeting full of manufactured
   alternatives — an asker whose recommendation stood on its own still had to
   name a second course to satisfy the schema. Anything that reads a question
@@ -1255,34 +1123,28 @@ Pinned releases accept both the historical three-component layout and C1's one
   dashboard. Questions written before the cap can still hold four; readers
   letter what they are given rather than refusing to draw it.
 - `returnToHuman` refuses a return whose ask the human has already answered on
-  that ticket (H-2126): `answeredAsks` walks the log pairing each `answered`
+  that ticket: `answeredAsks` walks the log pairing each `answered`
   event with the `returned` one before it, and a matching
   `questionFingerprint` throws with the answer quoted, so the caller needs no
   second read to act on it. The check is inside the write transaction for the
-  same reason `answerTicket`'s is (H-1053) — the answer can land between a
-  caller's read and its write, which is exactly the observed shape: on H-2099
-  one live session returned a question, had it answered 35 seconds later, and
-  returned the byte-identical ask again. Any previously answered ask counts,
-  not just the last, and the scope is one ticket — the same words on other work
-  are a new question. It is the store-side answer to the family H-1570 started:
-  that one was fixed by teaching an agent to read `last_answer` before
-  returning, which binds only the agent taught — a refusal binds every caller.
+  same reason the answer path is: another actor could answer between a read
+  and a write. The check includes any previous matching answer on the ticket.
   It cannot wedge a ticket: a situation that accounts for the answer is a
   different fingerprint.
-  H-390 (narrowed by H-994) carries the same refusal to connected work:
+  The same refusal applies to connected work:
   parent/source/related tickets and tickets cited by id in the title, body,
   situation or question, but never through a qualified ref (H-n@other), which
   names another installation's ticket. There the same words still mean the
   same ask, so a sibling session replaying a decision made on its source is
   refused. Only an ask whose every field is identical, case, Unicode and
   whitespace included, matches: the same fields carry resource names, and
-  folding them merged distinct objects (H-1047); a formatting-only repeat
+  folding them merged distinct objects; a formatting-only repeat
   reaching the human is the accepted cost. Only
   an original human answer counts, never an orchestrator relay; and the match
   must be the latest answer anywhere in the connected set, because a later one
   may have changed or withdrawn it. It reads no meaning from prose. Two
   earlier versions that matched actions, resources and conditions by keyword
-  suppressed asks that were not the same (H-1005, H-1040); a missed paraphrase
+  suppressed asks that were not the same; a missed paraphrase
   costs a meeting slot, a swallowed decision costs the human his say.
 - Product acceptance is opt-in and exact-ref: no completion is
   `not_requested`; a completion without a current verdict is `pending`; FAIL is
@@ -1290,8 +1152,7 @@ Pinned releases accept both the historical three-component layout and C1's one
   different release manifest gets `pending/stale_verdict`, even if the record
   still contains an accepted older candidate.
 - A completion may carry the owner's own `owner_assurance`, for the offer no
-  independent reviewer can judge because the standing reviewer role was retired
-  (H-3895, contract §2.7). It reads as a fourth state, `owner_assured`, and
+  independent reviewer has judged. It reads as a fourth state, `owner_assured`, and
   deliberately never as `accepted`: every reader keyed on `accepted` means
   "somebody other than the author judged this" and still refuses, so a gate
   that honours an assurance says so in its own code. Any verdict against the
@@ -1302,19 +1163,17 @@ Pinned releases accept both the historical three-component layout and C1's one
   `checks` or `direction` fields are missing. The store cannot establish that
   the checks were run; it makes the claim explicit and attributed, and the
   enforceable half stays in the publication gate that re-runs the scanners.
-- A completion carries a verdict SET, not its newest verdict (H-2432, R-39 A1,
-  crew `projects/r39/VERDICT-SET-CONTRACT.md` §2). Within one completion a
+- A completion carries a verdict set. Within one completion a
   reviewer's latest verdict is theirs and replaces their own earlier one;
   aggregation then runs across reviewers, and the strictest governs. A FAIL is
   cleared only by a new completion — no later PASS on the same refs can clear
   it, which is exactly the overwrite this replaced. Disagreement reports as the
   distinct reason `contested`, and `verdicts[]` carries the whole set; the
   singular `verdict` still names the one that governs, so readers written
-  before the set keep working. This was not theoretical: on H-94 a PASS landed
-  557 ms after a FAIL and the release path saw only the PASS.
+  before the set keep working.
 - `listTickets` sorts terminal statuses last, then priority, then age — agents
   are told to open every iteration with `{assignee: <name>}`, and a first page
-  of closed tickets reads as an empty queue (H-258, then H-669). The view
+  of closed tickets reads as an empty queue. The view
   buckets by status, so it is indifferent to the key; anything new that pages
   results is not.
 - Every write transaction runs `.immediate()`, and that is load-bearing. These
@@ -1322,41 +1181,26 @@ Pinned releases accept both the historical three-component layout and C1's one
   deferred begin asks for the write lock partway through — an upgrade SQLite
   refuses with an instant SQLITE_BUSY instead of waiting, so `busy_timeout`
   never applies. Drop an `.immediate()` and concurrent writers start throwing
-  again under contention, with every non-contending test still green (H-134).
+  again under contention, with every non-contending test still green.
   The tests guarding this spawn a real second process to hold the lock, and
   they wait for that process to print `HELD` rather than sleeping a fixed span.
   A sleep is a race the harness loses under load — the write then meets no lock,
   finishes in a millisecond, and the suite reports the store broken when nothing
-  was tested at all (H-681). Any new contention test wants the same handshake.
+  was tested at all. Any new contention test wants the same handshake.
 
-## The roadmap seam (H-172)
+## The roadmap seam
 
-Four additions carried for helmo-roadmap (the sibling layer-above-the-ticket
-at ~/projects/helmo-roadmap), each independently useful to a Helmo-only user
-and together a public API commitment — resist widening past them:
+The Roadmap integration uses four public Work API features:
 
 - an optional `project` tag on tickets (create/update; '' clears), another
   grouping string alongside workstream and the join key for cost rollups;
 - a `project` filter on the ticket query;
 - an exact `project_actual` on project-filtered ticket queries: ticket count
   and stored cost total for the whole project, independent of pagination, so
-  a rollup never needs one full-record read per ticket (H-3419);
-- the standing notice — RETIRED (H-1126). It carried one hand-maintained line
-  of current priority to every queue read; Arthur's ruling at the Monday
-  retrospective 2026-09-07 is that the charter and the roadmap already say
-  that, and a copy of them drifts and then contradicts (the notice was
-  corrected as stale on 09-03). There is no writer and no response field any
-  more. The `notice` table, the replay of historical `notice_set` events and
-  `store.getNotice()` remain so a store written before this still rebuilds
-  exactly — the record is the record. What replaces it: agents take the work
-  routed to them, and whether that work is accounted for is the
-  `unaccounted_work` sweep below.
-- the workstream `goal` — RETIRED (H-1186, Arthur's ruling 2026-09-08). It
-  was the same shape as the notice one level down: free prose in a store
-  column, no owner, no cap, no review seat, read as standing instruction by
-  every agent on every queue read and written into every Rev iteration
-  prompt. H-1126 scoped it to standing streams; the one survivor (calendar)
-  duplicated its seat's profile nearly word for word. The invariant now:
+  a rollup never needs one full-record read per ticket;
+- The standing queue notice is retired. Its table and replay path remain
+  for older event logs. There is no writer or response field.
+- The workstream `goal` is retired. The invariant now:
   **steering fields carry numbers and names only** (`budget_usd`, `seat`).
   What done means for a stream lives in the seat's profile or the project
   body — capped, reviewed, owned files — never in a field. `setWorkstream`
@@ -1376,53 +1220,17 @@ always run, including in a cold clone with no sibling checkout. Missing
 sources fail instead of skipping. Explicit `ESTATE_TOKENS_CSS` and
 `ESTATE_AVATARS_SVG` overrides remain development-only options.
 
-These compatibility files do not govern the current application preset;
-`UI.md` remains the component and upgrade contract. The notes below describe
-the historical legacy adoption, not an external source dependency.
+`UI.md` governs the current application preset. The legacy Work view keeps
+its aliases at the top of `CSS` in `view.ts`. It uses the vendored theme for
+surfaces, ink, borders, radii, status colors and links. Status color always
+accompanies a text label. The text aliases are distinct from chart colors
+so they remain readable.
 
-**What was adopted, and what was not.** `view.ts` keeps every one of its own
-token names and not one of its ~90 rules changed; the aliases at the top of
-`CSS` are the whole seam, so a look ratified upstream restyles this page
-without it being touched. Adopted: surfaces (`--page`, `--surface`), the ink
-ladder, `--hairline`, and the radius ramp (`--radius-card` / `-inner` /
-`-control` are the estate's `--radius` × 1 / 0.8 / 0.6). Helmo's middle ink is
-mixed from the estate's two, since shadcn has no third step.
+The Work view uses `--ink-3` for muted text, `--link` for links and
+`--hairline` for borders. The token test checks for literal colors,
+self-referential aliases and dark-mode surface coverage.
 
-Status colours and the interactive `--link` blue were held back at first —
-shadcn's neutral base ships no status ramp, and its own `--accent` is a hover
-*surface*, not an interactive colour. The estate grew both of its own in H-771,
-so they alias like everything else now and Helmo's dark overrides for them are
-gone: the estate's ramp is themed.
-
-Two values moved in that swap, both because Helmo renders as **text** what the
-reference palette specifies as a chart mark. `--warning` was `#fab219`, 1.83:1
-on white, and it is this page's headline figure and badge ink; `--serious` was
-`#ec835a` at 2.64:1. Both take the estate's deepened light step. Colour still
-always rides with a text label, never alone.
-
-`test/estate-tokens.test.ts` now also asserts **no bare hex below the seam** —
-every colour here is a token, so a literal is a value picked against one theme
-and shown in both. Two had shipped: white on the send button, which is 3.64:1
-on the dark link blue (`--interactive-foreground` fixes it), and an amber
-falling back from a `--hot` that was defined nowhere in the file.
-
-Two collisions had to be resolved, because the vendored file lands on `:root`
-ahead of Helmo's own block: `--muted` and `--accent` exist in both with
-*different meanings* (surface vs text; hover surface vs link). Helmo's are now
-`--ink-3` and `--link`. Helmo's `--border` was folded into `--hairline` — the
-estate has one border token and the two were the same value under it.
-
-**One trap, learned adopting the same seam into the roadmap.** An alias that
-comes out self-referential (`--hairline: var(--hairline)`) is
-*guaranteed-invalid* in CSS: the property ends up with no value, every rule
-using it is dropped, and nothing goes red — the page just quietly loses all its
-borders. `test/estate-tokens.test.ts` now asserts no seam alias resolves to
-itself. The same file's prefers-color-scheme assertion was also tightened: the
-token file emits two dark blocks now (surfaces, and the crew mark hues since
-H-713), so the loose form was satisfied by the hues alone while the surfaces
-lost their dark half.
-
-## The crew avatars (R-11 H-714)
+## The crew avatars
 
 `src/estate-avatars.generated.ts` is a second vendored copy, on the same seam
 and for the same reason: core's `assets/legacy/crew-avatars.svg`, refreshed by
@@ -1447,26 +1255,19 @@ circle only for a human. Kind is *read*, never inferred from a name:
 `Store.actorKinds()` answers with the kind each name last wrote under, and the
 timeline passes the kind its own event recorded, which is better still. A name
 Helmo has never seen write gets no mark and renders as bare text; `person` is
-the fallback mark for a human with no role mark, which is why `arthur` has one
+the fallback mark for a human with no role mark, which is why `operator` has one
 and `helmo-scheduler` does not.
 
-The hue is a retrieval accelerator, not an identifier — the estate measured its
-own set and found ten members cannot have ten mutually distinguishable hues
-(H-713), so a mark must never stand without its name. That is why exactly one
-function, `actor()`, draws one, and why it takes the name it prints:
-`test/estate-avatars.test.ts` asserts there is only one `#crew-` reference in
-`view.ts` and that it sits beside `esc(name)`. `.actor { white-space: nowrap }`
-is part of the same rule, not tidiness — a mark that wrapped away from its name
-would be doing the thing the measurement says does not work.
+Color helps readers find a mark but does not identify its owner. `actor()`
+always renders the name beside the mark, and `.actor { white-space: nowrap }`
+keeps them together. The avatar test checks that the mark is not rendered alone.
 
-Marks appear in three places, and deliberately not everywhere: the in-motion
-card's holder, the timeline's actor, and the agent chain on done rows. The
-quiet rows keep their assignee as plain text. Arthur's rail on the set was "be
-measured, it could go too far".
+The in-motion holder, timeline actor and completed agent chain show marks.
+Ordinary rows show the assignee as plain text.
 
-## Copying a reference (R-42 I12, H-2428)
+## Copying a reference
 
-Arthur carries records into agent conversations by their id, so every visible
+the operator carries records into agent conversations by their id, so every visible
 id on the page has a copy control beside it. One renderer draws them all —
 `ref(id, href?)` in `view.ts` — and that is the whole mechanism: there is no
 second way to draw a `.tid`, which is what makes "any reference on screen can
@@ -1491,27 +1292,20 @@ is actually demonstrated. The roadmap ships the same control, spelled the same
 way (`helmo-roadmap/src/view.ts`); it has no browser in its toolchain, so it
 asserts the shape and leans on this repo for the behaviour.
 
-## Opening a result (R-42 I5, H-2422, H-2968, H-2969)
+## Opening a result
 
 A closed row separates three things that used to read as one evidence tail:
 what the work produced, evidence about it, and `productAcceptance()`'s release
 state.
 
-**The first version guessed, and the guess was usually wrong.** It read purpose
-off how the ref was *spelled* — every `kind: "url"` became the result, every
-commit and file became review evidence. `tools/survey-evidence-roles.mjs`
-measured what that cost on the live stores: 2,153 closed personal-estate
-tickets and 525 Good Plumb ones carried evidence and were displayed as "No
-product result linked", because what they produced was a commit or a file
-(H-2934). 221 and 296 more drew a row of identical `View result` buttons with
-nothing saying which to open.
+**Do not infer purpose from the reference kind.** A commit, file or URL can
+be the result or support it. Guessing from its spelling can hide a delivered
+result or show multiple links without explaining which one to open.
 
-Purpose is recorded now. `Evidence.role` (H-2968) is `result`, `supporting` or
+Purpose is recorded now. `Evidence.role` is `result`, `supporting` or
 `review`, independent of `kind`; `resultDisplay()` in `src/presentation.ts`
 reads it and `view.ts` serves it as `display.result` on every row; the shell's
-`Results()` draws that instead of filtering on `kind`. The contract the three
-implement is `crew:projects/r39/RESULT-ROLE-CONTRACT.md`, and its §3 table is
-the acceptance — every row of it is a test in
+`Results()` draws that instead of filtering on `kind`. Tests are in
 `test/view-result-role.test.ts` (the projection and the served document) and in
 `packages/shell/test/work-result.test.mjs` (what a reader sees).
 
@@ -1519,11 +1313,9 @@ Four things about the read path are load-bearing, and each was a defect
 somewhere before it was a rule:
 
 - **`kind` and `role` are open strings, not unions.** `evidence` is a JSON
-  column and the enums are enforced at the tool boundary, so the personal store
-  holds a `kind: "test"` written around it (H-884). An exhaustive five-value
-  switch has a real record it cannot classify. An unreadable `role` is treated
+  column that can contain values outside the tool schema. An unreadable `role` is treated
   the same way: it is listed, never promoted.
-- **Nothing is back-filled.** All 19,956 existing items predate the field, so an
+- **Nothing is back-filled.** An
   item with no `role` gets a frozen, labelled fallback — the same
   `kind === "url"` guess, marked *purpose not recorded* — and that is the only
   thing it is ever used for. It is never applied to an item that carries a
@@ -1532,10 +1324,8 @@ somewhere before it was a rule:
   the pushed-to-GitHub URL after a roled commit does not hand the button to the
   guess.
 - **The projection carries places, not copies.** `display.result` holds indices
-  into the row's own `evidence` array. The heaviest evidence list the real
-  record holds is 118 items and the whole-record document already sits at 2.7MB
-  against `floor.ts`'s 4.2MB ceiling; a second copy of every item would spend
-  that headroom on nothing the client cannot already read.
+  into the row's own `evidence` array. This avoids duplicating payloads the
+  client already has and keeps the response within the byte budget.
 - **Reachability decorates the result; it never reassigns it.** Whether a ref
   opens is a property of the device doing the looking, so the projection is the
   same answer for every reader and the shell's `target()` decides. A localhost
@@ -1545,12 +1335,10 @@ somewhere before it was a rule:
   is why the reader-facing proof server-renders rather than driving a browser —
   `verify-ui.mjs` always looks from loopback, where case 6(b) cannot happen.
 
-## What got done, in the past 24 hours (R-44, H-2951, H-3088)
+## What got done, in the past 24 hours
 
-Arthur's complaint was that a `done` status is not an account of anything: the
-record said a ticket ended, and he had to open the body and infer what came out
-of it. So completing ordinary work now records what it produced, in the
-author's own words, and the Overview card reads them back.
+A done status says the ticket ended, not what it produced. Completing ordinary
+work records an authored result, which the Overview card reads back.
 
 `completion_account` on a ticket is `{category, summary, author, recorded_at}`.
 The caller supplies only the first two; Helmo stamps the author from the
@@ -1577,9 +1365,9 @@ the CLI and in-process callers never pass that boundary:
   second call). Cancelling requires none — abandoned work produced nothing.
 - **A human's own answer resolving a ticket as done stays valid without one**,
   and is displayed as missing. Requiring one there would mean an agent writing
-  a sentence in Arthur's name about work he resolved himself. It is also the
+  a sentence in the operator's name about work he resolved himself. It is also the
   only remaining way to produce an account-less `done` record, which is why
-  `verify-ui.mjs` seeds one: every legacy row in the live store reads that way.
+  `verify-ui.mjs` seeds one to exercise missing accounts in the current view.
 - **A correction is accepted on a terminal ticket**, alongside note and
   evidence. It replaces the materialized account and the event log retains
   both readings; everything else about a closed ticket still refuses.
@@ -1607,35 +1395,33 @@ outcome identity strongly enough to merge them. A roll-up needs an explicit
 durable outcome id, and this widget must not invent one.
 
 `seatWork()` beside it answers a different question for Overview's condensed
-roster (R-44 H-3091): what each agent is holding RIGHT NOW, keyed by assignee.
+roster: what each agent is holding RIGHT NOW, keyed by assignee.
 Only `in_progress` with a name on it counts. Reserved work is work handed to a
 seat and open work in its workstream is work it might take next; reading either
 as current work is how a glance view starts saying an idle agent is busy. The
 map is prototype-free, so a seat named for an inherited property cannot answer
-for one that holds nothing (H-3004). The runtime joins it to its own session
-states — it cannot read this store (R-47 C1), so `serve.js` passes this map in.
+for one that holds nothing. The runtime joins it to its own session
+states — it cannot read this store, so `serve.js` passes this map in.
 Proof: `test/seat-work.test.ts`, driven through the store's real claim
 transition rather than hand-set fields.
 
-The contract is `crew:projects/r39/RECENT-RESULTS-CONTRACT.md`; its §4 sample
-is `test/recent-results.test.ts` (window, rows, and the account through the
+See `test/recent-results.test.ts` (window, rows, and the account through the
 store, MCP and CLI paths) and `packages/shell/test/recent-results.test.mjs`
 (what a reader sees). Both themes and the accessibility audit come from
 `verify-ui.mjs`, which already walks Overview at three widths.
 
-## Tokens, completions and requests over time (R-44 H-3090)
+## Tokens, completions and requests over time
 
 `activityEvents()` in `src/store.ts` reads the record; `teamActivity()` in
 `src/presentation.ts` buckets it; `activitySnapshot()` in `src/view.ts` fixes
 the instant and the zone, and `packages/cli/bin/serve.js` joins it onto
-Overview. The contract is
-`crew:projects/r39/TEAM-ACTIVITY-CONTRACT.md`.
+Overview.
 
 **Three sources, and two of them have a path a partial reading would miss.**
 
 | Series | Read from | Watch for |
 | --- | --- | --- |
-| Tokens reported | `$.tokens` on **every** event type | an agent's own figure rides on its `updated` event; a harness's metered figure arrives later as `spend`. Reading one event type shows a fraction of the week. Deltas are signed: a meter nets out the self-report (H-57) |
+| Tokens reported | `$.tokens` on **every** event type | an agent's own figure rides on its `updated` event; a harness's metered figure arrives later as `spend`. Reading one event type shows a fraction of the week. Deltas are signed: a meter nets out the self-report |
 | Tickets completed | the ticket's current `closed_at` | read off the ticket exactly as `recentResults` reads it, so the chart and the results card cannot disagree |
 | New requests for you | `returned` events, `needs_human` in a `created` payload or an `updated` diff, **and** `release_handoff_recorded` | the release handoff sets the marker in its own transaction and writes no diff for it, so the three obvious paths undercount every release sitting |
 
@@ -1669,11 +1455,8 @@ invariant worth keeping is that the buckets partition
 through a 25-hour London day and a 23-hour New York one.
 
 Overview takes this reading every fifteen seconds, so it is indexed rather
-than scanned: `idx_events_ts` was added with it. Measured on the personal
-record (25,073 events, 3,123 tickets) the two windowed event queries ran
-65–110ms as full scans and 15–17ms against the index, which built in 14ms. What
-remains is reading and `json_extract`ing the payloads inside the window, which
-is the work itself.
+than scanned with `idx_events_ts`. The index limits the scan to the requested
+window, whose matching payloads still need to be parsed.
 
 Unknown is not zero: a bucket that ends at or before this store's first event
 and holds nothing carries `before_record` and is drawn as a gap. It is marked
@@ -1688,22 +1471,12 @@ numbers table). The BARS are proved only in `verify-ui.mjs`: the chart
 container measures itself, so a server-rendered proof sees an empty div. That
 run also seeds a record spread over time — the product's own events, moved in
 time on a second connection, because nothing here can write a backdated event.
-The band it asserts on exists only while that seed's OWN record begins inside
-the week: a fixed `2026-10-12` stamp on the fixture's incident became its
-oldest event, put the start of the record before the window, and reddened the
-week assertion nine days after it was written (H-3343). Every dated seed there
-is now relative to `now`, and the seed checks its own oldest instant against
-the instant it means the record to begin.
+The coverage band appears only when the seeded record starts inside the week.
+Generate all fixture timestamps relative to `now` and check the oldest one.
 
-## Reading a title (R-42 I4, H-2476)
+## Reading a title
 
-I4 asked for "plain human titles" and left one question open: does that need a
-separate stored human-summary field? Measured over 400 real titles, no. Not one
-needed translating — `createTicket`'s contract asks for plain human terms and
-writers comply. What they have is length: median 78 characters, p90 112, max
-145, all drawn at one weight, so scanning a queue meant reading a paragraph per
-row. Nearly half already carried the handle their writer intended, ahead of a
-`: ` or an em dash, and the page was throwing it away at paint.
+Give long titles scan-friendly presentation without adding a stored summary.
 
 `title(text, cls)` splits there and draws the lead at the title's weight with
 the remainder in `.tdetail`. It is presentation and nothing else: no stored
@@ -1715,25 +1488,17 @@ page.
 
 The lead is capped at 48 characters so a split only ever promotes a short
 handle rather than the first half of a sentence, and the remainder must reach
-12 characters to be worth quieting. Separators are the colon and the two
-dashes, which is what the store actually writes (171 colons, 17 em dashes, no
-other form in 400); a spaced hyphen is deliberately excluded, because a stray
-hyphen splitting a title is worse than a long title drawn flat.
+12 characters to be worth quieting. The separators are a colon or an en or
+em dash. A spaced hyphen is not a separator.
 
 Both spans are inert and sit inside the row's existing `.rtoggle` button, so
-this adds nothing interactive and cannot bring back `nested-interactive`
-(H-2447). `helmo-roadmap/src/view.ts` carries the same rule for project titles
+this adds nothing interactive and cannot bring back `nested-interactive`. `helmo-roadmap/src/view.ts` carries the same rule for project titles
 and proves it the same way.
 
-## A ticket's history is a bounded page (R-58, H-3897)
+## A ticket's history is a bounded page
 
-The event log is append-only and unbounded, and for a long time every surface
-served all of it. On the record that found the defect — measured in `~/.helmo`
-on 2026-11-03 — that is 31,870 events, one ticket (H-3582) holding 132 of them
-across 12,020,662 bytes, and a single `updated` event of 476,798 bytes. Above
-a host-owned size a tool result does not arrive truncated; it arrives as a
-FAILED TOOL CALL with no preview, so agents fell back to shell excerpts of a
-saved file and read whatever the first few thousand characters happened to be.
+The append-only event log can outgrow a host tool-response limit. Page it
+without dropping events.
 
 `store.getEventPage(id, {cursor, limit})` is the one reader all four served
 surfaces go through — `helmo_get_ticket` (`format: "history"`), `helmo work
@@ -1752,9 +1517,7 @@ Three properties, each measured rather than asserted:
   reader that loses the tail loses the obligations recorded since, and keeps
   the opening it does not need.
 - **Bounded in bytes, not just in count.** `EVENT_PAGE` 20 and
-  `EVENT_PAGE_BYTES` 24,000, with every number in `presentation.ts` carrying
-  the measurement it came from. A count cannot bound bytes when p50 is 511
-  bytes and the max is 476,971.
+  `EVENT_PAGE_BYTES` 24,000. A count cannot bound the response because event sizes vary.
 - **Nothing silently lost.** A value that does not fit is replaced in place by
   `{elided: true, path, bytes, sha256, head, read, items?}` and listed in
   `history_reading.elided`. Keys are never touched, so which fields an
@@ -1762,48 +1525,29 @@ Three properties, each measured rather than asserted:
   command that prints the value whole, on stdout where no response budget
   applies, and `sha256` lets the caller prove it got that value.
 
-`boundEvent` runs two passes and the second is the one that holds the budget.
-The first is the standing per-string cap (`EVENT_VALUE_BYTES` 10,000, above
-the longest note the record holds at 8,284, so it never touches the field a
-reader came for). The second runs only when an event is still over on its own
-and takes the **smallest** subtree that brings it inside — ascending, not
-greedy-largest, so the reader keeps everything beside it. Both halves were
-found by measurement: a first version capped only strings and let a
-63,518-byte event through, because its `diffs.evidence` was 61,068 bytes of
-individually small items; a greedy version then withheld the whole `diffs`,
-losing which fields changed for nothing.
+`boundEvent` runs two passes. The first is the per-string cap
+(`EVENT_VALUE_BYTES`, 10,000 bytes). If the event is still too large,
+the second pass elides small subtrees first and preserves unrelated sibling
+fields. A list of individually short evidence items can exceed the event
+budget even when no single string needs elision.
 
-`history_reading.bytes` IS what the page serializes to, brackets and commas
-included — a test asserts it against `JSON.stringify`. `over_budget` names any
-event returned despite not fitting even with everything elidable withheld;
-that happens when the weight is many values each too small to be worth a
-marker, and the page says so rather than hiding it. The first event of a page
-is admitted regardless of budget, because a walk that cannot advance past one
-large event is a worse failure than a page that is honest about being over.
+`history_reading.bytes` counts the entire serialized page. `over_budget`
+marks an event that remains too large after all eligible elisions. The
+first event is always admitted so pagination can advance.
 
 Proof, and what it does not cover:
 
 - `test/history-page.test.ts` — the contract: order, the walk, the budget,
   elision, retrieval, concurrent growth.
-- `test/history-surfaces.test.ts` — the four surfaces agreeing, on a replay of
-  H-3582's measured profile.
-- A sweep of a `.backup` copy of the live record: 3,943 tickets, 31,697
-  events, largest page 23,999 of 24,000, zero pages over budget, zero events
-  lost, duplicated or unreachable.
-- The state half is below; `test/history-surfaces.test.ts` now asserts that a
-  whole `history` read — state and log together — fits inside the one ceiling
-  that was ever observed to serve.
+- `test/history-surfaces.test.ts` checks that the four surfaces agree and that
+  state and history together fit the response ceiling.
 
 Compatibility for callers outside this repo is the table in
 [COMPATIBILITY.md](../../COMPATIBILITY.md).
 
-## A ticket's state is bounded, and `brief` is where the authority is (R-58, H-3897)
+## A ticket's state is bounded, and `brief` is where the authority is
 
-Bounding the log fixed the smaller half. Measured over a `.backup` copy of the
-record on 2026-11-03: of 162 observed spills, **145 and 75.2% of their bytes
-were the ticket's own state**, not its history. 3,945 tickets; state p50 4,338
-bytes, p95 14,491, p99 32,629, max 272,387. Of the 19 MB that is, 11.4 MB is
-`body`, 3.3 MB `evidence`, 2.1 MB `product_acceptance`.
+Individual ticket fields can also exceed the response budget.
 
 `store.getTicketState(id, extras, {body_cursor, body_limit})` is the one
 reader all four surfaces go through, for the reason `getEventPage` is:
@@ -1822,9 +1566,8 @@ head, read}` marker the history page uses. `boundPayload` is that one rule,
 shared: `boundEvent` is now a thin wrapper that adds the event's own frame to
 the measurement and its own retrieval route.
 
-**What neither of those answers is which end of a 236 KB body is the truth,
-and nothing in the presentation layer decides it.** The first page is a
-commission that may be a year stale; the last is a progress note with none of
+**The presentation layer does not decide which part of a long body is current.**
+The first page is a commission that may be a year stale; the last is a progress note with none of
 the obligations it was written under. Picking either makes an excerpt into
 authority by accident, which this ticket explicitly forbids. So there is a
 `brief`: an AUTHORED current record — objective, live obligations and
@@ -1849,39 +1592,19 @@ bounded. A reader that gets a brief got all of it.
   truncated, and is refused on a terminal ticket: a closed ticket has no live
   obligations.
 
-Budgets, each carrying its measurement in `presentation.ts`: `BODY_PAGE_BYTES`
-12,000, set against a non-body state of p95 8,114 so 95% of reads are
-untouched. `STATE_VALUE_BYTES` 10,000, above the longest string the record
-holds (8,316, a `product_acceptance.completion.note`), so the cap never
-touches a field a reader came for. `STATE_BYTES` 20,000 for a state-only read.
+Response budgets are defined in the projection. A body page is capped at 12,000 bytes. `STATE_VALUE_BYTES` 10,000 for an individual state value. `STATE_BYTES` 20,000 for a state-only read.
 `RESPONSE_BYTES` 40,000 for the budgeted parts of a response carrying both
 halves, divided between them by `eventBudget`.
 
-### Three wrong answers, and why the invariant is a measurement
+### Measure the served response
 
-This is the part worth reading before changing any of those numbers, because
-each figure below looked right and was wrong on the real record.
+State, history, reading metadata and the response envelope all consume the
+same budget. Keep the metadata index compact. The digest, opening and read
+command remain at the withheld field rather than being duplicated in the index.
 
-1. **Two independent budgets.** 20,000 state plus 24,000 log is 44,000, under
-   the 46,695-byte largest result ever observed served inline — and two of the
-   seven heaviest tickets still came back over, because neither budget counted
-   the two READINGS or the envelope.
-2. **Readings carrying whole markers.** `history_reading.elided` held full
-   copies of markers already in place inside the events: 10,712 bytes on the
-   heaviest ticket, 17 duplicates. Both readings now carry an `ElidedIndex` —
-   path, bytes, and which event — and the marker with the digest, opening and
-   read command stays in place where the value was, which is the only copy.
-3. **Headroom for the rest.** Dropping to 40,000 with 6,695 of headroom still
-   left ten responses over, because the log's own reading cannot be predicted
-   from a constant — it has one entry per withheld value, so its size depends
-   on the page just built, and it reached 11,413 bytes.
-
-So nothing is reasoned about any more. `getTicketReading` MEASURES what it is
-about to return, log reading included, and trims the page until it is under a
-ceiling **the caller names**. And the caller that matters names it from its own
-text: `envelope` serializes with `JSON.stringify(body, null, 1)`, and that one
-space of indentation was 8,881 bytes on the heaviest response — a response the
-store measured as inside its budget and the host received 2,186 bytes over.
+`getTicketReading` measures the log and its reading metadata and trims
+to the caller's ceiling. The MCP envelope uses `JSON.stringify(body, null, 1)`,
+so indentation can make a response larger than the compact store reading.
 `helmo_get_ticket` now measures its own serialized envelope and lowers the
 store's ceiling by the inflation it finds. The CLI and the dashboard route pass
 no ceiling: neither has a host size limit, and stdout and a browser fetch are
@@ -1905,53 +1628,29 @@ Proof:
   multi-byte boundaries, line breaks, the tail cursor, where the authority is,
   every brief ceiling, the replaced-brief audit trail, elision and retrieval,
   and the four surfaces agreeing.
-- A sweep of a `.backup` copy of the live record through
-  `getTicketState`: 3,945 tickets, 4,092 body pages, 71 tickets needing more
-  than one page, 223 values withheld and refetched against their digests,
-  largest state served 19,990 of 20,000, **zero** pages over budget and
-  **zero** bodies that failed to reassemble byte for byte.
-- And the figure the budgets could not give — every ticket of that copy through
-  the MCP tool in BOTH formats, measured on the response text an agent
-  receives: 7,890 responses, state p50 5,260 bytes and worst 22,349, history
-  p50 12,689 and worst 42,071, **zero at or over the 46,695 ceiling**, 4,624
-  bytes of margin at the worst. Before the three corrections above, ten were
-  over, the worst by 2,186 bytes.
 - `state_reading.bytes` IS what the state serializes to, asserted against
   `JSON.stringify`.
 
 **Not covered, stated plainly.** The `/api/v1/work` list snapshot is a
 different document with its own bounding (`recordTickets`, `ARCHIVE_PAGE`) and
-still spreads whole bodies into its rows; that is R-52's query scaling, not
+still spreads whole bodies into its rows, a query-scaling concern, not
 this contract, and the dashboard's row view reads it. And `deps` on the detail
 route stays outside the state budget: one ticket's links are a handful of rows
 and duplicating them inside the state to budget them would cost more bytes
 than it saved.
 
-## A loop is not offered what it will only be refused (R-56, H-3933)
+## A loop is not offered what it will only be refused
 
 `buildServer` registers every tool, then removes two of them when the server's
 bound identity carries a `rev:` session stamp: `helmo_answer_ticket` and
 `helmo_set_workstream`. Both refuse that stamp in the store, so what a loop
 sees offered is now what a loop can actually use.
 
-- **The stamp, not the stated kind.** `revLoopIteration` (store.ts) is
-  exported for this and is the ONE reading of what a loop is. `kind` stays the
-  caller's to state — H-3612 measured an answer landing under a real `rev:ward`
-  server from a caller claiming to be an orchestrator — while `session` is
-  server-bound outside a pooled launch. `setWorkstream` now reads it too,
-  ahead of its older agent-kind refusal.
-- **Registered then removed, deliberately.** Two conditional registrations 300
-  lines apart is a surface where one of them quietly stops matching the store;
-  one removal line at the foot of `buildServer`, reading the store's own
-  predicate, is the whole of what a loop is not offered.
-- **Why it is worth doing at all.** 5,094 bytes, 8.2% of the catalog, ~1,733
-  tokens, re-read on every call a loop makes. H-3900 measured the two supplied
-  161 and 149 times across 194 unattended runs and called zero times.
+- `revLoopIteration` checks the server-bound session stamp rather than the
+  caller-stated actor kind. Tool registration and the store use that same
+  predicate, so a loop is not offered tools it cannot use.
 - **What is NOT trimmed, and why.** Only tools the store refuses outright.
-  `create_ticket` (13% of runs) and `return_to_human` (2%) stay: the rarest
-  tools are the ones whose absence strands a ticket or a question, and
-  rarely-called is not never-useful. Trimming by foresight was rejected in the
-  finding, not forgotten here.
+  The runtime still exposes ticket filing and human questions.
 - **Who is untouched.** Attended sessions, and remote callers — `remote.ts`
   builds with `null`, and `revLoopIteration` reads a missing identity as not a
   loop. The CLI is untouched too: a loop reaching either command there gets the
@@ -1964,7 +1663,7 @@ set is EXACTLY those two, so a change that took a third tool with it reds.
 
 Rev (formerly Capstan), a sibling project, supervises the bash loops that draw
 work from this record; it consumes the helmo-cli contract and injects the MCP
-server into agent sessions. The estate shell (`~/projects/estate`) frames this
+server into agent sessions. A separate shell can frame this
 view whole and embeds its Awaiting-you section; Helmo remains the sole renderer
 and record owner. Estate also owns the design tokens and avatar sprite this repo
 vendors. Operators keep their own agent identities and estate maps outside this

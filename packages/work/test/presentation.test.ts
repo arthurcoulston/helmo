@@ -19,7 +19,7 @@ function create(s: Store) {
   return s.createTicket(builder, {
     title: 'Build the importer',
     body: 'Goal: import CSVs.',
-    workstream: 'estate-ui',
+    workstream: 'sample-work',
     type: 'build',
   });
 }
@@ -27,7 +27,7 @@ function create(s: Store) {
 describe('dashboard presentation', () => {
   it('gives known crew and human actors marks, but leaves unknown agents bare', () => {
     expect(markFor('mason', 'agent')).toBe('mason');
-    expect(markFor('Arthur Coulston', 'human')).toBe('person');
+    expect(markFor('Operator Example', 'human')).toBe('person');
     expect(markFor('newcomer-loop', 'agent')).toBeNull();
   });
 
@@ -84,7 +84,7 @@ describe('a decision fingerprint does not move when the request gains a kind (R-
   it('ignores the kind, so a card drawn by an older build still ratifies', () => {
     // This is not a nicety. Every MCP server on the machine loads the shared
     // `dist`, but a dashboard process keeps the code it started with, so the
-    // page Arthur is looking at right now was built before kinds existed. It
+    // page Operator is looking at right now was built before kinds existed. It
     // computes the fingerprint from the stored request and posts it back; the
     // store checks it inside the write. If adding `kind` to the stored JSON
     // moved the hash, every pending question on that page would start

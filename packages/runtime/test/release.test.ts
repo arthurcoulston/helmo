@@ -828,7 +828,7 @@ describe('the release commands (H-2493)', () => {
   // untouched rather than re-attested to a process that might be running
   // anything. The acceptance side needs a supervisor that really loaded a
   // stamped release, which is what the disposable-installation run in
-  // crew:agents/mason/workspace/h2985-live-restart.sh exercises end to end.
+  // the installation-side tooling exercises end to end.
   it('refuses the start instead of reporting running when the roster still points at the outgoing release (H-3103)', () => {
     const i = activatableInstallation('refused-start');
     const outgoing = makeRelease(i.dir, 'outgoing');
@@ -1075,7 +1075,7 @@ describe('the release commands (H-2493)', () => {
 
     it('refuses a --ticket that is not a ticket id, so a stray word cannot be absorbed as one', () => {
       const i = pinned();
-      for (const value of ['rollback', 'yes', 'H-', 'because Arthur asked']) {
+      for (const value of ['rollback', 'yes', 'H-', 'because Operator asked']) {
         const res = rev(i.home, ['release', 'rollback', '--ticket', value], { INSTALLATION_RELEASE: i.file, REV_LOOP: '' });
         expect(res.status, `--ticket ${value}`).not.toBe(0);
         expect(res.stdout).toBe('');
@@ -1166,7 +1166,7 @@ describe('naming the intent of a release write (H-3376)', () => {
   });
 
   it('takes a ticket id as the intent, in either spelling, however unattended the run is', () => {
-    for (const ticket of ['H-1', 'H-3376', 'H-3376@dev.rev', 'OBJ-12@dev.rev.two']) {
+    for (const ticket of ['H-1', 'H-72', 'H-72@dev.example', 'OBJ-12@dev.rev.two']) {
       expect(run({ ticket, env: { REV_LOOP: 'mason' } }), ticket).toBeNull();
     }
   });

@@ -24,16 +24,39 @@ three areas. Each area's own install identity and targeting:
   `HELMO_LABEL`, `ROADMAP_LABEL`, and `REV_LABEL` accepted during the
   compatibility window),
   `--installation <name|home|db>`, and qualified record references
-  (`H-267@<label>`).
+  (`H-42@<label>`).
 - Roadmap — `ROADMAP_HOME` / `ROADMAP_DB`, `HELMO_INSTALLATION`, and the same
   legacy keys and `--installation` assertion.
 - Runtime — `REV_HOME`, `HELMO_INSTALLATION`, the roster, and the service.
 
+## Reporting friction and lessons
+
+To turn your installation's friction inbox into a local Markdown draft, run
+this from the same installation environment you use for Work commands.
+
+```bash
+helmo work friction --issue-draft
+```
+
+The draft includes every report in groups needing triage. Add `--all` to
+include groups already triaged, or `--group <key>` to draft one group's
+reports. Get the key from `helmo work friction --all`. The command prints to
+your terminal and sends nothing.
+
+Review the whole draft and rewrite it in general terms. Lines marked
+`[REVIEW PRIVATE]` may contain a private path or host. Unmarked lines can
+still contain private details. Leave out names, quotes and private facts.
+
+File friction at [Helmo's GitHub issues](https://github.com/arthurcoulston/helmo/issues).
+Share lessons there too, or propose a documentation change in a pull request.
+**Issues and pull requests are public. Posting is your choice to publish.**
+Keep private details out of GitHub and share them privately if needed.
+
 ## Upgrading from v2.0.0 to v4.0.0
 
-This is the route for an installation on the last published release. It crosses
+This is the route for an installation still on v2.0.0. It crosses
 the 3.0 and 4.0 boundaries in one step, and **it is one-way**. Read the
-[changelog](CHANGELOG.md) breaking section first. The sections below on 3.0 and
+[v4 changelog](https://github.com/arthurcoulston/helmo/blob/v5.0.0/CHANGELOG.md) breaking section first. The sections below on 3.0 and
 4.0 explain each boundary on its own.
 
 Before the window:
@@ -101,17 +124,6 @@ by hand. Never copy rows between stores by id: the restored store mints new
 ids from its pre-upgrade counter, so it will reuse ids that the preserved copy
 already gave to different tickets.
 
-**What this route was proven on.** A clean scratch v2.0.0 installation
-(release `fe606da`) held a dependency, a held ticket, a closed ticket with a
-brief and a completion account, and a roadmap project. Work, Roadmap and the
-Runtime supervisor with a mock loop started on it. The installation was
-backed up as above and upgraded to the v4 candidate. All three areas started,
-and every record read the same. A new hold was refused, an obstacle was
-accepted, a reprioritized hold stayed in place, and `rev release rollback`
-refused with the declared limit. Restoring the backup brought v2.0.0 back
-with every ticket reading identical to the pre-upgrade reading and the Work
-schema back to v2.0.0's (GP H-2971).
-
 ## Upgrading to v3.0.0
 
 Version 3.0 preserves the direction and data of legacy `blocks` links while
@@ -171,7 +183,7 @@ agent entry point receives the absolute deed path as `HELMO_BINDING` plus
 `HELMO_REQUIRE_BINDING=1`. The front command, old binary aliases, unified and
 per-area MCP servers, app/views, Runtime commands, service launcher, loop
 sessions and their subprocesses all carry and check the same deed. A copied
-command or endpoint whose ambient home, store, name, release or control
+record command or endpoint whose ambient home, store, name, release or control
 identity disagrees refuses before returning records or acting.
 
 This boundary prevents a correctly launched agent from being accidentally
@@ -266,7 +278,7 @@ startup refuses anything else — the app is a local surface, and the way to
 publish it is a reverse proxy you configured on purpose.
 
 A setup that reached a *separate* dashboard on its own port has that URL
-written into bookmarks, notes and records, and a hash fragment like `#R-39` is
+written into bookmarks, notes and records, and a hash fragment like `#R-42` is
 never sent to a server — so nothing downstream can rescue the URL once nothing
 is listening on the port. Each installation therefore configures its own
 **retired listener set**, and the one thing it must never do is inherit
@@ -286,7 +298,7 @@ export HELMO_LEGACY_LISTENERS='[{"port":4410,"route":"/roadmap"},
   and never from the request's `Host` header — a redirector that trusted `Host`
   would forward a caller wherever the caller asked.
 - **`Location` carries no fragment**, which is what lets the browser reattach
-  the caller's own `#R-39` to the route it lands on.
+  the caller's own `#R-42` to the route it lands on.
 - **A port something else already holds refuses the whole start.** Not a
   warning and not a partial start: every listener the attempt had opened is
   closed again, and the port stays with its owner. That is the guard that keeps
@@ -401,7 +413,7 @@ marker before concluding anything, and reports `RESTARTED` with the live pid and
 the build it loaded instead of `NOT RUNNING`. Recovery is printed only where
 something needs recovering: a healthy running record's recovery instruction is
 how an operator *would* roll back, and printed under a false `NOT RUNNING` it
-reads as advice to abandon a correctly running release (H-2985).
+reads as advice to abandon a correctly running release.
 
 Activate an already selected set with `rev release activate`. It records the
 attempt, asks the existing supervisor to drain at the next poll, lets every
@@ -479,7 +491,7 @@ settings also belong to the matching roster and store backup.
 
 This is a compatibility change on the read surface, and most of the work is in
 the clients rather than in the installation. Read the version's
-[changelog](CHANGELOG.md) breaking section first, then:
+[v4 changelog](https://github.com/arthurcoulston/helmo/blob/v5.0.0/CHANGELOG.md) breaking section first, then:
 
 - **Refresh MCP clients.** `helmo_get_ticket` takes four new paging arguments
   and returns `history_reading` and `state_reading`; a client holding the old
@@ -663,40 +675,126 @@ move, which touches one file. Two consequences:
   opened: a command aimed at the wrong installation would otherwise have
   already written to it by the time it refused.
 
-**Back up before you upgrade.** A recovery limit is only actionable if you have
-something to recover from. Ask the installation what it owns rather than
-guessing — reading the plan is safe, and the deletion it describes needs a
-separate `--confirm`:
+## Upgrading from v5.0.0 to v5.5.0
+
+Version 5.5 adds Work backup, Work and Roadmap restore into fresh locations,
+and a local friction draft. It does not change either store schema or the
+Runtime migration declaration. Build and stage the new release as described
+in [Installing a selected release](#installing-a-selected-release). With all
+writers stopped, use its recovery binary to capture the old installation
+as described below. Follow [Upgrading](#upgrading) to repoint the launchers,
+select the new release and start the services. Check the running build and
+read representative records before resuming work. To return to the old
+release using the saved recovery point, follow the clean restore below
+rather than editing the selection over active stores.
+
+## Back up and restore a stopped installation
+
+Use the recovery commands from v5.5 or newer. If the selected release is
+older, stage the new release first and use its `helmo` binary for the backup.
+These recovery commands take explicit paths and check the stored identity
+without opening either application's migrating store. They do not switch the
+selected release, start a service or modify the original records.
+
+### Capture one recovery point
+
+1. Stop Rev with `helmo run stop` and verify it is down with
+   `helmo run status`. Stop every other writer, including Work and Roadmap
+   MCP servers, integrations and independently supervised processes. Keep
+   writers stopped until both backup commands and the Runtime copy finish.
+   Each SQLite backup includes committed WAL data. The stopped window, not
+   two separate online snapshots, makes this a single installation recovery
+   point.
+2. Identify the exact Work DB and Roadmap home from the installation's
+   configuration or binding deed. Use each database's stored installation
+   name, ordinarily the same name in both. For legacy Work without a stored
+   identity, use `--unbound` in place of `--installation "$work_id"` on both
+   Work commands. That asserts the absence of an identity, not a match to
+   any identity. `helmo roadmap identity --source-home <absolute-home>`
+   reports Roadmap's stored name when no SQLite sidecars remain.
+3. Create a private backup root on storage that will survive the incident.
+   It must be an owner-owned 0700 directory, and each output directory must
+   be a new direct child. The examples use absolute paths. Set `work_db`,
+   `roadmap_home`, `work_id`, `roadmap_id`, `backup` and `destination` for
+   your installation.
+
+   ```bash
+   umask 077
+   mkdir -m 700 "$backup"
+   helmo work backup --source-db "$work_db" --installation "$work_id" \
+     --output-root "$backup" --output-dir "$backup/work"
+   helmo roadmap backup --source-home "$roadmap_home" --installation "$roadmap_id" \
+     --output-root "$backup" --output-dir "$backup/roadmap"
+   cp -pR "$REV_HOME" "$backup/runtime"
+   cp -p "$INSTALLATION_RELEASE" "$backup/release.json"
+   ```
+
+   Keep the commands' JSON receipts with the backup. Each reports identity,
+   file, SHA-256, size and representative table counts. Retain
+   `work/work-backup.db` and `roadmap/roadmap-backup.db`. These are standalone
+   SQLite backup images, not copies of a live `.db` file with its WAL left
+   behind. `helmo roadmap validate` still makes an isolated check copy
+   rather than restoring an installation.
+4. Retain the binding deed when used, any logs and configuration outside
+   Runtime's home, and the exact selected release or a way to obtain it
+   byte-for-byte. Record which service and connector launchers need
+   reinstalling or repointing. Keep credentials in their existing protected
+   separate store so you can re-supply them. Runtime's home includes the
+   roster, controls, state, launcher and logs stored there. The database
+   commands do not capture those files, external logs, service definitions,
+   release binaries or credentials.
+
+### Restore into a new location
+
+Stop and preserve the affected installation and its stores for reconciliation.
+Do not restore over them. Stage the exact release selected at the backup point,
+as indicated by the saved selection and its component commits. Use that
+release's code to *run* the restored installation, even if the restore
+commands come from a newer release.
 
 ```bash
-rev install remove          # no --confirm: prints the plan, removes nothing
+umask 077
+mkdir -m 700 "$destination"
+helmo work restore --backup "$backup/work/work-backup.db" --installation "$work_id" \
+  --output-root "$destination" --output-dir "$destination/work"
+helmo roadmap restore --backup "$backup/roadmap/roadmap-backup.db" --installation "$roadmap_id" \
+  --output-root "$destination" --output-dir "$destination/roadmap"
+cp -pR "$backup/runtime" "$destination/runtime"
+cp -p "$backup/release.json" "$destination/release.json"
 ```
 
-Everything it lists under "removing" is what a backup must contain. In the
-general case that is:
+The commands validate integrity, schema and identity before making
+`work/helmo.db` or `roadmap/roadmap.db` available. Compare each SHA-256 with its
+backup receipt **before opening either store**. An existing output directory
+is refused even if empty. After a failure, leave the failed directory aside
+and retry into a different unused path.
 
-- `REV_HOME` whole — controls, `roster.toml`, `state/`, the service launcher.
-- The Helmo store this installation names, and the roadmap store it names —
-  **each with its `-wal` and `-shm` sidecars**. A SQLite database copied without
-  its write-ahead log is not the records; it is the records as of some earlier
-  moment.
-- The selection file `INSTALLATION_RELEASE` names.
+1. Point `HELMO_HOME`, `ROADMAP_HOME`, `REV_HOME` and
+   `INSTALLATION_RELEASE` to the restored homes and selection. If you pin
+   `HELMO_DB` or `ROADMAP_DB`, use the new database paths. Keep the same
+   logical installation name so previously qualified records still resolve.
+   Repoint absolute paths in the roster and external launchers. If the
+   release directory moved, update its path in the selection without changing
+   its release ID or commits.
+2. If the installation requires a binding deed, restore it at the new address
+   and repoint its Work, Roadmap and control paths. The deed's `release` is the
+   selected **release ID**, not the path to the selection file. Keep the
+   original installation and service identity. See
+   [the installation deed fields](#one-installation-needs-nothing-here) for the schema.
+3. Before resuming work, run `helmo release status`, read known tickets and
+   their links through Work, and read known projects through Roadmap using
+   qualified references. Reinstall the external service with
+   `helmo service install` where used, then check `helmo service status` for
+   the **running** build, not only the selected one. Restore external logs
+   separately if retained. Re-supply credentials, then exercise the actual
+   credential-dependent read or operation.
 
-```bash
-rev stop                                      # a live supervisor writes into REV_HOME
-cp -a "$REV_HOME" /backups/acme-rev-2026-09-30
-cp -a ~/.helmo-acme/helmo.db{,-wal,-shm} /backups/
-cp -a "$INSTALLATION_RELEASE" /backups/release.json
-```
-
-To put it back: stop the installation again, restore each path over the top of
-the current one — store and sidecars together, never the `.db` alone — restore
-the selection file, and start. The restored selection names the older release
-directory, so the older code comes back with the records it can read. Nothing in
-a release directory needs restoring: a release directory is shared between
-installations and no operation here writes to one. If one has been rebuilt under
-the same name in the meantime, rollback refuses and names the component and both
-commits rather than restoring something else under the old label.
+Everything written after the stopped backup point remains outside the restored
+installation. Reconcile it from the preserved source rather than copying rows
+by ID. If you only have a legacy filesystem backup, the database and its
+recorded sidecars must be restored together under the release that wrote them.
+The new restore commands take standalone Helmo recovery images, not those
+legacy sidecar sets.
 
 ## Upgrading
 

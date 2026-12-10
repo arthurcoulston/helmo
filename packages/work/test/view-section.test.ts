@@ -45,15 +45,15 @@ describe('Awaiting-you section route', () => {
       body: 'This sitting should return when the hold is released.',
       workstream: 'estate-ui',
       type: 'review',
-      needs_human: 'Twenty minutes with Arthur to walk the parked work.',
+      needs_human: 'Review the parked sample work.',
     });
     legacyHoldUpdate(seed, orch, {
       ticket_id: held.id,
       note: 'parking this sitting until the stream resumes',
-      capacity_hold: { reason: 'Another stream is active.', provenance: 'Arthur in the capacity review', reconsider_when: 'Arthur resumes estate-ui.' },
+      capacity_hold: { reason: 'Another stream is active.', provenance: 'Sample capacity review', reconsider_when: 'Sample workstream resumes.' },
     });
     // A sitting is a hero card beside the questions, not a row below them
-    // (H-1761): the line it carries is the whole reason Arthur can triage the
+    // because its summary lets a reader triage the
     // section without opening anything.
     seed.createTicket(builder, {
       title: 'Add the routing rule',
@@ -69,7 +69,7 @@ describe('Awaiting-you section route', () => {
 
     view = spawn(process.execPath, ['--import', 'tsx', 'src/view.ts'], {
       cwd: new URL('..', import.meta.url).pathname,
-      env: { ...process.env, HELMO_DB: db, HELMO_VIEW_PORT: '0', HELMO_VIEW_HOST: '127.0.0.1', HELMO_OPERATOR: 'arthur' },
+      env: { ...process.env, HELMO_DB: db, HELMO_VIEW_PORT: '0', HELMO_VIEW_HOST: '127.0.0.1', HELMO_OPERATOR: 'operator' },
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     });
 
@@ -133,7 +133,7 @@ describe('Awaiting-you section route', () => {
       resolution: 'resume',
     });
     expect(inspect.getEvents(ticket.id).find((event) => event.event_type === 'answered')?.actor).toMatchObject({
-      name: 'arthur', kind: 'human', session: 'dashboard',
+      name: 'operator', kind: 'human', session: 'dashboard',
     });
     inspect.close();
     const after = (await (await fetch(`http://127.0.0.1:${port}/api/v1/work`)).json()).data.awaiting;

@@ -83,7 +83,7 @@ export function forecast(jobs: ForecastJob[]): Forecast {
     outcomes.push({ id: job.id, title: job.title, owner: job.owner, starts_after: start, finishes_after: finish });
   }
 
-  // A boundary whose timing is unknown is still named, and sorts last: Arthur
+  // A boundary whose timing is unknown is still named, and sorts last: the operator
   // needs to know the step is coming even when nothing can say when.
   const boundaries = admitted.flatMap((j) => (j.human_boundary && scheduled.has(j.id)
     ? [{ id: j.id, after: scheduled.get(j.id) ?? null, reason: j.human_boundary }]

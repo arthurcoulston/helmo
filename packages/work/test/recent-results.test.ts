@@ -1,5 +1,4 @@
-// The past-24-hours results reading, case by case against
-// `crew:projects/r39/RECENT-RESULTS-CONTRACT.md` §4.
+// Results-window boundaries, category projection and write-path round trips.
 //
 // Two halves, deliberately. The window and the row projection are proved
 // against hand-built tickets, because the boundary cases need `closed_at` at
@@ -21,9 +20,9 @@ import { buildServer } from '../src/tools.js';
 import { Actor, CompletionAccount, Evidence, Ticket } from '../src/types.js';
 import { CLI_ENTRY } from './support/cli.js';
 
-/** The contract's immutable reading instant (§4). Every offset below is from
+/** A fixed reading instant for the fixture. Every offset below is from
  *  this, so a failure names a boundary rather than a date. */
-const AS_OF = '2026-10-09T21:31:48.371Z';
+const AS_OF = '2030-01-19T21:30:00.000Z';
 const hoursBefore = (hours: number) => new Date(new Date(AS_OF).getTime() - hours * 3_600_000).toISOString();
 
 const builder: Actor = { name: 'mason', kind: 'agent', model: 'claude-opus-5', version: '0.6', session: 'rev:mason' };
@@ -32,7 +31,7 @@ const noAcceptance = () => NOT_REQUESTED;
 
 function fixture(partial: Partial<Ticket> & { id: string }): Ticket {
   return {
-    title: 'The work', body: '', workstream: 'estate-ui', project: null, type: 'build', labels: [],
+    title: 'The work', body: '', workstream: 'sample-work', project: null, type: 'build', labels: [],
     status: 'done', priority: 2, assignee: null, evidence: [], confidence: null, uncertainty_note: null,
     blast_radius: 'none', question: null, action: null, tokens_total: 0, cost_usd_total: 0, schedule: null,
     not_before: null, needs_human: false, sitting: null, sitting_with: null, release_handoff: null, lane: null,
@@ -48,7 +47,7 @@ function account(category: CompletionAccount['category'], summary: string): Comp
 
 const commit: Evidence = { kind: 'commit', ref: 'helmo@abc1234', note: 'The change', role: 'result' };
 const reviewUrl: Evidence = { kind: 'url', ref: 'https://x.example/REVIEW.md', role: 'review' };
-const resultFile: Evidence = { kind: 'file', ref: 'crew:projects/r39/RECENT-RESULTS-CONTRACT.md', role: 'result' };
+const resultFile: Evidence = { kind: 'file', ref: 'docs/sample-results.md', role: 'result' };
 
 /* The contract's six records, in its own order. */
 const SIX: Ticket[] = [
@@ -78,7 +77,7 @@ const SIX: Ticket[] = [
 const read = (tickets: Ticket[], asOf = AS_OF) => recentResults(tickets, asOf, noAcceptance);
 const ids = (tickets: Ticket[], asOf = AS_OF) => read(tickets, asOf).rows.map((r) => r.id);
 
-describe('the past-24-hours window (§1)', () => {
+describe('the past-24-hours window', () => {
   it('states the window it read rather than leaving it to the browser', () => {
     const results = read(SIX);
     expect(results.as_of).toBe(AS_OF);
@@ -124,7 +123,7 @@ describe('the past-24-hours window (§1)', () => {
   });
 });
 
-describe('a check-in instant the reader chooses (H-3206 §2 C1-C2, §7.8)', () => {
+describe('a check-in instant the reader chooses', () => {
   const since = (value: string | null | undefined, tickets: Ticket[] = SIX) =>
     recentResults(tickets, AS_OF, noAcceptance, { since: value }).rows.map((r) => r.id);
 
@@ -153,15 +152,15 @@ describe('a check-in instant the reader chooses (H-3206 §2 C1-C2, §7.8)', () =
   });
 
   it('selects a record whose closed_at spells the same moment with an offset', () => {
-    // 18:31:48.371+01:00 is 17:31:48.371Z, four hours before as_of. Compared
+    // 18:30+01:00 is 17:30Z, four hours before as_of. Compared
     // as a string against an instant spelled with Z it would sort outside.
-    const offset = fixture({ id: 'H-9', closed_at: '2026-10-09T18:31:48.371+01:00' });
+    const offset = fixture({ id: 'H-9', closed_at: '2030-01-19T18:30:00.000+01:00' });
     expect(since(hoursBefore(6), [offset])).toEqual(['H-9']);
   });
 
   it('echoes the reader’s own spelling rather than a normalised one', () => {
-    const bound = checkInBound(AS_OF, '2026-10-09T18:31:48.371+01:00');
-    expect(bound).toMatchObject({ ok: true, since: '2026-10-09T18:31:48.371+01:00', chosen: true });
+    const bound = checkInBound(AS_OF, '2030-01-19T18:30:00.000+01:00');
+    expect(bound).toMatchObject({ ok: true, since: '2030-01-19T18:30:00.000+01:00', chosen: true });
   });
 
   it('states the window it selected against, even when the reader chose it', () => {
@@ -189,7 +188,7 @@ describe('a check-in instant the reader chooses (H-3206 §2 C1-C2, §7.8)', () =
   });
 });
 
-describe('what each row says (§3)', () => {
+describe('what each row says', () => {
   const row = (id: string) => read(SIX).rows.find((r) => r.id === id)!;
 
   it('H-1 carries the author’s own words, its category, its result and both states', () => {
@@ -240,7 +239,7 @@ describe('what each row says (§3)', () => {
   });
 });
 
-describe('a legacy record’s category (§2)', () => {
+describe('a legacy record’s category', () => {
   it('maps only the five types the contract names, and leaves every other uncategorised', () => {
     const typed = (type: string) => read([fixture({ id: 'H-20', type, closed_at: hoursBefore(1) })]).rows[0]!;
     expect(typed('research')).toMatchObject({ category: 'research', category_source: 'type' });
@@ -265,7 +264,7 @@ describe('a legacy record’s category (§2)', () => {
 });
 
 describe('the account through the real write and read paths', () => {
-  const open = (s: Store) => s.createTicket(builder, { title: 'Build it', body: 'Goal.', workstream: 'estate-ui', type: 'build', status: 'in_progress' });
+  const open = (s: Store) => s.createTicket(builder, { title: 'Build it', body: 'Goal.', workstream: 'sample-work', type: 'build', status: 'in_progress' });
   const SUMMARY = 'Agents now state the outcome of their work when they close it, so the record says what got done.';
 
   it('refuses an ordinary close with no account, and accepts a cancel without one', () => {
@@ -331,7 +330,7 @@ describe('the account through the real write and read paths', () => {
 
   it('lets an account recorded on live work stand as the close account', () => {
     // Two calls, not one: an author who has the sentence before the evidence
-    // is in records it, and closing does not ask again (contract §2).
+    // is in records it, and closing does not ask again.
     const s = new Store(':memory:');
     const t = open(s);
     s.updateTicket(builder, { ticket_id: t.id, note: 'the outcome, while I finish the proof', completion_account: { category: 'feature', summary: SUMMARY } });
@@ -340,13 +339,13 @@ describe('the account through the real write and read paths', () => {
   });
 
   it("keeps a human's own answer valid without an account, and shows it as missing", () => {
-    // The one close that is still legitimate without an account (contract §2).
-    // Requiring one here would mean an agent writing a sentence in Arthur's
+    // The one close that is still legitimate without an account.
+    // Requiring one here would mean an agent writing a sentence in Operator's
     // name about work he resolved himself.
     const s = new Store(':memory:');
     const t = open(s);
     s.returnToHuman(builder, t.id, { situation: 'Blocked on a decision.', question: 'Is this covered already?', recommendation: 'Close it as covered.' });
-    const answered = s.answerTicket({ name: 'Arthur Coulston', kind: 'human' }, t.id, { answer: 'Already covered; nothing more to do.', resolution: 'done' });
+    const answered = s.answerTicket({ name: 'Operator Example', kind: 'human' }, t.id, { answer: 'Already covered; nothing more to do.', resolution: 'done' });
     expect(answered).toMatchObject({ status: 'done', completion_account: null });
     const row = recentResults(s.listTickets({ limit: -1 }), new Date().toISOString(), noAcceptance).rows.find((r) => r.id === t.id)!;
     expect(row).toMatchObject({ summary: null, category: null, category_source: null, author: null });
@@ -383,7 +382,7 @@ describe('the account through the CLI', () => {
   }));
 
   it('refuses half an account, refuses a close without one, and records a whole one', () => {
-    const { id } = cli('create', '--title', 'Build it', '--body', 'Goal.', '--workstream', 'estate-ui', '--type', 'build', '--status', 'in_progress');
+    const { id } = cli('create', '--title', 'Build it', '--body', 'Goal.', '--workstream', 'sample-work', '--type', 'build', '--status', 'in_progress');
     expect(() => cli('update', '--ticket', id, '--note', 'shipped', '--status', 'done', '--completion-category', 'feature')).toThrow(/must be passed together/);
     expect(() => cli('update', '--ticket', id, '--note', 'shipped', '--status', 'done')).toThrow(/needs a completion_account/);
     const summary = 'The CLI can record what the work produced, so a terminal session is not a second-class writer.';

@@ -42,12 +42,9 @@ role names, then that area's `DEV.md`. Nothing else here.
 - A project marked **sovereign** by its own or the enclosing instructions is
   read-only. Guard denials are the boundary working; never route around them.
 
-## Where this checkout sits
+## Source and releases
 
-This is Good Plumb's canonical Helmo source (H-2498). Develop on `main` or a
-`gp/<ticket>` branch here. `origin` is the private company remote and holds
-recovery. `estate-public` is the public repository the earlier estate
-published from: it is fetch-only, and publishing there needs Arthur's grant.
-Releases are prepared from a commit here into immutable release directories
-and adopted through the operating team's own upgrade runbook. Never build or
-edit in a release directory.
+Follow the host installation’s instructions for branch and remote selection.
+A source checkout is not a release directory. Prepare releases from exact
+commits and adopt them through the host installation’s upgrade procedure.
+Never build or edit in a release directory.

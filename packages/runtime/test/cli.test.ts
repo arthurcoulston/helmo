@@ -576,7 +576,7 @@ version = "0.4"
     const profile = join(crew, 'agents', 'herald', 'PROFILE.md');
     const doctrine = join(crew, 'doctrine', 'leadership.md');
     const chapter = join(crew, 'doctrine', 'agent-context.md');
-    writeFileSync(profile, 'When you start, load crew `doctrine/leadership.md` and the chapters it lists.\n');
+    writeFileSync(profile, 'When you start, load `doctrine/leadership.md` and the chapters it lists.\n');
     writeFileSync(doctrine, '# Leadership\n\n## Chapters\n\n- [agent-context.md](agent-context.md) — sizing.\n');
     writeFileSync(chapter, '# Agent context\n\nThe cap is a ceiling.\n');
 
@@ -598,7 +598,7 @@ version = "0.4"
   it('refuses a loopless seat whose required instruction nothing provides', () => {
     const { home } = seatRoster();
     const profile = join(home, 'ghost-profile.md');
-    writeFileSync(profile, 'When you start, load crew `doctrine/ghost.md`.\n');
+    writeFileSync(profile, 'When you start, load `doctrine/ghost.md`.\n');
 
     const result = rev(home, [
       'session-spec', 'herald', '--tier', 'high', '--session', 'meeting:t11',
@@ -639,7 +639,7 @@ version = "0.4"
 // the one the environment resolves. These build an environment rather than a
 // command line, because the environment is where the target has always come
 // from. The two-install proof that watches the OTHER installation's files stay
-// byte-identical is H-2475's, against crew:tools/installs.
+// byte-identical is H-2475's, against the installation-side tooling
 describe('installation target (H-2473)', () => {
   function install(label = 'dev.rev.a'): { home: string; account: string; label: string } {
     const account = mkdtempSync(join(tmpdir(), 'rev-install-'));
@@ -1062,7 +1062,7 @@ constitution = "${join(crew, 'agents', 'alpha', 'PROFILE.md')}"
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('NAMED SUMMONS — 0 sittings');
     // A nil answer that does not say what it searched reads as an absence.
-    expect(result.stdout).toContain('crew-summon MCP');
+    expect(result.stdout).toContain('remotely hosted summon');
   });
 
   it('refuses a window it cannot parse and a limit it cannot count', () => {

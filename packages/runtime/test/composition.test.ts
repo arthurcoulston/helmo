@@ -24,8 +24,8 @@ function lock(extra: Partial<Lock> = {}, overrides?: Lock['layers'][number]['ove
     format: 'composition/1', consumer: 'builder', purpose: 'Harness Builder', repo: '../../..', output_dir: 'harness',
     memory: [{ path: 'agents/builder/memory/', owner: 'builder' }],
     layers: [
-      { id: 'profile', source: 'agents/builder/PROFILE.md', role: 'constitution', kind: 'upstream', owner: 'arthur', reason: 'the shared Builder definition' },
-      { id: 'harness', source: 'agents/builder/silos/harness.md', role: 'skill', kind: 'local', owner: 'arthur', reason: 'Harness lane amendment', ...(overrides ? { overrides } : {}) },
+      { id: 'profile', source: 'agents/builder/PROFILE.md', role: 'constitution', kind: 'upstream', owner: 'operator', reason: 'the shared Builder definition' },
+      { id: 'harness', source: 'agents/builder/silos/harness.md', role: 'skill', kind: 'local', owner: 'operator', reason: 'Harness lane amendment', ...(overrides ? { overrides } : {}) },
     ],
     release: null, history: [], ...extra,
   };
@@ -59,7 +59,7 @@ describe('composition', () => {
     writeFileSync(source, text);
     productGit('add', '.'); productGit('commit', '-qm', 'product foundation');
     const l = lock({ format: 'composition/2' });
-    l.layers.push({ id: 'foundation', repo: relative(join(lockPath, '..'), product), source: 'docs/FOUNDATION.md', role: 'skill', kind: 'upstream', owner: 'arthur', reason: 'canonical product policy' });
+    l.layers.push({ id: 'foundation', repo: relative(join(lockPath, '..'), product), source: 'docs/FOUNDATION.md', role: 'skill', kind: 'upstream', owner: 'operator', reason: 'canonical product policy' });
     put('agents/builder/composition/harness.lock.json', JSON.stringify(l, null, 2));
     commit('cross-repository lock');
     return { product, productGit, source, text };
@@ -236,7 +236,7 @@ describe('composition', () => {
     commit('duplicate');
     expect(refusal(() => upgrade(lockPath)).join()).toContain('## Boundaries is defined by both profile and harness');
     const l = lock({}, [{ layer: 'profile', section: '## Boundaries', reason: 'a' }]);
-    l.layers.push({ id: 'extra', source: 'agents/builder/silos/extra.md', role: 'skill', kind: 'local', owner: 'arthur', reason: 'b', overrides: [{ layer: 'profile', section: '## Boundaries', reason: 'b' }] });
+    l.layers.push({ id: 'extra', source: 'agents/builder/silos/extra.md', role: 'skill', kind: 'local', owner: 'operator', reason: 'b', overrides: [{ layer: 'profile', section: '## Boundaries', reason: 'b' }] });
     put('agents/builder/silos/extra.md', 'extra\n');
     put('agents/builder/composition/harness.lock.json', JSON.stringify(l, null, 2));
     commit('two claims');

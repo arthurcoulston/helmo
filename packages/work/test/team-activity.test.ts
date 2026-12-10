@@ -1,5 +1,5 @@
 // The activity reading, case by case against
-// `crew:projects/r39/TEAM-ACTIVITY-CONTRACT.md`.
+// `docs/TEAM-ACTIVITY-CONTRACT.md`.
 //
 // Two halves, for the reason `recent-results.test.ts` has two. The buckets,
 // the local clock and the counting rules are proved against hand-built items,
@@ -263,7 +263,7 @@ describe('the activity reading: what lands where', () => {
 const mason: Actor = { name: 'mason', kind: 'agent', model: 'test', version: '1', session: 'rev:mason' };
 const proof: Actor = { name: 'proof', kind: 'agent', model: 'test', version: '1', session: 'rev:proof' };
 const ward: Actor = { name: 'ward', kind: 'agent', model: 'test', version: '1', session: 'rev:ward' };
-const operator: Actor = { name: 'Arthur', kind: 'human' };
+const operator: Actor = { name: 'Operator', kind: 'human' };
 const ref = (n: string) => `helmo@${n.repeat(40)}`;
 const digest = (n: string) => n.repeat(64);
 

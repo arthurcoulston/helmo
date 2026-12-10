@@ -6,7 +6,7 @@
 // resume/done/cancelled select, from the form the dashboard used to draw.
 // Ward's review of the estate's remote path (H-1053) named that capability
 // the defect: the form was gone from the page, but the ROUTE could still
-// record arbitrary answers and close or cancel tickets as Arthur, now from
+// record arbitrary answers and close or cancel tickets as the operator, now from
 // anywhere the shell is reachable. The route therefore accepts only what the
 // current card says: ratify, or a letter from its stored closed option set.
 import { ask, questionFingerprint } from './presentation.js';

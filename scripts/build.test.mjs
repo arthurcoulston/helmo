@@ -101,7 +101,7 @@ test('the front command depends on nothing', () => {
 
 // The cut is the one place the version number has to agree with prose. A
 // release's GitHub Release body is the CHANGELOG section for its tag, read out
-// of the frozen commit (crew:tools/publishing/release-notes.mjs), so a version
+// of the frozen commit (the installation-side tooling), so a version
 // bumped without its section refuses the whole publication at send time — far
 // too late. Two headings are legitimate: the cut one the tag reads, and the
 // in-development one. Both must name the version the packages carry.

@@ -1,21 +1,8 @@
 /* The four status roles, as application tokens.
 
-   Arthur approved this palette on 2026-10-06 (H-2978@dev.rev) from the
-   specimen at ~/.codex/visualizations/2026/10/06/01a11361-36e5-79d2-90f5-e24e36245496/helmo-muted-palette.html:
-   two colours per role and no third, because that is what the specimen shows.
-   Each role is an `ink` (the text) read on its own `tint` (the fill behind it).
-
-   The FAILURE pair is the one revision to that specimen, and it is Arthur's own
-   (H-2987@dev.rev, 2026-10-06): the specimen gave all four roles the same
-   weight — the four tints measured 1.10, 1.12, 1.12 and 1.14 against white, a
-   three percent spread — so red did not outrank amber, and he asked for it to.
-   Loudness is carried by the tint rather than the ink, because at table density
-   the fill is the thing an eye crosses the page to. Failure's tint now stands
-   off its ground further than any other role's by a stated margin, at the same
-   hue as the approved ink and at a chroma still far below a saturated red; the
-   other three roles are the specimen untouched. `test/status-palette.test.mjs`
-   asserts that ordering, so flattening it again goes red rather than quietly
-   returning the interface to equal weight.
+   Each role has two colours: ink for text and tint for the background.
+   Failure uses the strongest tint so that it reads before attention in dense
+   tables. The palette test asserts that ordering in both themes.
 
    These are the only colour literals the application owns. The Mauve
    foundation, the radius, the font and every generated component stay exactly

@@ -1,4 +1,4 @@
-/* What happens next — the work the team will do without Arthur, and roughly how
+/* What happens next — the work the team will do without the operator, and roughly how
    long it can keep going (R-43, H-3089). The second of his selected widgets.
 
    The question is "what will happen next without my intervention?", and the
@@ -22,7 +22,7 @@
 
    Colour is the restraint UI.md states: queued work, a deliberate hold and a
    date gate are the system working and stay neutral. The two readings that are
-   about Arthur carry a role — the step he keeps, and a team with nothing left
+   about the operator carry a role — the step he keeps, and a team with nothing left
    to do. */
 import { AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -71,7 +71,7 @@ function span(value: Span): string {
   return value.low === value.high ? `${unit(value.low)} ${word}` : `${unit(value.low)}–${unit(value.high)} ${word}`
 }
 
-/* The exclusions in Arthur's terms. A reason this map does not hold is shown as
+/* The exclusions in the operator's terms. A reason this map does not hold is shown as
    itself rather than dropped, the same call the other cards make for a server
    newer than this build. */
 const WHY: Record<string, string> = {

@@ -1,5 +1,5 @@
 // The R-46 vocabulary migration: every row's stored status word rewritten to
-// the reading it always had (R46-ROADMAP-CLARITY.md, counted 2026-10-20).
+// the corresponding current status.
 //
 // It is a rename, not a re-decision. Nothing here judges whether an
 // initiative should ship, and nothing rewrites an event: the plan reads each
@@ -204,7 +204,7 @@ export function planR46(facts: R46Facts[], shelved: R46Judgments = {}): R46Plan 
   return { decisions, already, undecided, counts, total: facts.length, applied: false };
 }
 
-/** The per-row report Arthur reads and redlines. Every count states its
+/** The per-row report the operator reads and redlines. Every count states its
  *  denominator in the same sentence, like every other R-46 reading. */
 export function formatR46Plan(plan: R46Plan): string {
   const lines: string[] = [];

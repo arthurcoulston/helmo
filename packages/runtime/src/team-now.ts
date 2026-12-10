@@ -4,7 +4,7 @@
    Rev already owns the truth about a loop: `state()` in view.ts applies the
    sentinel precedence and the pid identity, and Runtime's table prints the word
    it returns. This file does one thing on top of that: it answers the question
-   Arthur asked at a glance, which is about an AGENT and not a process.
+   about the agent rather than one of its processes.
 
    Three distinctions the mapping below exists to keep, because collapsing any
    of them is a way to read the fleet wrongly:
@@ -25,10 +25,7 @@
    marker is `halted` because Rev says so — not because this file looked for a
    heartbeat and did not find one. */
 
-/** What a reader of the glance view sees. Six, not four: Arthur asked for
- *  Working / Awaiting work / Blocked / Stopped, and the two extra are the
- *  states that must not be folded into those — an unexpected failure keeps its
- *  own word, and a reading that could not be taken says so. */
+/** Keep failures and unavailable readings distinct from routine work states. */
 export type AgentState = 'working' | 'awaiting' | 'blocked' | 'stopped' | 'failed' | 'unknown';
 
 /** One session's state as Rev reports it, before this file judges anything.

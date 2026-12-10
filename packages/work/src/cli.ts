@@ -16,7 +16,7 @@ const args = process.argv.slice(2);
 const cmd = args.shift();
 
 // `--actor` says who is writing; `--installation` says which Helmo this command
-// is about (H-2474). Both are understood everywhere, so neither table entry has
+// is about. Both are understood everywhere, so neither table entry has
 // to repeat them.
 function allowedFlags(command: string): string[] {
   return [...(COMMAND_FLAGS[command] ?? []), 'actor', 'installation'];
@@ -51,7 +51,7 @@ function declared(name: string): void {
 // A flag that takes a value must be given one. Written bare — `--needs-human`
 // as the last argument, or immediately before another flag — it used to read
 // as undefined, indistinguishable from never passed, so the write succeeded
-// with the field silently unset (H-1782, H-1783). `--name=value` is the escape
+// with the field silently unset. `--name=value` is the escape
 // hatch for a value that itself begins with `--`.
 function flag(name: string): string | undefined {
   declared(name);
@@ -79,7 +79,7 @@ function has(name: string): boolean {
 }
 
 // The target is resolved and ASSERTED before the store is opened, because
-// opening one migrates it (H-134) — a command aimed at the wrong installation
+// opening one migrates it — a command aimed at the wrong installation
 // has already written by the time it runs. `flag` is safe to call here: an
 // undeclared flag is refused below, and `--installation` is declared for every
 // command.
@@ -107,15 +107,14 @@ function actor(): Actor {
     throw new HelmoError('No actor. Set HELMO_ACTOR env or pass --actor \'{"name":"...","kind":"agent","model":"...","version":"..."}\'.');
   }
   // --actor says who is writing; the environment says which process it came
-  // through, and keeps the seat stamp when both are present (H-687).
+  // through, and keeps the seat stamp when both are present.
   return writingActor(
     override ? (JSON.parse(override) as Actor) : undefined,
     env ? (JSON.parse(env) as Actor) : null,
   );
 }
 
-/** The installation administrator for `workflow-*` writes (H-2521,
- *  WORKFLOW-ADMIN.md): the environment's HELMO_ACTOR alone, as workflow
+/** The installation administrator for `workflow-*` writes: the environment's HELMO_ACTOR alone, as workflow
  *  decisions take no caller-supplied identity, and never from inside a Rev
  *  session. The store then requires a human or orchestrator with no session. */
 function workflowAdministrator(): Actor {
@@ -135,7 +134,7 @@ function jsonFile(name: string): unknown {
   }
 }
 
-// Every result names the installation it read or wrote (H-2474). It goes IN the
+// Every result names the installation it read or wrote. It goes IN the
 // object rather than on a line above it: the CLI's contract is that everything
 // it prints parses, and a caller reading fields it asked for is unaffected by
 // one more.
@@ -153,7 +152,7 @@ try {
       // The harness idle poll: one call answers "should this loop wake, and at
       // what cursor should it re-idle." Zero tokens, and read-only in what it
       // REPORTS — but not in what it does: opening a Store migrates, so this
-      // takes the write lock like any other call (H-134).
+      // takes the write lock like any other call.
       const since = Number(flag('since-seq') ?? 0);
       // --lane L wakes a lane worker on its lane only; --no-lane is the
       // general pool worker, which launch-claim confines to lane-null work.
@@ -165,13 +164,13 @@ try {
     }
     case 'seat-check': {
       // Who holds in_progress work in this name, and which session claimed it —
-      // rev's same-seat guard (H-558) reads this before spending an iteration,
+      // rev's same-seat guard reads this before spending an iteration,
       // so a loop and a desk session sharing a crew name stop colliding.
       out({ holds: store.seatHolds(req('assignee')) });
       break;
     }
     case 'purge-orphan': {
-      // Repair path for a row written outside Helmo (H-448). Refuses anything
+      // Repair path for a row written outside Helmo. Refuses anything
       // with history, prints what it removed so the deletion is recoverable,
       // and requires --confirm because it is the one destructive command here.
       const id = ticketRefOpt(flag('ticket'));
@@ -192,7 +191,7 @@ try {
       break;
     }
     case 'answers': {
-      // The daily sweep's dashboard-answer replay (H-143, H-936). max_seq is
+      // The daily sweep's dashboard-answer replay. max_seq is
       // returned alongside so the caller can advance its checkpoint from the
       // same read instead of opening the store file to ask.
       out({
@@ -202,14 +201,14 @@ try {
       break;
     }
     case 'verdicts': {
-      // The daily sweep's acceptance-verdict replay (H-1830). A verdict is
+      // The daily sweep's acceptance-verdict replay. A verdict is
       // what lets reviewed work through, and it is written in the reviewer's
       // name by a caller-supplied actor — so every one gets shown back to the
       // reviewer it names. max_seq rides along for the same reason as
       // 'answers': the checkpoint advances from this read, not a second one.
       // Every other command reads --actor as the writer's identity JSON.
       // Here it names the reviewer to filter on, so an identity passed out of
-      // habit would match no name and quietly return nothing (H-1830).
+      // habit would match no name and quietly return nothing.
       const reviewer = flag('actor');
       if (reviewer?.trimStart().startsWith('{')) {
         throw new HelmoError("verdicts --actor takes a reviewer's NAME, not an identity JSON — this command is read-only and needs no identity.");
@@ -225,14 +224,22 @@ try {
       break;
     }
     case 'friction': {
-      // The harness friction inbox, read-only (H-2523). Dispositions go
+      // The harness friction inbox, read-only. Dispositions go
       // through helmo_triage_friction, which records who decided.
-      const cursor = flag('cursor'), limit = flag('limit');
-      out(store.frictionInbox({ all: has('all'), group_key: flag('group'), ...(cursor ? { cursor: Number(cursor) } : {}), ...(limit ? { limit: Number(limit) } : {}) }));
+      const cursor = flag('cursor'), limit = flag('limit'), group = flag('group'), all = has('all');
+      if (has('issue-draft')) {
+        if (group !== undefined && !group.trim()) throw new HelmoError('--group needs a friction group key.');
+        if (cursor !== undefined || limit !== undefined) {
+          throw new HelmoError('--issue-draft exports the whole selection and does not take --cursor or --limit.');
+        }
+        console.log(store.frictionIssueDraft({ all, group_key: group }));
+      } else {
+        out(store.frictionInbox({ all, group_key: group, ...(cursor ? { cursor: Number(cursor) } : {}), ...(limit ? { limit: Number(limit) } : {}) }));
+      }
       break;
     }
     case 'notices': {
-      // The operator's informational notices (R-71, H-2526), read-only.
+      // The operator's informational notices, read-only.
       const cursor = flag('cursor'), limit = flag('limit'), on = flag('ticket');
       out(store.operatorNotices({ all: has('all'), ...(on ? { ticket_id: ticketRef('ticket') } : {}), ...(cursor ? { cursor: Number(cursor) } : {}), ...(limit ? { limit: Number(limit) } : {}) }));
       break;
@@ -265,7 +272,7 @@ try {
       const incident = store.recordIncidentEvent(actor(), on, incidentPatch(), at);
       // What the operator was told by this recording, printed with it: the
       // dashboard notice is derived from this event, so the writer can see
-      // the notification it raised rather than take it on trust (H-3216).
+      // the notification it raised rather than take it on trust.
       out({ incident, notified: store.incidentNotices(at).rows.find((row) => row.ticket_id === on && row.at === at) ?? null });
       break;
     }
@@ -277,7 +284,7 @@ try {
     }
     case 'workstream': {
       // Read-only: Rev fetches this per iteration to put the remaining
-      // budget in front of the loop agent (H-55).
+      // budget in front of the loop agent.
       const name = flag('name');
       if (!name) throw new HelmoError('workstream requires --name <workstream>');
       out(store.getWorkstreamInfo(name));
@@ -363,7 +370,7 @@ try {
       // string on stdout rather than inside the JSON envelope every other
       // command uses, because the whole point of it is a value too big to
       // put in a response: on stdout the caller can pipe it, slice it or
-      // redirect it to a file (R-58, H-3897).
+      // redirect it to a file.
       if (flag('event') !== undefined || flag('field') !== undefined) {
         if (flag('event') === undefined || flag('field') === undefined) throw new HelmoError('get --event and --field are read together: --event names the event, --field the path inside its payload. Both are on the elided marker.');
         const seq = Number(flag('event'));
@@ -374,7 +381,7 @@ try {
       // The same route for the state side: the whole body, or one field a
       // state response elided. Both print on stdout rather than inside the
       // JSON envelope, for the same reason — the point of them is a value too
-      // big to put in a response (R-58, H-3897).
+      // big to put in a response.
       if (has('body')) {
         process.stdout.write(store.getTicket(id).body);
         break;
@@ -406,7 +413,7 @@ try {
         // the API serve, so a caller that moves between surfaces reads one
         // record rather than three. `--body-cursor` continues a long body and
         // `--body` prints it whole; with `--history` both halves share one
-        // response budget (R-58).
+        // response budget.
         const extras = {
           deps, depends_on: store.dependsOn(id), last_answer: store.lastAnswer(id),
           agent_chain: store.agentChain(id), product_acceptance: store.productAcceptance(id),
@@ -454,7 +461,7 @@ try {
     case 'acceptance-holds': {
       // The question a publication gate has and `acceptance-check` cannot
       // answer: not "is this ticket accepted" but "is anything still holding
-      // a verdict on these commits" (H-3012). Exit 0 means nothing is, so a
+      // a verdict on these commits". Exit 0 means nothing is, so a
       // release script can read it the way it reads acceptance-check.
       const holds = store.unresolvedCompletions({
         repo: flag('repo'),
@@ -467,7 +474,7 @@ try {
     case 'acceptance-coverage': {
       // The other half of the gate's question: not "what is holding these
       // commits" but "who has cleared them, and which carry no completion at
-      // all" (H-3031). Exit 0 whatever it finds — how many reviews a
+      // all". Exit 0 whatever it finds — how many reviews a
       // destination requires is the caller's policy, and an exit code here
       // would be this store answering it.
       out({ coverage: store.acceptanceCoverage(JSON.parse(req('refs'))) });
@@ -482,19 +489,19 @@ try {
       break;
     }
     case 'leader': {
-      // Which agent directs this installation's backlog (H-2073). Bare, it
+      // Which agent directs this installation's backlog. Bare, it
       // reports the leader; --actor-name names one and --off clears it.
       if (has('off') && flag('actor-name')) throw new HelmoError('leader takes --actor-name or --off, not both.');
       const leader = has('off') ? store.setLeaderActor(actor(), null)
         : flag('actor-name') ? store.setLeaderActor(actor(), flag('actor-name')!)
         : store.leaderActor();
       // Who set the standing value, so reading the setting answers the
-      // question an operator actually has about it (H-3402).
+      // question an operator actually has about it.
       out({ leader, set_by: store.settingProvenance('leader') });
       break;
     }
     case 'self-triage': {
-      // Whether filers wait for a second seat's touch (H-2147). Bare, it
+      // Whether filers wait for a second seat's touch. Bare, it
       // reports; --off lifts the rule installation-wide and --on restores it.
       if (has('off') && has('on')) throw new HelmoError('self-triage takes --on or --off, not both.');
       const on = has('off') ? store.setSelfTriage(actor(), false)
@@ -504,7 +511,7 @@ try {
       break;
     }
     case 'delivery-scope': {
-      // Which roadmap's Ship Next bounds autonomous work (H-2070). Bare, it
+      // Which roadmap's Ship Next bounds autonomous work. Bare, it
       // reports the scope as a worker would see it now; --roadmap-db points the
       // store at a roadmap and --off removes the bound.
       if (has('off') && flag('roadmap-db')) throw new HelmoError('delivery-scope takes --roadmap-db or --off, not both.');
@@ -618,7 +625,7 @@ try {
       }
       // Paired at the door, like the body anchors: a value this CLI reads from
       // the next argv slot is indistinguishable from an absent flag, and half
-      // an account would otherwise be dropped silently (H-1782).
+      // an account would otherwise be dropped silently.
       const category = flag('completion-category');
       const summary = flag('completion-summary');
       if ((category === undefined) !== (summary === undefined)) {
@@ -660,7 +667,7 @@ try {
       const t = store.returnToHuman(actor(), ticketRef('ticket'), {
         situation: req('situation'),
         question: req('question'),
-        // Optional, like the tool (H-939): a recommendation that stands on its
+        // Optional, like the tool: a recommendation that stands on its
         // own is the normal ask, not a degenerate one.
         options: flag('options') ? JSON.parse(flag('options') as string) : [],
         recommendation: req('recommendation'),
@@ -729,9 +736,10 @@ try {
   acceptance-coverage --refs '["repo@<40hex>"]'             (who has judged those commits: each ticket whose standing completion names one, its state and each reviewer's own verdict, plus an empty list for a commit nobody offered; always exit 0 — sufficiency is the caller's policy)
   release-handoff --ticket H-n --record '{...}'                (atomic evidence-bound release sitting; publishing handoff tool only)
   answers        --since-seq N [--session S]                    (answers recorded since a cursor, + max_seq; --session dashboard for the sweep's replay)
-  verdicts       --since-seq N [--actor A] [--workstream W]     (acceptance verdicts recorded since a cursor, + max_seq; the sweep's forged-PASS replay)
+  verdicts       --since-seq N [--actor A] [--workstream W]     (acceptance verdicts recorded since a cursor, + max_seq; review activity replay)
   hygiene                                                      (deterministic record checks, read-only)
-  friction       [--all] [--group K] [--cursor N] [--limit N]  (read the harness friction inbox: groups needing triage, or one group's original reports)
+  friction       [--all] [--group K] [[--cursor N] [--limit N] | --issue-draft]
+                 (read the JSON inbox or print a whole local Markdown draft for review; sends nothing)
   notices        [--all] [--ticket H-n] [--cursor N] [--limit N]  (the operator's informational notices: those not yet acknowledged, or all with their acknowledgments)
   notice-raise   --ticket H-n --text T [--idempotency-key K]   (tell the operator something he should know; changes nothing on the ticket)
   notice-ack     --notice N-n [--relay-by WHO --relay-where WHERE]  (record that the operator has SEEN it — never approval; a human as himself, an attended agent only as a named relay, never a Rev loop)
@@ -742,8 +750,8 @@ try {
   workstream     --name W                                      (budget, seat, spend-to-date; read-only)
   rename-workstream --from X --to Y --note N   (relabel every ticket incl. closed; one evented rename)
   workstream-set --name W [--budget-usd X] [--seat A | --seat '']   (operator steering; actor kind human/orchestrator only; seat = agent unassigned filings are reserved to)
-  create         --title T --body B --workstream W --type TY [--priority P] [--status S] [--assignee A] [--workflow-attempt ID] [--dep H-n --dep-type TY] [--schedule 'every 30m' | '0 0 * * *'] [--not-before 2026-09-10] [--lane L] [--project P] [--needs-human 'what the sitting needs, in one line' [--sitting-with A]]
-  update         --ticket H-n --note N [--status S] [--completion-category C --completion-summary S] [--evidence-kind K --evidence-ref R [--evidence-role result|supporting|review]] [--body-append T | --body-old OLD --body-new NEW] [--confidence C] [--blast-radius B] [--tokens N] [--cost-usd X] [--handoff-to A] [--not-before 2026-09-10 | ''] [--lane L | ''] [--takeover] [--uncertainty-note U]
+  create         --title T --body B --workstream W --type TY [--priority P] [--status S] [--assignee A] [--workflow-attempt ID] [--dep H-n --dep-type TY] [--schedule 'every 30m' | '0 0 * * *'] [--not-before 2099-04-01] [--lane L] [--project P] [--needs-human 'what the sitting needs, in one line' [--sitting-with A]]
+  update         --ticket H-n --note N [--status S] [--completion-category C --completion-summary S] [--evidence-kind K --evidence-ref R [--evidence-role result|supporting|review]] [--body-append T | --body-old OLD --body-new NEW] [--confidence C] [--blast-radius B] [--tokens N] [--cost-usd X] [--handoff-to A] [--not-before 2099-04-01 | ''] [--lane L | ''] [--takeover] [--uncertainty-note U]
                  [--brief '{"objective":..,"obligations":[..],"acceptance":[..],"state":..,"blockers":[..]}' | --brief null] [--needs-human 'one line' [--sitting-with A] | --no-needs-human]
                  [--obstacle '{"reason":..,"resume_when":..,"owner":..}' | --obstacle null] [--capacity-hold '{"kind":"pause","reason":..,"provenance":..,"reconsider_when":..}' | --capacity-hold null]
                  --brief is the authoritative current record, written whole or not at all: every field is capped on write and refused rather than truncated, so it is always served whole
@@ -751,7 +759,9 @@ try {
   return         --ticket H-n --situation S --question Q --recommendation R [--options '[{"label":..,"consequence":..}]' (2-3, only for a real choice)] [--if-unanswered U]
 Writes read identity from HELMO_ACTOR env or --actor JSON. Installation from HELMO_HOME (default ~/.helmo) or HELMO_DB naming the store
 directly; set both only if they agree. Its name is REV_LABEL when Rev started this process, or HELMO_LABEL, else derived from the home.
-Every command names the installation it used, and the build it loaded, in its JSON. --installation <name|home|db> asserts that target on any command: it refuses
+Offline store recovery: helmo work backup --help and helmo work restore --help.
+
+Every record command names the installation it used, and the build it loaded, in its JSON. --installation <name|home|db> asserts that target on any command: it refuses
 before the store is opened when the environment resolves a different one, and it cannot redirect — move the target with HELMO_HOME/HELMO_DB.
 A ticket id may be written bare (H-42, meaning this installation's) or qualified (H-42@<name|home|db>), which asserts which installation the
 reference came FROM and is refused here when it names another — ids are minted per installation, so the same H-42 exists in each and means a
@@ -780,7 +790,7 @@ function req(name: string): string {
 /** A ticket id as it arrives from a caller. A bare `H-42` is this
  *  installation's, as it always was; `H-42@<installation>` asserts which one
  *  it came from, and is refused here — before the store is touched — when it
- *  names another (H-2502). */
+ *  names another. */
 function ticketRef(name: string): string {
   return localRecordRef(req(name), install);
 }

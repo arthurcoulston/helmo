@@ -28,7 +28,7 @@ import type { LoopConfig } from '../src/types.js';
 
 function loop(cwd: string, name = 'mason'): LoopConfig {
   return {
-    name, seat: name, peer_sessions: [`rev:${name}`], workstream: 'estate-ui', cwd,
+    name, seat: name, peer_sessions: [`rev:${name}`], workstream: 'sample-work', cwd,
     runtime: 'claude', model: 'claude-opus-5', constitution: join(cwd, 'PROFILE.md'),
     version: '0.7', pace: 1, idle_floor_s: 0, choices: [], fallbacks: [],
   };
@@ -63,10 +63,10 @@ describe('the identity a commit from a seat would carry', () => {
     mkdirSync(cwd, { recursive: true });
     mkdirSync(join(cwd, '.git'));
     const p = authorshipPolicy(loop(cwd), reader({
-      [cwd]: { name: ['file:/home/a/.gitconfig\tArthur Coulston'], email: ['file:/home/a/.gitconfig\tarthur.coulston@gmail.com'] },
+      [cwd]: { name: ['file:/home/a/.gitconfig\tOperator Example'], email: ['file:/home/a/.gitconfig\toperator@example.test'] },
     }));
-    expect(p.author.name).toMatchObject({ value: 'Arthur Coulston', state: 'resolved' });
-    expect(p.author.email).toMatchObject({ value: 'arthur.coulston@gmail.com', state: 'resolved' });
+    expect(p.author.name).toMatchObject({ value: 'Operator Example', state: 'resolved' });
+    expect(p.author.email).toMatchObject({ value: 'operator@example.test', state: 'resolved' });
     expect(p.author.enforced).toBe(true);
     expect(p.unknown).toBeNull();
     // Committer stays the seat whatever the author resolves to: the two
@@ -74,8 +74,8 @@ describe('the identity a commit from a seat would carry', () => {
     // `git log --committer=mason` stop answering.
     expect(p.committer).toEqual({ name: 'mason', email: 'mason@crew.local', enforced: true });
     expect(authorshipEnv(p)).toEqual({
-      GIT_AUTHOR_NAME: 'Arthur Coulston',
-      GIT_AUTHOR_EMAIL: 'arthur.coulston@gmail.com',
+      GIT_AUTHOR_NAME: 'Operator Example',
+      GIT_AUTHOR_EMAIL: 'operator@example.test',
       GIT_COMMITTER_NAME: 'mason',
       GIT_COMMITTER_EMAIL: 'mason@crew.local',
     });
@@ -90,9 +90,7 @@ describe('the identity a commit from a seat would carry', () => {
     expect(p.author.name.state).toBe('unset');
     expect(p.author.enforced).toBe(false);
     expect(p.unknown).toContain('user.name');
-    // The env carries the committer and NOTHING for the author. An invented
-    // identity is how eight commits came to read "Arthur Coulston" with an
-    // address every name-based check reads as correct.
+    // The env can pin the committer without inventing either author field.
     expect(Object.keys(authorshipEnv(p)).sort()).toEqual(['GIT_COMMITTER_EMAIL', 'GIT_COMMITTER_NAME']);
   });
 
@@ -101,7 +99,7 @@ describe('the identity a commit from a seat would carry', () => {
     mkdirSync(cwd, { recursive: true });
     mkdirSync(join(cwd, '.git'));
     const p = authorshipPolicy(loop(cwd), reader({
-      [cwd]: { name: ['file:/home/a/.gitconfig\tArthur Coulston'], email: [] },
+      [cwd]: { name: ['file:/home/a/.gitconfig\tOperator Example'], email: [] },
     }));
     expect(p.author.name.state).toBe('resolved');
     expect(p.author.email.state).toBe('unset');
@@ -116,12 +114,12 @@ describe('the identity a commit from a seat would carry', () => {
     mkdirSync(join(cwd, '.git'));
     const p = authorshipPolicy(loop(cwd), reader({
       [cwd]: {
-        name: ['file:/home/a/.gitconfig\tArthur Coulston', 'file:.git/config\tA. Coulston'],
-        email: ['file:/home/a/.gitconfig\tarthur.coulston@gmail.com'],
+        name: ['file:/home/a/.gitconfig\tOperator Example', 'file:.git/config\tO. Example'],
+        email: ['file:/home/a/.gitconfig\toperator@example.test'],
       },
     }));
     // git's answer is the last one, and both readings survive.
-    expect(p.author.name.value).toBe('A. Coulston');
+    expect(p.author.name.value).toBe('O. Example');
     expect(p.author.name.state).toBe('overridden');
     expect(p.author.name.origins).toEqual(['file:/home/a/.gitconfig', 'file:.git/config']);
     // Still pinned: the pin's job is to stop the session displacing what the
@@ -136,7 +134,7 @@ describe('the identity a commit from a seat would carry', () => {
     const p = authorshipPolicy(loop(cwd), reader({
       [cwd]: { name: ['file:.git/config\tmason'], email: ['file:.git/config\tmason@crew.local'] },
     }));
-    // This is H-3898 written into config rather than passed on a command line,
+    // The author override is in config rather than on the command line,
     // and it must not read as a normal resolution just because one file sets it.
     expect(p.author.email.state).toBe('seat_identity');
     expect(p.author.name.state).toBe('resolved');
@@ -150,7 +148,7 @@ describe('the identity a commit from a seat would carry', () => {
     // worth reporting; treating it as an authorship unknown would put an
     // alert on a seat whose policy is in force.
     const p = authorshipPolicy(loop(cwd), reader({
-      [cwd]: { name: ['file:/home/a/.gitconfig\tArthur Coulston'], email: ['file:/home/a/.gitconfig\tarthur.coulston@gmail.com'] },
+      [cwd]: { name: ['file:/home/a/.gitconfig\tOperator Example'], email: ['file:/home/a/.gitconfig\toperator@example.test'] },
     }));
     expect(p.git_dir).toBeNull();
     expect(p.author.enforced).toBe(true);
@@ -179,7 +177,7 @@ describe('the identity a commit from a seat would carry', () => {
     // Only the real path is configured. A resolver that asked the spelled one
     // would find nothing and report the wrong repository's answer.
     const p = authorshipPolicy(loop(cwd), reader({
-      [real]: { name: ['file:.git/config\tArthur Coulston'], email: ['file:.git/config\tarthur.coulston@gmail.com'] },
+      [real]: { name: ['file:.git/config\tOperator Example'], email: ['file:.git/config\toperator@example.test'] },
     }));
     expect(p.cwd).toBe(cwd);
     expect(p.real).toBe(realpathSync(real));
@@ -191,12 +189,15 @@ describe('the launcher environment', () => {
   it('carries the author pin into every session env, beside the committer pin', () => {
     const cwd = join(root, 'seat');
     mkdirSync(cwd, { recursive: true });
-    mkdirSync(join(cwd, '.git'));
-    writeFileSync(join(cwd, '.git', 'config'), '[user]\n\tname = Arthur Coulston\n\temail = arthur.coulston@gmail.com\n');
+    // A real repo makes Git read this fixture instead of the runner's global config.
+    const git = (...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'ignore' });
+    git('init', '-q');
+    git('config', '--local', 'user.name', 'Operator Example');
+    git('config', '--local', 'user.email', 'operator@example.test');
     const env = sessionEnvOverrides(loop(cwd));
     expect(env['GIT_COMMITTER_NAME']).toBe('mason');
-    expect(env['GIT_AUTHOR_NAME']).toBe('Arthur Coulston');
-    expect(env['GIT_AUTHOR_EMAIL']).toBe('arthur.coulston@gmail.com');
+    expect(env['GIT_AUTHOR_NAME']).toBe('Operator Example');
+    expect(env['GIT_AUTHOR_EMAIL']).toBe('operator@example.test');
     // The rest of the contract this function has always carried.
     expect(env['REV_LOOP']).toBe('mason');
   });
@@ -228,8 +229,8 @@ describe('against real git', () => {
     mkdirSync(dir, { recursive: true });
     const run = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { stdio: 'ignore' });
     run('init', '-q');
-    run('config', 'user.name', 'Arthur Coulston');
-    run('config', 'user.email', 'arthur.coulston@gmail.com');
+    run('config', 'user.name', 'Operator Example');
+    run('config', 'user.email', 'operator@example.test');
     run('config', 'commit.gpgsign', 'false');
     writeFileSync(join(dir, 'a.txt'), 'one\n');
     run('add', 'a.txt');
@@ -249,8 +250,8 @@ describe('against real git', () => {
   it('reads the real configuration through the real reader', () => {
     const dir = repo();
     const p = authorshipPolicy(loop(dir), gitConfigReader());
-    expect(p.author.name.value).toBe('Arthur Coulston');
-    expect(p.author.email.value).toBe('arthur.coulston@gmail.com');
+    expect(p.author.name.value).toBe('Operator Example');
+    expect(p.author.email.value).toBe('operator@example.test');
     expect(p.git_dir).not.toBeNull();
     expect(p.author.enforced).toBe(true);
   });
@@ -271,7 +272,7 @@ describe('against real git', () => {
     const dir = repo();
     const env = authorshipEnv(authorshipPolicy(loop(dir), gitConfigReader()));
     const after = commit(dir, env, ['-c', 'user.name=mason', '-c', 'user.email=mason@crew.local']);
-    expect(after.author).toBe('Arthur Coulston <arthur.coulston@gmail.com>');
+    expect(after.author).toBe('Operator Example <operator@example.test>');
     expect(after.committer).toBe('mason <mason@crew.local>');
   });
 
@@ -279,10 +280,10 @@ describe('against real git', () => {
     const dir = repo();
     const env = authorshipEnv(authorshipPolicy(loop(dir), gitConfigReader()));
     const after = commit(dir, env, []);
-    expect(after.author).toBe('Arthur Coulston <arthur.coulston@gmail.com>');
+    expect(after.author).toBe('Operator Example <operator@example.test>');
     const dir2 = repo('repo2');
     const explicit = commit(dir2, env, ['-c', 'x.y=z']);
-    expect(explicit.author).toBe('Arthur Coulston <arthur.coulston@gmail.com>');
+    expect(explicit.author).toBe('Operator Example <operator@example.test>');
     // The --author form: a contributor's own authorship must survive a replay,
     // which is why the pin is paired with an audit over the resulting field
     // rather than relied on alone.
@@ -342,8 +343,8 @@ describe('against real git', () => {
     const first = authorshipPolicy(loop(dir), counting);
     execFileSync('git', ['-C', dir, 'config', 'user.name', 'Changed Since'], { stdio: 'ignore' });
     const second = authorshipPolicy(loop(dir), counting);
-    expect(first.author.name.value).toBe('Arthur Coulston');
-    expect(second.author.name.value).toBe('Arthur Coulston');
+    expect(first.author.name.value).toBe('Operator Example');
+    expect(second.author.name.value).toBe('Operator Example');
     // A fresh reader — the next poll — sees the edit.
     expect(authorshipPolicy(loop(dir), gitConfigReader()).author.name.value).toBe('Changed Since');
     expect(wrapped(dir)).not.toBeNull();

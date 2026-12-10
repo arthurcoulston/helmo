@@ -73,14 +73,14 @@ describe('intake preparation executor', () => {
     expect(readFileSync(join(o.checkout, 'clients/test-org/projects/second-project/signup.md'), 'utf8')).toBe(second.signupDocument);
   });
 
-  it('tells the assignment to publish the agent at the reported commit against the claimed origin (H-2046)', async () => {
+  it('tells the assignment to publish the agent at the reported commit', async () => {
     const bodies: string[] = [];
     const h = harness([[200, envelope()]]);
     expect(await intakePreparationPass(options(h.request, (body) => { bodies.push(body); return 'H-1'; }))).toBe('claimed');
     expect(bodies[0]).toContain('clients/test-org/projects/test-project/signup.md');
-    expect(bodies[0]).toContain('PLUMB_URL=https://example.test node booking/scripts/publish-intake-agent.mjs test-org test-project');
+    expect(bodies[0]).toContain("use the installation's intake publisher to bind the agent at that exact commit");
     expect(bodies[0]).toMatch(/do not close this ticket done/);
-    expect(bodies[0]!.indexOf('gp-rev intake result')).toBeLessThan(bodies[0]!.indexOf('publish-intake-agent'));
+    expect(bodies[0]!.indexOf('gp-rev intake result')).toBeLessThan(bodies[0]!.indexOf('intake publisher'));
   });
 
   it.each(['done', 'cancelled', 'awaiting_human'])('stops lease retention when the assignment is %s with nothing staged', async (status) => {
@@ -193,18 +193,18 @@ describe('intake preparation executor', () => {
   it.each([false, true])('builds freshness evidence from exact committed objects (project-local=%s)', (local) => {
     const root = mkdtempSync(join(tmpdir(), 'rev-intake-git-'));
     mkdirSync(join(root, local ? 'clients/test-org/projects/test-project' : 'clients/test-org'), { recursive: true });
-    mkdirSync(join(root, 'docs/voice/agent/prompts/test-org'), { recursive: true });
+    mkdirSync(join(root, 'fixture/generated/prompts/test-org'), { recursive: true });
     const signupPath = local ? 'clients/test-org/projects/test-project/signup.md' : 'clients/test-org/signup.md';
     writeFileSync(join(root, signupPath), envelope().signupDocument);
     const prompt = '# Fresh generated prompt\n';
-    writeFileSync(join(root, 'docs/voice/agent/prompts/test-org/test-project.md'), prompt);
-    for (const args of [['init'], ['add', signupPath, 'docs/voice/agent/prompts/test-org/test-project.md'],
+    writeFileSync(join(root, 'fixture/generated/prompts/test-org/test-project.md'), prompt);
+    for (const args of [['init'], ['add', signupPath, 'fixture/generated/prompts/test-org/test-project.md'],
       ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'fixture']]) execFileSync('git', ['-C', root, ...args]);
     const commit = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     const state = join(root, '.state.json');
     const { signupDocument: _private, ...active } = envelope();
     writeFileSync(state, JSON.stringify({ ...active, ticketId: 'H-test' }));
-    const result = buildIntakeResult(root, state, `goodplumb@${commit}`);
+    const result = buildIntakeResult(root, state, `goodplumb@${commit}`, 'fixture/generated/prompts');
     expect(result.artifactProof.signupPath).toBe(local ? signupPath : undefined);
     expect(result.promptSha256).toBe(hash(prompt));
     expect(Object.keys(result.artifactProof.trees).length).toBeGreaterThan(4);
@@ -219,10 +219,10 @@ describe('intake preparation executor', () => {
         execFileSync('git', ['-C', root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'changed synthetic input']);
         return execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
       };
-      expect(() => buildIntakeResult(root, state, `goodplumb@${commitChange()}`)).toThrow('claimed signup bytes');
+      expect(() => buildIntakeResult(root, state, `goodplumb@${commitChange()}`, 'fixture/generated/prompts')).toThrow('claimed signup bytes');
       rmSync(join(root, signupPath));
       symlinkSync('../../signup.md', join(root, signupPath));
-      expect(() => buildIntakeResult(root, state, `goodplumb@${commitChange()}`)).toThrow('invalid signup path');
+      expect(() => buildIntakeResult(root, state, `goodplumb@${commitChange()}`, 'fixture/generated/prompts')).toThrow('invalid signup path');
     }
   });
 });

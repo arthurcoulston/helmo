@@ -3344,7 +3344,12 @@ function heldLock(holder: ChildProcess): Promise<number> {
   });
 }
 
-/** The event-index pair as SQLite reports it, for one store file. */
+const EVENT_INDEX_NAMES = [
+  'idx_events_actor_name_ts', 'idx_events_spawned_due', 'idx_events_ticket', 'idx_events_ts',
+  'idx_meetings_released', 'idx_meetings_started',
+];
+
+/** The event indexes as SQLite reports them, for one store file. */
 function eventIndexes(dbPath: string): { names: string[]; plans: string[] } {
   const db = new Database(dbPath, { readonly: true });
   const names = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'events' AND sql IS NOT NULL ORDER BY name").all() as { name: string }[]).map((r) => r.name);
@@ -3370,7 +3375,7 @@ describe('event indexes under concurrent polling', () => {
     const dbPath = join(dir, 'helmo.db');
     new Store(dbPath).close();
     const { names, plans } = eventIndexes(dbPath);
-    expect(names).toEqual(['idx_events_actor_name_ts', 'idx_events_spawned_due', 'idx_events_ticket', 'idx_events_ts']);
+    expect(names).toEqual(EVENT_INDEX_NAMES);
     expectIndexed(plans[0]);
     expect(plans[1]).toMatch(/SEARCH events USING INDEX idx_events_spawned_due/);
     rmSync(dir, { recursive: true, force: true });
@@ -3380,7 +3385,7 @@ describe('event indexes under concurrent polling', () => {
     // A store built before the indexes, polled by a fleet that restarts at
     // once. Every poller opens the store (and so migrates) and then
     // materializes schedule instances under the write lock. All of them must
-    // finish without SQLITE_BUSY, and the store must end with both indexes.
+    // finish without SQLITE_BUSY, and the store must end with all the indexes.
     const dir = mkdtempSync(join(tmpdir(), 'helmo-event-index-race-'));
     const dbPath = join(dir, 'helmo.db');
     const s = new Store(dbPath);
@@ -3391,7 +3396,9 @@ describe('event indexes under concurrent polling', () => {
     }
     s.close();
     const raw = new Database(dbPath);
-    raw.exec('DROP INDEX IF EXISTS idx_events_actor_name_ts; DROP INDEX IF EXISTS idx_events_spawned_due;');
+    for (const index of ['idx_events_actor_name_ts', 'idx_events_spawned_due', 'idx_meetings_released', 'idx_meetings_started']) {
+      raw.exec(`DROP INDEX IF EXISTS ${index}`);
+    }
     const old = new Date(Date.now() - 3 * 3600_000).toISOString();
     raw.prepare("UPDATE tickets SET created_at = ? WHERE schedule IS NOT NULL").run(old); // every template is due
     const add = raw.prepare('INSERT INTO events (ts, ticket_id, event_type, actor, payload) VALUES (?, ?, ?, ?, ?)');
@@ -3412,7 +3419,7 @@ describe('event indexes under concurrent polling', () => {
 
     expect(polls.filter((p) => p.code !== 0 || /locked|BUSY/i.test(p.stderr))).toEqual([]);
     const { names, plans } = eventIndexes(dbPath);
-    expect(names).toEqual(['idx_events_actor_name_ts', 'idx_events_spawned_due', 'idx_events_ticket', 'idx_events_ts']);
+    expect(names).toEqual(EVENT_INDEX_NAMES);
     expectIndexed(plans[0]);
     expect(plans[1]).toMatch(/INDEX idx_events_spawned_due/);
     const after = new Store(dbPath);

@@ -1,5 +1,14 @@
 # Changelog
 
+## v5.11.0 — 2026-12-10
+
+- Open Functions in the dashboard to see standing work, its owner, status
+  history, measures, planned actions, and recorded cost. Agents can configure,
+  report, list, and read functions using the Work tools. Dated observations keep
+  their source. Functions do not dispatch work or trigger external actions.
+
+Follow the [upgrade instructions](INSTALLATIONS.md#upgrade-to-v5110).
+
 ## v5.10.1 — 2026-12-10
 
 - Approved initiatives can start in an idle lane even when the same seat is

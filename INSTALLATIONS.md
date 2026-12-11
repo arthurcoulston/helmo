@@ -640,6 +640,14 @@ retained release, restore the entry-point pins and activate it; preserve the
 post-upgrade stores either way, because a rollback is not a reason to discard
 what the new version wrote.
 
+## Upgrade to v5.11.0
+
+Follow [Upgrading](#upgrading) with a stopped backup and the existing homes.
+Work creates the Functions tables on open. Existing tickets and recurring
+templates need no conversion or setup. Open Functions in the dashboard or
+use the Work MCP tools to record the first function. The shipped recovery
+declaration is unchanged.
+
 ## Upgrade to v5.10.1
 
 Stop the old writers, back up both stores and Runtime state together, and

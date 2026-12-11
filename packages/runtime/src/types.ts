@@ -1,11 +1,16 @@
+import type { SafeRefusal, WorkspaceFailureKind } from './ticket-workspace.js';
+
 export interface GlobalConfig {
+  session_inactivity_seconds: number; // maximum gap between provider activity events
+  watch_outage_seconds: number;
+  watch_idle_seconds: number;
   helmo_cli: string;        // path to helm's dist/cli.js
   helmo_mcp_server: string; // path to helm's dist/server.js (injected into agent sessions)
   helmo_db?: string;        // optional HELMO_DB override
   poll_seconds: number;    // idle wake-poll interval
   iteration_ceiling: number;
   fail_cap: number;        // consecutive runtime failures before BLOCKED
-  limit_wait_seconds: number;   // park time on transient API/network conditions
+  limit_wait_seconds: number;   // ceiling for transient API/network backoff
   limit_cap: number;            // consecutive limit-waits before BLOCKED
   lead_seat?: string;
   escalation_workstream: string; // where Rev files loop-blocked tickets
@@ -125,7 +130,10 @@ export interface LoopConfig {
 // Session outcome classes, in the ladder's terms.
 export type ExitClass = 'ok' | 'transient' | 'apparatus' | 'failure';
 
+export type ToolFriction = 'call_refused' | 'tool_failed';
+
 export interface SessionResult {
+  tool_friction?: ToolFriction[];
   rc: number;
   cls: ExitClass;
   limit?: { status: number; message: string };  // 429/529 detail, kept instead of discarded (H-402)
@@ -133,6 +141,9 @@ export interface SessionResult {
   cost_usd?: number;
   outputTail: string; // last lines of session output, for traces and escalations
   provider_session_id?: string;
+  inactivity?: { limit_seconds: number; group_absent: boolean };
+  workspace_failure?: WorkspaceFailureKind; // allocation did not dispatch a session
+  workspace_refusal?: SafeRefusal; // closed allocator observation, not child output
   workspace_group_pending?: true; // leave the launch dispatched until orphan fencing proves absence
 }
 

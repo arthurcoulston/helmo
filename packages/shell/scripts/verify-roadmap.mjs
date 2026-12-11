@@ -23,10 +23,10 @@ import { launchBrowser } from '../../work/scripts/browser.mjs';
 
 const origin = process.argv[2] ?? 'http://127.0.0.1:4400';
 
-/* The seven statuses in the order the view draws them, and the three that draw
+/* The statuses in the order the view draws them, and the three that draw
  * whether or not they hold anything. The expected order is independent of
  * the page under test. */
-const ORDER = ['Active', 'Planned', 'Proposed', 'Paused', 'Monitoring', 'Completed', 'Canceled'];
+const ORDER = ['Active', 'Planned', 'Ready', 'Proposed', 'Paused', 'Monitoring', 'Completed', 'Canceled'];
 const ALWAYS = ['Active', 'Planned', 'Proposed'];
 
 /* Every word a pre-R-46 store may still hold, and the two section names the
@@ -65,7 +65,7 @@ try {
   })));
   const text = await page.locator('#root').innerText();
 
-  console.log(`--- the sections are the seven statuses, in order, as the server groups them (${origin}) ---`);
+  console.log(`--- the sections are the roadmap statuses, in order, as the server groups them (${origin}) ---`);
   const drawn = sections.map((s) => s.label);
   check(
     drawn.every((label, i) => drawn.slice(0, i).every((earlier) => ORDER.indexOf(earlier) < ORDER.indexOf(label))),
@@ -73,7 +73,7 @@ try {
   );
   for (const status of ALWAYS) check(drawn.includes(status), `${status} is drawn whether or not it holds anything`);
   for (const section of sections) {
-    check(ORDER.includes(section.label), `${section.label} is one of the seven statuses`);
+    check(ORDER.includes(section.label), `${section.label} is one of the roadmap statuses`);
     check(
       section.heading === `${section.label} · ${section.ids.length}`,
       `${section.label} heading states its own count: ${JSON.stringify(section.heading)} over ${section.ids.length} rows`,

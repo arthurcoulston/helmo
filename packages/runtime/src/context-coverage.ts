@@ -562,7 +562,7 @@ function checkHostPath(l: LoopConfig, runtime: 'claude' | 'codex', opts: { insta
     assertions.push({
       id: 'provider_session_id', held: false,
       detail: `Launch ${launch.launch_id} settled without an observed provider session id, so there is nothing to join its record to.`,
-      repair: 'The adapter did not report a session id. Check whether the host CLI still prints `session_id` in its `--output-format json` result; the shim reads it from there.',
+      repair: 'The adapter did not report a session id. Check whether the host CLI still prints `session_id` in its `--output-format stream-json` events; the shim reads it from there.',
     });
     return done('stale', 'The launch settled but carries no join key, so no historical evidence could be read.');
   }

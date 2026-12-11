@@ -539,6 +539,19 @@ describe('atomic workflow admission (H-431)', () => {
     expect(s.getTicket(ticket.id).status).toBe('open');
   });
 
+  it('observes the launch gate without consuming a workflow admission', () => {
+    const s = admissionStore();
+    const ticket = create(s, { workflow_attempt_id: 'attempt-1' }); triage(s, ticket.id);
+    const query = { ready: true, workstream: 'helmo-dev', caller: builder.name, limit: 1 };
+    expect(s.listTickets(query).map((t) => t.id)).toEqual([ticket.id]);
+    expect(s.listTickets({ ...query, launchable: true })).toEqual([]);
+    s.recordWorkflowDecision({ id: 'pass-1', requirement_id: 'technical', manifest_id: 'manifest-a', verdict: 'pass', source: 'review:event-1' });
+    const seq = s.maxSeq();
+    expect(s.listTickets({ ...query, launchable: true }).map((t) => t.id)).toEqual([ticket.id]);
+    expect(s.maxSeq()).toBe(seq);
+    expect(s.launchClaim(builder, 'helmo-dev', builder.name, 'actual-launch')).toMatchObject({ claimed: true, ticket_id: ticket.id });
+  });
+
   it('refuses a second launch admission on the claim path too', () => {
     // launch-claim admits through the same rule as launch-admit. Minting its
     // own would let a candidate released back to the queue draw a fresh

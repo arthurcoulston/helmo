@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { loadRoster } from './config.js';
-import { processObservation, sHas } from './sentinels.js';
+import { processObservation, sGet, sHas } from './sentinels.js';
 import { GlobalConfig, LoopConfig } from './types.js';
 import type { LaunchReceipt } from './launch-journal.js';
 import { HELMO_VERSION } from '@helmo/core';
@@ -21,6 +21,8 @@ export interface WakeCheck {
   newly_ready_count?: number;
   newly_ready_ids?: string[];
   ready_ids?: string[];
+  roadmap_dispatch_to?: string[];
+  retryable_claims?: { ticket_id: string; session: string }[];
 }
 
 /** A wake-check with the tickets another live session holds in this seat's
@@ -47,6 +49,57 @@ export function readyTicketIds(g: GlobalConfig, l: LoopConfig): string[] {
     ...list(['--workstream', l.workstream]),
     ...list(['--assignee', seatName(l)]),
   ].filter(ours).map((t) => t.id))];
+}
+
+/** The next launchable candidate in this worker's actual route, not the
+ * event cursor or a second implementation of Work's prerequisites. */
+export function watchedCandidate(g: GlobalConfig, l: LoopConfig): { id: string; project: string | null } | null {
+  const args = ['list', '--ready', '--launchable', '--limit', '1'];
+  if (l.workstream !== '*') args.push('--workstream', l.workstream);
+  if (poolWorker(l)) {
+    args.push(...(l.lane ? ['--lane', l.lane] : ['--no-lane']));
+    if (l.project) args.push('--project', l.project);
+    if (l.tickets?.length) args.push('--tickets', l.tickets.join(','));
+    if (l.exclude_tickets?.length) args.push('--exclude-tickets', l.exclude_tickets.join(','));
+  }
+  const { tickets } = run(g, args, loopActor(l), true, 15_000) as { tickets: { id: string; project: string | null }[] };
+  return tickets[0] ?? null;
+}
+
+/** Ordinary local Work motion wakes the lead, without a provider or remote
+ * notification route. Recover an already-recorded wake if its receipt was lost. */
+export function fileWatchWake(g: GlobalConfig, lead: LoopConfig, title: string, reason: string, project?: string): string {
+  const actor = { name: 'runtime-watch', kind: 'orchestrator', model: 'none', version: HELMO_VERSION };
+  const { tickets } = run(g, ['list', '--assignee', seatName(lead), '--limit', '200'], actor, true, 15_000) as
+    { tickets: { id: string; title: string }[] };
+  const existing = tickets.find((t) => t.title === title);
+  if (existing) return existing.id;
+  const scope = (run(g, ['delivery-scope'], actor, true, 15_000) as { delivery_scope: { projects: string[] } | null }).delivery_scope;
+  const inScope = project && (!scope || scope.projects.includes(project)) ? project : scope?.projects[0];
+  const { id } = run(g, ['create', '--title', title, '--body', reason,
+    '--workstream', lead.workstream === '*' ? g.escalation_workstream : lead.workstream,
+    '--assignee', seatName(lead), '--type', 'ops', '--priority', '0',
+    ...(inScope ? ['--project', inScope] : []),
+  ], actor, true, 15_000) as { id: string };
+  if (!id) throw new Error('Work returned no watchdog ticket receipt');
+  return id;
+}
+
+/** Deliver a lane's recorded go through Work, which rechecks the current
+ * claim and ready slice before it files anything. No separate scheduler. */
+export function dispatchRoadmapReady(g: GlobalConfig, l: LoopConfig, slot?: string, generation?: string):
+  { project: string; ticket: string } | null {
+  const lead = Object.values(loadRoster().loops).find((loop) => seatName(loop) === g.lead_seat);
+  if (!lead || seatName(lead) === seatName(l) || !l.lane) return null;
+  if ((['STOP', 'HOLD', 'BLOCKED', 'WEDGED'] as const).some((sentinel) => sHas(lead.name, sentinel)) || sHas(lead.name, 'PARKED')) return null;
+  const actor = { name: 'runtime-watch', kind: 'orchestrator', model: 'none', version: HELMO_VERSION };
+  const result = run(g, ['dispatch-roadmap-ready', '--lane', l.lane, '--worker', seatId(l),
+    '--seat', seatName(l), '--workstream', l.workstream, '--lead', seatName(lead),
+    '--lead-stream', lead.workstream === '*' ? g.escalation_workstream : lead.workstream,
+    ...(lead.lane ? ['--lead-lane', lead.lane] : []),
+    ...(slot ? ['--slot', slot] : []), ...(generation ? ['--generation', generation] : []),
+  ], actor, true, 5000) as { dispatched: { project: string; ticket: string } | null };
+  return result.dispatched;
 }
 
 /** Work reserved to a seat but withheld from that same seat because it filed
@@ -90,6 +143,13 @@ function run(g: GlobalConfig, args: string[], actor?: object, quiet = false, tim
     ? { env, timeout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024 }
     : { env, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   return JSON.parse(out);
+}
+
+/** A bounded local write after a session ends. Only outcome codes cross the
+ * boundary, including when the observed launch has already retired. */
+export function recordRuntimeFriction(g: GlobalConfig, l: LoopConfig, model: string, launch: string, outcomes: string[]): void {
+  run(g, ['runtime-friction', '--launch', launch, '--outcomes', JSON.stringify(outcomes)],
+    { name: seatName(l), kind: 'orchestrator', version: HELMO_VERSION, model }, true, 3000);
 }
 
 export function ticketHistory(g: GlobalConfig, ticket: string): Record<string, unknown> {
@@ -517,9 +577,9 @@ export function launchClaim(g: GlobalConfig, l: LoopConfig, id: string): LaunchC
 
 /** Put down a claim this worker's launch took but never got to work — the
  *  session did not start, or the launch was refused before dispatch — so the
- *  ticket returns to the seat's ready queue for the next worker. Work a
- *  session started is never put down here: it stays with this worker and its
- *  next launch resumes it. Written as the launch's own generation, which is
+ *  ticket returns to the seat's ready queue for the next worker. A timed-out
+ *  session may also be put down after its process group is confirmed absent.
+ *  Written as the launch's own generation, which is
  *  the only identity Helmo lets move the claim, and which leaving in_progress
  *  retires. Only a ticket still in progress under this seat is touched.
  *  Releasing keeps the reservation (Helmo H-954), so the ticket stays the
@@ -662,13 +722,16 @@ export function recordSpend(g: GlobalConfig, ticketId: string, tokens: number | 
 // first is unanswered files duplicate summonses — three loops × repeated
 // resumes produced six open tickets for two underlying events (H-401).
 export function openEscalation(g: GlobalConfig, l: LoopConfig): string | null {
-  const title = escalationTitle(l);
-  for (const status of ['awaiting_human', 'open', 'in_progress']) {
-    const res = run(g, ['list', '--workstream', g.escalation_workstream, '--status', status, '--limit', '100']) as {
-      tickets: { id: string; title: string }[];
-    };
-    const hit = res.tickets.find((t) => t.title === title);
-    if (hit) return hit.id;
+  const scopes = new Set([g.escalation_workstream, restoreWorkstream(g, configuredRestoreLead(g, l))]);
+  const titles = new Set([escalationTitle(l), restoreTitle(l)]);
+  for (const workstream of scopes) {
+    for (const status of ['awaiting_human', 'open', 'in_progress']) {
+      const res = run(g, ['list', '--workstream', workstream, '--status', status, '--limit', '100']) as {
+        tickets: { id: string; title: string }[];
+      };
+      const hit = res.tickets.find((t) => titles.has(t.title));
+      if (hit) return hit.id;
+    }
   }
   return null;
 }
@@ -804,6 +867,7 @@ export function investigatorFor(g: GlobalConfig, stopped: LoopConfig): LoopConfi
 
 interface EscalationState {
   id: string;
+  title: string;
   status: string;
   last_answer: { resolution: string; chosen_option?: string } | null;
   evidence?: { kind: string; ref: string }[];
@@ -823,11 +887,14 @@ export function agentFalseAlarmDisposition(g: GlobalConfig, ticketId: string, re
  *  BLOCKED. Dashboard ratification records the recommendation text, so accept
  *  either the option label or that label followed by its rationale. */
 export function answeredResumeEscalation(g: GlobalConfig, l: LoopConfig): string | null {
+  // A failed legacy restart consumes that authorization. Its next retry
+  // belongs to the restore owner, not to the same answer on every poll.
+  if (sGet(l.name, 'BLOCKED')?.startsWith('automatic resume failed:')) return null;
   const id = openEscalation(g, l);
   if (!id) return null;
   const ticket = run(g, ['get', id]) as EscalationState;
   const choice = ticket.last_answer?.chosen_option?.trim().toLowerCase();
-  return ticket.status === 'open' && ticket.last_answer?.resolution === 'resume' &&
+  return ticket.title === escalationTitle(l) && ticket.status === 'open' && ticket.last_answer?.resolution === 'resume' &&
     !!choice && /^(resume|yes)\b/.test(choice) ? id : null;
 }
 
@@ -859,12 +926,13 @@ export function completeAnsweredResume(g: GlobalConfig, ticketId: string, runnin
 
 export function failAnsweredResume(g: GlobalConfig, l: LoopConfig, ticketId: string, detail: string): void {
   run(g, [
-    'return', '--ticket', ticketId,
-    '--situation', `Rev applied the human resume answer for loop '${l.name}', but the restarted worker failed before it was healthy: ${detail}. The loop is blocked again.`,
-    '--question', `Should loop '${l.name}' be investigated before another restart?`,
-    '--recommendation', 'investigate — the requested restart was attempted and immediately failed, so repeating it would be a blind retry',
-    '--if-unanswered', `${scopeLabel(l)} has no '${l.name}' worker until the new failure is resolved`,
+    'update', '--ticket', ticketId,
+    '--note', `Rev applied the earlier resume answer once to '${l.name}', but the worker did not stay up: ${detail}. Inspect the new failure before another restart.`,
   ], revActor());
+}
+
+function restoreTitle(l: LoopConfig): string {
+  return `Restore halted worker '${l.name}'`;
 }
 
 function escalationTitle(l: LoopConfig): string {
@@ -912,59 +980,40 @@ export function redeployFailed(g: GlobalConfig, r: { by: string; reason: string;
   ], revActor());
 }
 
-// A BLOCKED loop is a summons, not a log line. Mechanical safety stops go to
-// an independent peer when one is live and remain open for one otherwise;
-// faults that need a decision still reach the human.
-export function escalateBlocked(g: GlobalConfig, l: LoopConfig, reason: string, outputTail: string, stateDir: string, kind?: 'anomaly' | 'capacity' | 'burn', forTicket?: string | null): string {
-  const investigator = kind ? investigatorFor(g, l) : null;
-  const investigationInstructions = kind
-    ? `\n\nInvestigate the trace. If this is a false alarm, add evidence kind 'other' with this exact ref and leave the ticket in progress while Rev proves the restart (do not clear a sentinel yourself):\nrev:false_alarm:${encodeURIComponent(reason)}`
-    : `\nTo resume after fixing: remove the BLOCKED sentinel and run \`${runCommand} run ${l.name}\`.`;
-  const created = run(
-    g,
-    [
-      'create',
-      '--title', escalationTitle(l),
-      '--body',
-      `Rev halted loop '${l.name}' (${scopeLabel(l)}). Reason: ${reason}.\n\nState dir: ${stateDir} (events.log has the trace; console tail below).` +
-      investigationInstructions +
-      `\n\nLast session output:\n${outputTail.slice(-1500)}`,
-      '--workstream', g.escalation_workstream,
-      '--type', 'ops',
-      '--priority', kind ? '0' : '1',
-      // The seat, not the loop: workers draw by seat, and a pool worker's own
-      // name is no assignee anything wakes on (H-676).
-      ...(investigator ? ['--assignee', seatName(investigator)] : []),
-      // A loop halted mid-ticket files its escalation as that ticket's
-      // subtask, so it inherits the ticket's roadmap project and stays
-      // runnable under Ship Next delivery scope (H-2070).
-      ...(forTicket ? ['--dep', forTicket, '--dep-type', 'parent'] : []),
-    ],
-    revActor(),
-  ) as { id: string };
-  // Mechanical safety stops are investigations, even when every peer is
-  // presently unavailable. Keep the work open for the next eligible peer;
-  // absence of one is not a decision for the operator and must not turn a
-  // useful ceiling into a permanent human gate.
-  if (kind) return created.id;
-  run(
-    g,
-    [
-      'return',
-      '--ticket', created.id,
-      '--situation', `Loop '${l.name}' halted itself: ${reason}. The loop stays down until a human decides; no work in ${scopeLabel(l)} is being drawn.`,
-      '--question', `How should loop '${l.name}' proceed?`,
-      '--options', JSON.stringify([
-        { label: 'resume', consequence: 'clear BLOCKED and restart the loop as-is (right if the cause was external and has passed)' },
-        { label: 'hold', consequence: 'leave the loop down deliberately (converts to an intended HOLD)' },
-        { label: 'investigate', consequence: 'a human or agent digs into the trace before any restart' },
-      ]),
-      '--recommendation', reason.includes('transient') ? 'resume — the condition was external and has likely lifted' : 'investigate — consecutive failures usually mean something real',
-      '--if-unanswered', `${scopeLabel(l)} has no '${l.name}' worker until this is answered`,
-    ],
-    revActor(),
-  );
-  return created.id;
+function configuredRestoreLead(g: GlobalConfig, stopped: LoopConfig): LoopConfig | undefined {
+  if (!g.lead_seat || g.lead_seat === seatName(stopped)) return undefined;
+  return Object.values(loadRoster().loops).find((worker) => seatName(worker) === g.lead_seat);
+}
+
+function restoreWorkstream(g: GlobalConfig, lead?: LoopConfig): string {
+  return lead && lead.workstream !== '*' ? lead.workstream : g.escalation_workstream;
+}
+
+// The lead owns diagnosis and recovery, not just notification. A provider
+// exit code establishes no exclusive human capability. If the lead itself
+// halted, use an independent peer; never reserve work to the halted seat.
+export function escalateBlocked(g: GlobalConfig, l: LoopConfig, reason: string, stateDir: string, kind?: 'anomaly' | 'capacity' | 'burn', forTicket?: string | null, workspaceFailure = false): string {
+  const lead = configuredRestoreLead(g, l);
+  const owner = lead ?? investigatorFor(g, l);
+  const scope = (run(g, ['delivery-scope'], revActor(), true) as { delivery_scope: { projects: string[] } | null }).delivery_scope;
+  const source = forTicket ? (run(g, ['get', forTicket], revActor(), true) as { project: string | null }).project : null;
+  const project = lead?.project ?? (source && (!scope || scope.projects.includes(source)) ? source : scope?.projects[0] ?? source);
+  const recovery = kind
+    ? `Inspect the trace. If the safety stop was a false alarm, record evidence kind 'other' with this exact ref and leave the ticket in progress while Runtime verifies one restart. Do not manually clear the safety stop:\nrev:false_alarm:${encodeURIComponent(reason)}`
+    : (workspaceFailure ? 'Verify the retained workspace reservation has no writers before attempting recovery. ' : '') +
+      `After correcting the cause, use \`${runCommand} resume ${l.name} --worker --restore\` only if no independent STOP or HOLD is present. Verify the worker stays up and can draw work before closing.`;
+  const { id } = run(g, [
+    'create', '--title', restoreTitle(l),
+    '--body', `Runtime halted worker '${l.name}' (${scopeLabel(l)}). Cause: ${reason}.\n\nInspect ${stateDir}/events.log and the local session trace. ${recovery}\n\n` +
+      (owner ? `${seatName(owner)} owns the restore. ` : 'No independent restore seat is available. The next eligible coordinator owns routing and restoring this worker. ') +
+      'Keep this work in the team while it can act. If diagnosis identifies a concrete action or decision only the principal can supply, name that input and why, and request it on this ticket with resume_to_owner enabled. Own the next step on every response, including investigating further or keeping the worker down deliberately.',
+    '--workstream', restoreWorkstream(g, lead), '--type', 'ops', '--priority', '0',
+    ...(owner ? ['--assignee', seatName(owner)] : []),
+    ...(lead?.lane ? ['--lane', lead.lane] : []),
+    ...(project ? ['--project', project] : []),
+    ...(forTicket ? ['--dep', forTicket, '--dep-type', 'parent'] : []),
+  ], revActor()) as { id: string };
+  return id;
 }
 
 export function recordRelapse(g: GlobalConfig, l: LoopConfig, ticketId: string, reason: string): void {

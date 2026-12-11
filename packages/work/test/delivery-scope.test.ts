@@ -362,3 +362,26 @@ describe('Ship Next bounds autonomous work (H-2070)', () => {
     expect(JSON.parse(run('delivery-scope', '--off').stdout).delivery_scope).toBeNull();
   });
 });
+
+it('recovers a lost dispatch receipt and wakes only the assigned lead after dispatch', () => {
+  const runtime: Actor = { name: 'runtime-watch', kind: 'orchestrator', model: 'none', version: 'test' };
+  s.setDeliveryScope(operator, roadmapPath);
+  roadmap.setShipNext(operator, { project_id: alpha, decided_by: 'operator', reason: 'Queue it', lane: 'build' });
+  const before = s.maxSeq();
+  const compose = (project: string, go: number) => s.composeReadyProject(runtime, {
+    project, go, lane: 'build', worker: 'rev:builder', seat: 'builder', workstream: 'product',
+    lead: 'reviewer', leadStream: 'product',
+  });
+  let filed: string | null = null;
+  expect(() => roadmap.dispatchReady('build', 'reviewer', null, (project, go) => {
+    filed = compose(project, go);
+    throw new Error('Lost the receipt before committing Roadmap.');
+  })).toThrow(/Lost the receipt/);
+  expect(filed).toBeTruthy();
+  expect(roadmap.getProject(alpha).status).toBe('Ready');
+  expect(s.wakeCheck(before).roadmap_dispatch_to).toBeUndefined();
+  expect(roadmap.dispatchReady('build', 'reviewer', null, compose)).toEqual({ project: alpha, ticket: filed });
+  expect(s.listTickets({ assignee: 'reviewer' }).map((t) => t.id)).toEqual([filed]);
+  expect(s.wakeCheck(before).roadmap_dispatch_to).toEqual(['reviewer']);
+  expect(s.wakeCheck(s.maxSeq()).roadmap_dispatch_to).toBeUndefined();
+});

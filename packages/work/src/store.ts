@@ -12,9 +12,9 @@ import { issueKey, replayIssues, type IssueDisposition, type IssueEvent, type Is
 import { assertIncident, blankIncident, incidentNoticeBoard, replayIncidents, type IncidentEvent, type IncidentNoticeBoard, type IncidentPatch, type IncidentRecord } from './incidents.js';
 import type { HistoryInput } from './history.js';
 import { acknowledgmentAuthority, NOTICE_PAGE, NOTICE_PAGE_MAX, NOTICE_PER_LAUNCH, NOTICE_TEXT_MAX, noticeActor, noticeNumber, type NoticeActor, type NoticeRaiseInput, type NoticeRelay, type OperatorNotice } from './notices.js';
-import { boundObservation, derivedFrictionKey, frictionGroupKey, frictionIssueDraft, FRICTION_EVIDENCE_MAX, FRICTION_EVIDENCE_REF_MAX, FRICTION_KINDS, FRICTION_PAGE, FRICTION_PAGE_MAX, FRICTION_PER_LAUNCH, FRICTION_SUBJECT_MAX, FRICTION_SUMMARY_MAX, type FrictionDisposition, type FrictionDispositionAction, type FrictionGroup, type FrictionKind, type FrictionReport, type FrictionReportInput, type Known } from './friction.js';
+import { RUNTIME_FRICTION, type RuntimeFriction, boundObservation, derivedFrictionKey, frictionGroupKey, frictionIssueDraft, FRICTION_EVIDENCE_MAX, FRICTION_EVIDENCE_REF_MAX, FRICTION_KINDS, FRICTION_PAGE, FRICTION_PAGE_MAX, FRICTION_PER_LAUNCH, FRICTION_SUBJECT_MAX, FRICTION_SUMMARY_MAX, type FrictionDisposition, type FrictionDispositionAction, type FrictionGroup, type FrictionKind, type FrictionReport, type FrictionReportInput, type Known } from './friction.js';
 import {
-  ActionReport, ActionRequest, Actor, ActorKind, ACTOR_KINDS, Answer, RecurrenceReadout, AnswerEvent, BlastRadius, BLAST_RADII, Brief, BriefInput, Obstacle, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, BRIEF_ITEMS_MAX, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
+  ActionReport, ActionRequest, ActionRequestInput, Actor, ActorKind, ACTOR_KINDS, Answer, RecurrenceReadout, AnswerEvent, BlastRadius, BLAST_RADII, Brief, BriefInput, Obstacle, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, BRIEF_ITEMS_MAX, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
   AcceptanceCoverage, ActivityEvents, CauseOnset, CoveringCompletion, EventType, HelmoError, HelmoEvent, HumanRequest, LastAnswer, Notice, OwnerAssurance, ProductAcceptance, ProductArtifact, Question, QuestionInput, ReleaseHandoff, Status, Ticket, TicketProgress, UnresolvedCompletion, VerdictEvent, Workstream, WorkstreamInfo,
 } from './types.js';
 
@@ -114,6 +114,7 @@ export type ReleaseHandoffInput = Omit<ReleaseHandoff, 'seq' | 'ts' | 'actor' | 
 
 export interface ListFilter {
   ready?: boolean;
+  launchable?: boolean; // observational check only, never records an admission
   caller?: string; // actor name, used by ready to include reservations
   all_assignees?: boolean; // complete ready reservations, independent of one caller
   status?: Status;
@@ -522,7 +523,7 @@ function readShipNextEntered(path: string): Map<string, string> {
       .prepare(
         `SELECT p.id AS id, MAX(e.ts) AS ts FROM projects p
          JOIN events e ON e.subject_id = p.id AND (
-           e.event_type = 'ship_next_set'
+           e.event_type IN ('ship_next_set', 'ready_dispatched')
            OR (e.event_type = 'updated'
                AND json_extract(e.payload, '$.diffs.status.to') IN (${SHIP_NEXT_STATUSES})
                AND COALESCE(json_extract(e.payload, '$.diffs.status.from'), '') NOT IN (${SHIP_NEXT_STATUSES}))
@@ -546,12 +547,13 @@ interface FrictionRow {
 }
 
 function frictionReport(r: FrictionRow): FrictionReport {
+  const reporter = JSON.parse(r.reporter) as FrictionReport['reporter'];
   return {
     id: `F-${r.n}`, group_key: r.group_key, kind: r.kind, subject: r.subject, summary: r.summary,
     observation: JSON.parse(r.observation) as FrictionReport['observation'],
     evidence: JSON.parse(r.evidence) as string[],
-    reporter: JSON.parse(r.reporter) as FrictionReport['reporter'],
-    launch: r.launch ? { state: 'known', value: r.launch, source: 'server_bound' } : { state: 'unknown' },
+    reporter,
+    launch: r.launch ? { state: 'known', value: r.launch, source: reporter.source === 'runtime' ? 'runtime_journal' : 'server_bound' } : { state: 'unknown' },
     ticket: JSON.parse(r.ticket) as Known<string>,
     launch_ticket: JSON.parse(r.launch_ticket) as Known<string>,
     reported_at: r.reported_at,
@@ -1476,6 +1478,25 @@ export class Store {
    * transaction: the decisions read here, the admission, and the status/event
    * write are one SQLite commit rather than a queued snapshot. */
   private admitWorkflow(ticketId: string, attemptId: string, operation: string, launchId?: string): Record<string, unknown> {
+    const { attempt, admitted } = this.checkWorkflowEntry(attemptId);
+    const seq = (this.db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM events').get() as { seq: number }).seq;
+    const admission = {
+      id: `admission:${attemptId}:${operation}:${seq}`,
+      ticket_id: ticketId,
+      attempt_id: attemptId,
+      operation,
+      workflow_id: attempt.workflow_id,
+      definition_revision: attempt.definition_revision,
+      requirements: admitted,
+      ...(launchId ? { launch_id: launchId } : {}),
+    };
+    this.db.prepare('INSERT INTO workflow_admissions (id, attempt_id, admission, created_at) VALUES (?, ?, ?, ?)')
+      .run(admission.id, attemptId, JSON.stringify(admission), now());
+    this.db.prepare("UPDATE workflow_attempts SET state = 'running' WHERE id = ?").run(attemptId);
+    return admission;
+  }
+
+  private checkWorkflowEntry(attemptId: string) {
     const attempt = this.db.prepare(`SELECT a.stage_id, a.state, r.id AS run_id, r.workflow_id, r.definition_revision, r.state AS run_state
       FROM workflow_attempts a JOIN workflow_runs r ON r.id = a.run_id WHERE a.id = ?`).get(attemptId) as
       { stage_id: string; state: string; run_id: string; workflow_id: string; definition_revision: string; run_state: string } | undefined;
@@ -1519,21 +1540,19 @@ export class Store {
     if (missing.length || stale.length || failed.length) {
       throw new HelmoError(`workflow_admission_denied ${JSON.stringify({ attempt_id: attemptId, missing, stale, failed })}`);
     }
-    const seq = (this.db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM events').get() as { seq: number }).seq;
-    const admission = {
-      id: `admission:${attemptId}:${operation}:${seq}`,
-      ticket_id: ticketId,
-      attempt_id: attemptId,
-      operation,
-      workflow_id: attempt.workflow_id,
-      definition_revision: attempt.definition_revision,
-      requirements: admitted,
-      ...(launchId ? { launch_id: launchId } : {}),
-    };
-    this.db.prepare('INSERT INTO workflow_admissions (id, attempt_id, admission, created_at) VALUES (?, ?, ?, ?)')
-      .run(admission.id, attemptId, JSON.stringify(admission), now());
-    this.db.prepare("UPDATE workflow_attempts SET state = 'running' WHERE id = ?").run(attemptId);
-    return admission;
+    return { attempt, admitted };
+  }
+
+  private workflowLaunchable(attemptId: string | null | undefined): boolean {
+    if (!attemptId) return true;
+    if (this.db.prepare("SELECT 1 FROM workflow_admissions WHERE attempt_id = ? AND json_extract(admission, '$.operation') = 'launch' LIMIT 1").get(attemptId)) return false;
+    try {
+      this.checkWorkflowEntry(attemptId);
+      return true;
+    } catch (e) {
+      if (e instanceof HelmoError && e.message.startsWith('workflow_admission_denied ')) return false;
+      throw e;
+    }
   }
 
   /** Atomically select Rev's next candidate and, when it is workflow-bound,
@@ -1979,6 +1998,48 @@ export class Store {
 Use the delivered result as the person it serves would. Test what matters against that direction, using checks that could fail. Record what you tried, what it did for that person, and what remains unproved. The ticket checklists alone are not the outcome.
 
 If work remains, leave the initiative Active and file one concrete ticket under ${project} for what is still needed. Record its ID here. If delivered, use roadmap_update_project to record what you checked and move to Monitoring. Use Completed only if the principal's standing maintenance decision is already on the record. Before changing status, recheck that the initiative is still Active and that no other work has opened. Pass the current Roadmap revision. Close this review with the observed result and evidence.`,
+      }).id;
+    }).immediate();
+  }
+
+  /** Called only through the local Runtime command. Keep capacity recheck,
+   * receipt lookup and the Work write in one Work transaction. */
+  composeReadyProject(actor: Actor, input: {
+    project: string; go: number; lane: string; worker: string; seat: string;
+    workstream: string; lead: string; leadStream: string; leadLane?: string;
+    slot?: string; generation?: string;
+  }): string | null {
+    const { project, go, lane, worker, seat, workstream, lead, leadStream, leadLane, slot, generation } = input;
+    if (actor.kind !== 'orchestrator' || actor.name !== 'runtime-watch' || actor.session || actor.generation) {
+      throw new HelmoError('Only the local Runtime controller can dispatch a queued project.');
+    }
+    const title = `Compose the build tickets for ${project} [go ${go}]`;
+    return this.db.transaction(() => {
+      const receipt = this.db.prepare(`
+        SELECT ticket_id AS id FROM events
+        WHERE event_type = 'created' AND json_extract(actor, '$.name') = 'runtime-watch'
+          AND json_extract(actor, '$.kind') = 'orchestrator'
+          AND json_extract(payload, '$.title') = ? AND json_extract(payload, '$.project') = ?
+        LIMIT 1
+      `).get(title, project) as { id: string } | undefined;
+      if (receipt) return receipt.id;
+      const scope = this.deliveryScope();
+      if (scope?.error) return null;
+      const ready = this.listTickets({
+        ready: true, launchable: true, workstream, caller: seat, lane, projects: scope?.projects, limit: 2,
+      });
+      if (generation || !slot ? ready.length !== 0 : ready.length !== 1 || ready[0]?.id !== slot) return null;
+      const holds = this.db.prepare(`
+        SELECT t.id, c.session, c.generation FROM tickets t
+        LEFT JOIN execution_claims c ON t.id = c.ticket_id
+        WHERE t.status = 'in_progress' AND t.lane = ?
+      `).all(lane) as { id: string; session: string | null; generation: string | null }[];
+      if (generation ? (holds.length !== 1 || holds[0]?.id !== slot ||
+        holds[0]?.session !== worker || holds[0]?.generation !== generation) : holds.length !== 0) return null;
+      return this.createTicket(actor, {
+        title, project, assignee: lead, workstream: leadStream, lane: leadLane,
+        type: 'planning', priority: 0,
+        body: `The principal queued ${project} for lane "${lane}". Runtime found room and dispatched this go. No new go is needed. Read the roadmap item and the recorded direction, then file its build tickets under ${project} in lane "${lane}". Once its first build tickets are on the record, move the project from Planned to Active and close this assignment with their IDs. If something actually prevents composition, record the missing prerequisite and the next step here.`,
       }).id;
     }).immediate();
   }
@@ -3297,7 +3358,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     // Lazy materialization: every ticket-list read catches up recurring
     // templates first, so due instances exist by the time the queue is answered.
     this.materializeDue();
-    return this.selectTickets(filter);
+    return filter.launchable ? this.db.transaction(() => this.selectTickets(filter))() : this.selectTickets(filter);
   }
 
   /** Side-effect-free counterpart for explanations over the same ready query. */
@@ -3373,6 +3434,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
         .filter((t) => !(filter.caller && !filter.all_assignees && this.selfFiledUntouched(t.id, filter.caller)))
         .slice(0, limit);
     }
+    if (filter.ready && filter.launchable && tickets[0] && !this.workflowLaunchable(tickets[0].workflow_attempt_id)) return [];
     return tickets;
   }
 
@@ -4111,6 +4173,8 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     ready_ids: string[];
     newly_ready_count: number;
     newly_ready_ids: string[];
+    retryable_claims?: { ticket_id: string; session: string }[];
+    roadmap_dispatch_to?: string[];
     held_count?: number;
     changed_since: boolean;
     delivery_scope?: DeliveryScope;
@@ -4127,6 +4191,13 @@ If work remains, leave the initiative Active and file one concrete ticket under 
       const scope = assignee ? this.deliveryScope() : null;
       const ready = this.listTickets({ ready: true, workstream, caller: assignee, lane, projects: scope?.projects, limit: 1000 });
       const held = assignee ? this.executableHeld(assignee).filter((t) => !scope || (t.project !== null && scope.projects.includes(t.project))) : [];
+      // Only executable ordinary claims with durable supervised ownership
+      // qualify for a timer-based retry. A same-seat desk or sibling claim is
+      // not authority for this worker, and workflow waits use their own gates.
+      const ordinary = held.filter((t) => !t.workflow_attempt_id).map((t) => t.id);
+      const retryableClaims = ordinary.length ? this.db.prepare(
+        'SELECT ticket_id, session FROM execution_claims WHERE ticket_id IN (SELECT value FROM json_each(?))',
+      ).all(JSON.stringify(ordinary)) as { ticket_id: string; session: string }[] : [];
       const offered = assignee ? [...ready, ...held] : ready;
       const newlyReadyIds = assignee ? this.newlyReadyFrom(offered, seq, assignee, this.shipNextEnteredAt(scope)) : [];
       const initiativeReviewReady = initiativeReviewLead && this.listTickets({
@@ -4137,6 +4208,9 @@ If work remains, leave the initiative Active and file one concrete ticket under 
           AND event_type = 'created' AND json_extract(actor, '$.name') = 'runtime-watch'
           AND json_extract(actor, '$.kind') = 'orchestrator' AND json_extract(payload, '$.title') = ?`
         ).get(ticket.id, seq, ticket.title)));
+      // Only a new and still-executable Runtime composition assignment
+      // can bypass a store-wide lead's generic (non-work) motion floor.
+      const dispatchTo = assignee || workstream ? [] : this.roadmapDispatchSince(seq);
       return {
         ...(initiativeReviewReady ? { initiative_review_ready: true } : {}),
         ...(scope ? { delivery_scope: scope } : {}),
@@ -4145,6 +4219,8 @@ If work remains, leave the initiative Active and file one concrete ticket under 
         ready_ids: ready.map((ticket) => ticket.id),
         newly_ready_count: newlyReadyIds.length,
         newly_ready_ids: newlyReadyIds,
+        ...(retryableClaims.length ? { retryable_claims: retryableClaims } : {}),
+        ...(dispatchTo.length ? { roadmap_dispatch_to: dispatchTo } : {}),
         // held_count only when the caller is identified: work already in hand.
         // With ready_count it lets a harness spot the probe case — nothing to
         // draw, nothing mid-flight — and run that pass cheap.
@@ -4155,6 +4231,23 @@ If work remains, leave the initiative Active and file one concrete ticket under 
       // materializes due schedule instances, so this transaction writes after
       // reading and a DEFERRED begin would meet an unwaitable upgrade.
     }).immediate();
+  }
+
+  private roadmapDispatchSince(seq: number): string[] {
+    const candidates = this.db.prepare(`
+      SELECT t.id, t.assignee FROM events e JOIN tickets t ON t.id = e.ticket_id
+      WHERE e.seq > ? AND e.event_type = 'created' AND t.status = 'open'
+        AND t.assignee IS NOT NULL AND t.type = 'planning'
+        AND json_extract(e.actor, '$.name') = 'runtime-watch'
+        AND json_extract(e.actor, '$.kind') = 'orchestrator'
+        AND json_extract(e.payload, '$.title') LIKE 'Compose the build tickets for % [go %]'
+    `).all(seq) as { id: string; assignee: string }[];
+    if (!candidates.length) return [];
+    const scope = this.deliveryScope();
+    if (scope?.error) return [];
+    return [...new Set(candidates.filter(({ id, assignee }) =>
+      this.selectTickets({ ready: true, launchable: true, caller: assignee, ids: [id], projects: scope?.projects, limit: 1 }).length
+    ).map(({ assignee }) => assignee))];
   }
 
   /** Currently-ready tickets whose route or gate opened after `seq`.
@@ -4743,13 +4836,29 @@ If work remains, leave the initiative Active and file one concrete ticket under 
         throw new HelmoError(`Actor "${actor.name}" recorded this completion or is named as an artifact author and cannot accept it. Hand the exact refs to a non-author reviewer.`);
       }
       const judgment_reason = judgmentReason(current.completion, actor, brief_sha256);
+      const prior = current.verdicts.filter((v) => v.actor.name === actor.name).at(-1);
+      // A repeat in the same launch could just be a transport retry. A new
+      // independent reviewer, a new offer or any changed finding is not waste.
+      const redundant = !judgment_reason && prior?.actor.generation && actor.generation && prior.actor.generation !== actor.generation
+        && prior.verdict === input.verdict && prior.note === input.note ? prior : undefined;
       const seq = this.append(now(), input.ticket_id, judgment_reason ? 'acceptance_judgment' : 'acceptance_verdict', actor, {
         refs, verdict: input.verdict, note: input.note,
         ...(brief_sha256 ? { brief_sha256 } : {}),
         ...(review_activity ? { review_activity } : {}),
         ...(judgment_reason ? { judgment_reason } : {}),
+        ...(redundant ? { retry_cause: 'unchanged_verdict_on_same_completion', prior_verdict_seq: redundant.seq } : {}),
       });
       this.invalidateReleaseHandoffs(input.ticket_id, `acceptance verdict moved at event ${seq}`);
+      if (redundant) {
+        try {
+          this.reportFriction(actor, {
+            kind: 'other', subject: 'review:unchanged-verdict', summary: 'A review repeated an unchanged verdict',
+            observation: 'A later launch by the same reviewer recorded the same verdict and findings on the same completion.',
+            ticket_id: input.ticket_id, evidence: [`work-event:${redundant.seq}`, `work-event:${seq}`],
+            idempotency_key: `review-retry:${seq}`,
+          });
+        } catch { console.error('helmo: could not record automatic review friction'); }
+      }
       return this.productAcceptance(input.ticket_id);
     }).immediate();
   }
@@ -5446,7 +5555,29 @@ If work remains, leave the initiative Active and file one concrete ticket under 
    *  idempotency key, or failing that the same reporter, launch, ticket and
    *  words — returns the report already stored rather than a second one. */
   reportFriction(actor: Actor, input: FrictionReportInput): { report: FrictionReport; replayed: boolean; group: FrictionGroup } {
+    return this.writeFriction(actor, input);
+  }
+
+  /** Runtime observes the session from outside it, including after the
+   * generation retires. This local-only route takes no free text and cannot
+   * write a ticket event or exercise the observed generation's authority. */
+  recordRuntimeFriction(actor: Actor, launch: string, codes: unknown): void {
+    if (actor.kind !== 'orchestrator' || actor.session || actor.generation) throw new HelmoError('Runtime friction needs the local supervisor identity.');
+    if (!/^[A-Za-z0-9:_.-]{1,240}$/.test(launch)) throw new HelmoError('Invalid Runtime launch identity.');
+    if (!Array.isArray(codes) || !codes.length || codes.length > Object.keys(RUNTIME_FRICTION).length ||
+        codes.some((code) => typeof code !== 'string' || !Object.hasOwn(RUNTIME_FRICTION, code))) {
+      throw new HelmoError('Invalid Runtime friction outcomes.');
+    }
+    this.db.transaction(() => {
+      for (const code of new Set(codes as RuntimeFriction[])) {
+        this.writeFriction(actor, { ...RUNTIME_FRICTION[code], subject: `runtime:${code}` }, launch);
+      }
+    }).immediate();
+  }
+
+  private writeFriction(actor: Actor, input: FrictionReportInput, observedLaunch?: string): ReturnType<Store['reportFriction']> {
     validateActor(actor);
+    const generation = observedLaunch ?? actor.generation;
     if (!(FRICTION_KINDS as readonly string[]).includes(input.kind)) {
       throw new HelmoError(`Unknown friction kind "${input.kind}". Kinds: ${FRICTION_KINDS.join(', ')}.`);
     }
@@ -5463,14 +5594,13 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     }
     rejectSwallowedMarkup({ summary, observation: input.observation, subject });
     const ticket: Known<string> = input.ticket_id ? { state: 'known', value: this.getTicket(input.ticket_id).id, source: 'reported' } : { state: 'unknown' };
-    // A generation is only ever bound by a supervised server environment
-    // (writingActor refuses one from the caller), so it is the launch.
-    const launch: Known<string> = actor.generation ? { state: 'known', value: actor.generation, source: 'server_bound' } : { state: 'unknown' };
     const observation = boundObservation(input.observation);
     const groupKey = frictionGroupKey(input.kind, subject ?? undefined, summary);
-    const idemKey = input.idempotency_key?.trim()
+    const idemKey = observedLaunch
+      ? `runtime:${observedLaunch}:${subject}`
+      : input.idempotency_key?.trim()
       ? `caller:${actor.name}:${input.idempotency_key.trim()}`
-      : `derived:${derivedFrictionKey({ reporter: actor.name, launch: actor.generation ?? null, ticket: ticket.state === 'known' ? ticket.value : null, group_key: groupKey, observation_sha256: observation.sha256 })}`;
+      : `derived:${derivedFrictionKey({ reporter: actor.name, launch: generation ?? null, ticket: ticket.state === 'known' ? ticket.value : null, group_key: groupKey, observation_sha256: observation.sha256 })}`;
     return this.db.transaction(() => {
       // These writes append no event, so they assert the target here.
       this.assertInstallationForWrite();
@@ -5490,8 +5620,8 @@ If work remains, leave the initiative Active and file one concrete ticket under 
       const r = this.db.prepare(`INSERT INTO friction_reports (idem_key, group_key, kind, subject, summary, observation, evidence, reporter, launch, ticket, launch_ticket, reported_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         idemKey, groupKey, input.kind, subject, summary, JSON.stringify(observation), JSON.stringify(evidence),
-        JSON.stringify({ name: actor.name, kind: actor.kind, ...(actor.model ? { model: actor.model } : {}), ...(actor.version ? { version: actor.version } : {}), ...(actor.session ? { session: actor.session } : {}) }),
-        actor.generation ?? null, JSON.stringify(ticket), JSON.stringify(this.launchTicket(actor.generation)), now(),
+        JSON.stringify({ name: actor.name, kind: actor.kind, ...(actor.model ? { model: actor.model } : {}), ...(actor.version ? { version: actor.version } : {}), ...(actor.session ? { session: actor.session } : {}), ...(observedLaunch ? { source: 'runtime' } : {}) }),
+        generation ?? null, JSON.stringify(ticket), JSON.stringify(this.launchTicket(generation)), now(),
       );
       const row = this.db.prepare('SELECT * FROM friction_reports WHERE n = ?').get(r.lastInsertRowid) as FrictionRow;
       return { report: frictionReport(row), replayed: false, group: this.frictionGroup(groupKey)! };
@@ -5775,9 +5905,9 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     // Normalised on the way in: every reader downstream sees an array.
     // The kind is explicit from the first write; a stored request without
     // one is a decision written before kinds existed.
-    const { operation_manifest_id, ...question } = q;
-    const stored: HumanRequest = { kind: 'decision', ...question, options };
+    const { operation_manifest_id, resume_to_owner, ...question } = q;
     return this.db.transaction(() => {
+      const stored: HumanRequest = { ...question, kind: 'decision', options, ...this.requestResumeOwner(t.id, resume_to_owner) };
       if (operation_manifest_id) {
         const manifestRow = this.db.prepare('SELECT manifest FROM workflow_manifests WHERE id = ?').get(operation_manifest_id) as { manifest: string } | undefined;
         const manifest = manifestRow ? JSON.parse(manifestRow.manifest) as WorkflowManifest : undefined;
@@ -5908,7 +6038,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
           throw new HelmoError(`${t.id} is no longer asking what was on screen — reload and read the current question before answering.`);
         }
       }
-      const assignee = resolution === 'resume' ? this.workstreamSeat(t.workstream) : null;
+      const assignee = resolution === 'resume' ? t.question?.resume_assignee ?? this.workstreamSeat(t.workstream) : null;
       if (resolution === 'resume' && t.workflow_attempt_id) this.admitWorkflow(t.id, t.workflow_attempt_id, 'answer_resume');
       if (resolution !== 'resume') this.refuseQuarantinedWorkflowMutation(t.id, `answer_${resolution}`);
       // An answer completes the one operator interaction represented by both
@@ -5935,7 +6065,14 @@ If work remains, leave the initiative Active and file one concrete ticket under 
    *
    *  Require a reason the caller cannot perform the action. If the caller
    *  can do it with permission, return a decision instead. */
-  requestAction(actor: Actor, ticketId: string, r: ActionRequest): Ticket {
+  private requestResumeOwner(ticketId: string, enabled?: boolean): { resume_assignee?: string } {
+    if (!enabled) return {};
+    const owner = this.getTicket(ticketId).assignee;
+    if (!owner) throw new HelmoError('resume_to_owner needs an assigned ticket so the response has a named owner.');
+    return { resume_assignee: owner };
+  }
+
+  requestAction(actor: Actor, ticketId: string, r: ActionRequestInput): Ticket {
     validateActor(actor);
     const t = this.getTicket(ticketId);
     this.refuseForeignExecution(actor, t.id, 'Returning this work to the human');
@@ -5954,8 +6091,9 @@ If work remains, leave the initiative Active and file one concrete ticket under 
       );
     }
     rejectSwallowedMarkup({ situation: r.situation, action: r.action, why_human: r.why_human, if_unanswered: r.if_unanswered });
-    const stored: { kind: 'action' } & ActionRequest = { kind: 'action', ...r };
+    const { resume_to_owner, ...action } = r;
     return this.db.transaction(() => {
+      const stored: { kind: 'action' } & ActionRequest = { ...action, kind: 'action', ...this.requestResumeOwner(t.id, resume_to_owner) };
       // The same guard the re-ask has, for the same reason: a session
       // that did not see the report land would otherwise put a job the human
       // has already done back on their dashboard.
@@ -6009,7 +6147,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
           throw new HelmoError(`${t.id} is no longer asking for what was on screen — reload and read the current request before reporting it done.`);
         }
       }
-      const assignee = this.workstreamSeat(t.workstream);
+      const assignee = t.action?.resume_assignee ?? this.workstreamSeat(t.workstream);
       if (t.workflow_attempt_id) this.admitWorkflow(t.id, t.workflow_attempt_id, 'action_resume');
       this.append(ts, t.id, 'acted', actor, { did: report.did, assignee } as unknown as Record<string, unknown>);
       this.db.prepare("UPDATE tickets SET status = 'open', assignee = ?, question = NULL, updated_at = ? WHERE id = ?").run(assignee, ts, t.id);

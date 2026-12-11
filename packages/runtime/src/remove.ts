@@ -34,7 +34,7 @@ import { revHome } from './config.js';
 import { GlobalConfig } from './types.js';
 import { occupiedPid } from './sentinels.js';
 import { commandName } from './command-name.js';
-import { conventionalTail, serviceFile } from './service.js';
+import { conventionalTail, serviceFile, watchDefinition } from './service.js';
 
 /** One path the removal has an opinion about, and what it is in plain terms. */
 export interface Item {
@@ -196,7 +196,7 @@ function blockage(plan: Removal, rev: string): string | null {
   }
 
   const { file } = serviceFile();
-  if (existsSync(file)) {
+  if (existsSync(file) || existsSync(watchDefinition())) {
     return `installation ${plan.label} still has a service definition at ${file}, so a service manager would keep bringing back a supervisor whose home this removes. `
       + `Take it first with: ${commandName} service uninstall  (that stops the job and keeps every record; this command is the one that deletes them).`;
   }

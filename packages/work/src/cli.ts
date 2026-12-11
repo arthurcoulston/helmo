@@ -223,6 +223,14 @@ try {
       out({ findings: store.hygiene() });
       break;
     }
+    case 'runtime-friction': {
+      if (process.env['REV_LOOP'] || flag('actor') !== undefined) {
+        throw new HelmoError('Runtime friction uses the local supervisor environment, not a session or --actor.');
+      }
+      store.recordRuntimeFriction(actor(), req('launch'), JSON.parse(req('outcomes')));
+      out({ recorded: true });
+      break;
+    }
     case 'friction': {
       // The harness friction inbox, read-only. Dispositions go
       // through helmo_triage_friction, which records who decided.
@@ -337,7 +345,11 @@ try {
         status: flag('status') as never,
         workstream: flag('workstream'),
         assignee: flag('assignee'),
-        lane: flag('lane'),
+        lane: has('no-lane') ? null : flag('lane'),
+        project: flag('project'),
+        ids: flag('tickets')?.split(',').map(ticketRefOpt) as string[] | undefined,
+        exclude_ids: flag('exclude-tickets')?.split(',').map(ticketRefOpt) as string[] | undefined,
+        launchable: ready && has('launchable'),
         caller,
         projects: ready ? store.deliveryProjectsFor(actorSafe()) : undefined,
         limit: Number(flag('limit') ?? 20),
@@ -519,6 +531,39 @@ try {
         : has('on') ? store.setSelfTriage(actor(), true)
         : store.selfTriage();
       out({ self_triage: on ? 'on' : 'off', set_by: store.settingProvenance('self_triage') });
+      break;
+    }
+    case 'dispatch-roadmap-ready': {
+      const controller = actor();
+      if (controller.kind !== 'orchestrator' || controller.name !== 'runtime-watch' || controller.session || controller.generation) {
+        throw new HelmoError('Only the local Runtime controller can dispatch a queued project.');
+      }
+      // The active delivery scope already names Roadmap for older installs.
+      // Otherwise require an explicitly named or deed-bound Roadmap.
+      const scope = store.deliveryScope();
+      if (scope?.error) throw new HelmoError(scope.error);
+      if (!scope && !process.env.ROADMAP_HOME && !process.env.ROADMAP_DB && !process.env.HELMO_BINDING) {
+        out({ dispatched: null });
+        break;
+      }
+      const { requireInstallation: requireRoadmap } = await import('../../roadmap/dist/install.js');
+      const { Store: RoadmapStore } = await import('../../roadmap/dist/store.js');
+      const env = scope && !process.env.ROADMAP_HOME && !process.env.ROADMAP_DB && !process.env.HELMO_BINDING
+        ? { ...process.env, ROADMAP_DB: scope.roadmap_db } : process.env;
+      const roadmapInstallation = requireRoadmap(env, (message) => { throw new HelmoError(message); });
+      if (scope && scope.roadmap_db !== roadmapInstallation.db) {
+        throw new HelmoError('Runtime Roadmap does not match Work delivery scope.');
+      }
+      const lane = req('lane'), lead = req('lead'), slot = flag('slot'), generation = flag('generation');
+      if (generation && !slot) throw new HelmoError('A launch generation needs its exact current ticket.');
+      const worker = req('worker'), seat = req('seat'), workstream = req('workstream');
+      const leadStream = req('lead-stream'), leadLane = flag('lead-lane');
+      const roadmap = new RoadmapStore(roadmapInstallation.db, roadmapInstallation);
+      try {
+        out({ dispatched: roadmap.dispatchReady(lane, lead, slot ?? null, (project, go) =>
+          store.composeReadyProject(controller, { project, go, lane, worker, seat, workstream,
+            lead, leadStream, leadLane, slot, generation })) });
+      } finally { roadmap.close(); }
       break;
     }
     case 'delivery-scope': {
@@ -714,6 +759,7 @@ try {
         options: flag('options') ? JSON.parse(flag('options') as string) : [],
         recommendation: req('recommendation'),
         if_unanswered: flag('if-unanswered'),
+        resume_to_owner: has('resume-to-owner'),
       });
       out({ id: t.id, status: t.status });
       break;
@@ -724,6 +770,7 @@ try {
         action: req('action'),
         why_human: req('why-human'),
         if_unanswered: flag('if-unanswered'),
+        resume_to_owner: has('resume-to-owner'),
       });
       out({ id: t.id, status: t.status });
       break;
@@ -742,6 +789,8 @@ try {
   self-triage    [--on | --off]                                (report or set the installation's self-triage rule; on by default)
   wake-initiative-reviews --lead A --lead-stream W [--lead-lane L] (Runtime only)
   delivery-scope [--roadmap-db PATH | --off]                   (which roadmap's Ship Next bounds autonomous work; bare, it reports the bound a worker sees now)
+  dispatch-roadmap-ready --lane L --worker SESSION --seat A --workstream W --lead A --lead-stream W
+                 [--lead-lane L] [--slot H-n [--generation ID]] (Runtime only: recheck capacity and dispatch the next lane go)
   launch-admit   --workstream W --assignee A --launch-id ID     (atomic next-candidate workflow admission; read-only for ordinary tickets)
   launch-claim   --workstream W --assignee A --launch-id ID [--project P] [--tickets H-1,H-2 | --exclude-tickets H-3] [--lane L] (same admission AND an exclusive claim, written by the worker itself; --tickets is an exact allowlist, --exclude-tickets its complement; --lane takes only that lane's tickets, and without it only lane-null ones)
   missing-claim-inspect --ticket ID --session SESSION --generation ID (read-only exact checkpoint-strand eligibility and comparison token)
@@ -764,13 +813,13 @@ try {
   actor-tickets  --name A --since-seq N [--session S]          (which tickets, most-touched first)
   actor-spend    --name A --since-seq N [--session S]          (self-reported spend in the window, total + by_ticket)
   record-spend   --ticket H-n [--tokens N] [--cost-usd X --cost-basis provider_reported_metered|api_equivalent_estimate|legacy_mixed_unknown] --note N
-  list           [--ready] [--all-assignees] [--status S] [--workstream W] [--assignee A] [--lane L] [--limit N]
+  list           [--ready [--launchable]] [--all-assignees] [--status S] [--workstream W] [--assignee A] [--lane L|--no-lane] [--project P] [--tickets IDS] [--exclude-tickets IDS] [--limit N]
   explain        --ticket H-n [--limit N] [--prerequisite-cursor N] [--workstream W] [--lane L | --no-lane] [--project P] [--tickets H-n,H-m] [--exclude-tickets H-x]
   link           --from H-n --to H-m --type depends_on|blocks|parent|discovered_from|relates [--remove]
   get            <ticket-id> | --ticket H-n  [--body-cursor N] [--body-limit N] [--history [--cursor N] [--limit N]] | --trace
                  (the same bounded state the MCP tool and the API serve; --history adds a page of the event log, newest first, both under one response budget. --trace is the thin event-shape read instead)
                  --body | --state-field PATH | --event SEQ --field PATH   (one value whole on stdout, where no response budget applies; PATH and SEQ are on the elided marker that withheld it)
-  action         --ticket H-n --situation S --action A --why-human W [--if-unanswered C]
+  action         --ticket H-n --situation S --action A --why-human W [--if-unanswered C] [--resume-to-owner]
   action-report  --ticket H-n --did D
   product-complete --ticket H-n --artifacts '[{"ref":"repo@<40hex>","author":"name"}]' --note N [--owner-assurance '{"checks":["…"],"direction":{"decided_by":"…","source":"H-n","quote":"…"}}'] [--brief-sha256 DIGEST]
                                                             (--owner-assurance is the owner's own statement where the independent review has been retired: it reads as owner_assured, never as accepted, and is refused whole if any field is missing)
@@ -783,6 +832,7 @@ try {
   answers        --since-seq N [--session S]                    (answers recorded since a cursor, + max_seq; --session dashboard for the sweep's replay)
   verdicts       --since-seq N [--actor A] [--workstream W]     (acceptance verdicts recorded since a cursor, + max_seq; review activity replay)
   hygiene                                                      (deterministic record checks, read-only)
+  runtime-friction --launch ID --outcomes JSON           (Runtime only: record bounded local outcomes)
   friction       [--all] [--group K] [[--cursor N] [--limit N] | --issue-draft]
                  (read the JSON inbox or print a whole local Markdown draft for review; sends nothing)
   notices        [--all] [--ticket H-n] [--cursor N] [--limit N]  (the principal's informational notices: those not yet acknowledged, or all with their acknowledgments)
@@ -801,7 +851,7 @@ try {
                  [--obstacle '{"reason":..,"resume_when":..,"owner":..}' | --obstacle null] [--capacity-hold '{"kind":"pause","reason":..,"provenance":..,"reconsider_when":..}' | --capacity-hold null]
                  --brief is the authoritative current record, written whole or not at all: every field is capped on write and refused rather than truncated, so it is always served whole
                  --status done needs --completion-category and --completion-summary: what the work produced, in your own words
-  return         --ticket H-n --situation S --question Q --recommendation R [--options '[{"label":..,"consequence":..}]' (2-3, only for a real choice)] [--if-unanswered U]
+  return         --ticket H-n --situation S --question Q --recommendation R [--options '[{"label":..,"consequence":..}]' (2-3, only for a real choice)] [--if-unanswered U] [--resume-to-owner]
 Writes read identity from HELMO_ACTOR env or --actor JSON. Installation from HELMO_HOME (default ~/.helmo) or HELMO_DB naming the store
 directly; set both only if they agree. Its name is REV_LABEL when Rev started this process, or HELMO_LABEL, else derived from the home.
 Offline store recovery: helmo work backup --help and helmo work restore --help.

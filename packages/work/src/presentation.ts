@@ -23,6 +23,7 @@ export function questionFingerprint(q: Question): string {
     q.recommendation,
     q.if_unanswered ?? '',
     (q.options ?? []).map((o) => [o.label, o.consequence]),
+    ...(q.resume_assignee ? [q.resume_assignee] : []),
   ]);
   return createHash('sha256').update(canonical).digest('hex').slice(0, 16);
 }
@@ -32,7 +33,7 @@ export function questionFingerprint(q: Question): string {
  *  function's output IS the consent token on every card currently drawn
  *  and a shared canonical form would change it for decisions. */
 export function actionFingerprint(a: ActionRequest): string {
-  const canonical = JSON.stringify(['action', a.situation, a.action, a.why_human, a.if_unanswered ?? '']);
+  const canonical = JSON.stringify(['action', a.situation, a.action, a.why_human, a.if_unanswered ?? '', ...(a.resume_assignee ? [a.resume_assignee] : [])]);
   return createHash('sha256').update(canonical).digest('hex').slice(0, 16);
 }
 

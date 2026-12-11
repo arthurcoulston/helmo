@@ -5,7 +5,7 @@
 //    retry; a rescuer launched into the same dead API dies with the patient.
 //  - apparatus faults (missing constitution, unresolvable runtime) fail closed
 //    immediately — never retry a half-instructed agent.
-//  - runtime failures get a small consecutive cap, then a human.
+//  - runtime failures get a small consecutive cap, then a restore assignment.
 import { BillingMode, ExitClass, RunChoice } from './types.js';
 
 // Exit-code contract with the runtime shim (ports the prototype's):
@@ -36,10 +36,7 @@ export function ladderDecide(
       // back to back and under the idle floor (H-2164).
       return opts.produced && !opts.storeWide ? { act: 'continue' } : { act: 'idle' };
     case 'transient':
-      if (opts.limitStreak > opts.limitCap) {
-        return { act: 'blocked', reason: `transient-condition cap exceeded (${opts.limitStreak} consecutive waits) — beyond any session window, needs a human look` };
-      }
-      return { act: 'limit_wait', waitSeconds: opts.limitWait, attempt: opts.limitStreak };
+      return outageBackoff(opts.limitStreak, opts.limitCap, opts.limitWait);
     case 'apparatus':
       return { act: 'blocked', reason: 'apparatus fault (missing/empty constitution or unresolvable runtime) — fail closed, never retried' };
     case 'failure':
@@ -289,8 +286,8 @@ export function choiceDecide(c: {
 // endpoint the whole time.
 //
 // So: a cap that resets soon is waited out to its reset. A cap that resets
-// beyond the horizon is a decision, and goes to a human immediately, naming
-// the cap and the time. Anything we cannot identify keeps the old ladder.
+// beyond the horizon stops the worker, naming the cap and the time.
+// A transient with no known reset uses bounded exponential backoff.
 export interface LimitContext {
   limitStreak: number;
   limitCap: number;
@@ -341,12 +338,13 @@ export function limitDecide(c: LimitContext): LadderAction {
     };
   }
 
-  // Nothing identifiable: the pre-existing ladder, unchanged.
-  if (c.limitStreak > c.limitCap) {
-    return {
-      act: 'blocked',
-      reason: `transient-condition cap exceeded (${c.limitStreak} consecutive waits) — beyond any session window, needs a human look.${said}`,
-    };
+  return outageBackoff(c.limitStreak, c.limitCap, c.limitWait, said);
+}
+
+function outageBackoff(attempt: number, cap: number, ceiling: number, detail = ''): LadderAction {
+  if (attempt > cap) {
+    return { act: 'blocked', reason: `transient provider failure after ${cap} retries (${attempt} consecutive failures).${detail}` };
   }
-  return { act: 'limit_wait', waitSeconds: c.limitWait, attempt: c.limitStreak };
+  const first = Math.min(30, Math.max(1, Math.floor(ceiling / 2)));
+  return { act: 'limit_wait', waitSeconds: Math.min(ceiling, first * 2 ** Math.min(53, Math.max(0, attempt - 1))), attempt };
 }

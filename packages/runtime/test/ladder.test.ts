@@ -25,7 +25,7 @@ describe('ladderDecide', () => {
   });
   it('transient parks with the wait, never fails, until the cap', () => {
     const a = ladderDecide('transient', { ...base, limitStreak: 1 });
-    expect(a).toEqual({ act: 'limit_wait', waitSeconds: 900, attempt: 1 });
+    expect(a).toEqual({ act: 'limit_wait', waitSeconds: 30, attempt: 1 });
     expect(ladderDecide('transient', { ...base, limitStreak: 21 }).act).toBe('blocked');
   });
   it('apparatus fails closed immediately', () => {
@@ -172,9 +172,14 @@ describe('limitDecide (H-402)', () => {
   const NOW = Date.parse('2026-08-26T04:00:00Z');
   const base = { limitStreak: 1, limitCap: 20, limitWait: 900, blockHorizonSeconds: 7200, exhausted: null, nowMs: NOW };
 
-  it('with no identifiable cap, behaves exactly as the old ladder did', () => {
-    expect(limitDecide(base)).toEqual({ act: 'limit_wait', waitSeconds: 900, attempt: 1 });
-    expect(limitDecide({ ...base, limitStreak: 21 }).act).toBe('blocked');
+  it('backs off to the ceiling and stops after the configured number of retries', () => {
+    for (const [i, seconds] of [30, 60, 120, 240, 480, 900, 900].entries()) {
+      expect(limitDecide({ ...base, limitStreak: i + 1 })).toEqual({ act: 'limit_wait', waitSeconds: seconds, attempt: i + 1 });
+    }
+    expect(limitDecide({ ...base, limitWait: 4 })).toEqual({ act: 'limit_wait', waitSeconds: 2, attempt: 1 });
+    expect(limitDecide({ ...base, limitCap: 2, limitStreak: 3, message: 'HTTP 529' })).toMatchObject({
+      act: 'blocked', reason: expect.stringMatching(/after 2 retries.*HTTP 529/),
+    });
   });
 
   it('waits to the reset when the cap comes back soon', () => {

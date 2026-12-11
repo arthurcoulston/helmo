@@ -1,5 +1,22 @@
 # Changelog
 
+## v5.9.0 — 2026-12-10
+
+- Configure a lead to receive local Work tickets when a worker fails or
+  eligible work sits idle. A separate watchdog can observe a drained fleet.
+- Runtime recovers silent sessions and backs off on provider failures. An
+  exhausted halt has a restoration owner. Deliberate STOP and HOLD remain
+  in force.
+- Runtime records tool refusals, failures, and stalls locally. Work records
+  unchanged reviews repeated across launches when the cause is known.
+- Go-aheads for a named lane queue in Roadmap and wake the lead in order as
+  capacity opens. A confirmed busy retained workspace no longer prevents
+  its worker from taking other eligible tickets.
+
+Follow the [upgrade instructions](INSTALLATIONS.md#upgrade-to-v590).
+Stop old writers and back up both stores and Runtime state before switching.
+After a queued go dispatches, recovery requires that coherent backup.
+
 ## v5.8.0 — 2026-12-10
 
 - Record and revise the lead’s understanding of the principal’s direction on

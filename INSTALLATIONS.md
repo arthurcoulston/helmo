@@ -455,6 +455,96 @@ If the launcher cannot resolve the selection, it refuses in one line naming the
 installation and the repair, and exits non-zero on purpose: the manager retries,
 so repairing the selection brings the supervisor back with no command run.
 
+## Upgrade to v5.9.0
+
+Build the tagged Work, Roadmap, and Runtime together. Follow the stopped
+upgrade procedure above and keep the pre-upgrade backup of both stores and
+Runtime state. Stop old writers before selecting the new release. After a
+lane go is dispatched, older Roadmap code cannot replay the new event, so
+recovery uses the stopped backup rather than a code-only rollback.
+
+To queue an initiative, use the existing go-ahead operation with a
+configured Runtime lane and lead seat. The initiative shows as Ready until
+the lane has room. The lead then receives a Work assignment to compose
+the build tickets and move the initiative to Active. Omitting the lane
+retains the manual Planned flow.
+
+Provider retries back off to the configured `limit_wait_seconds` ceiling.
+When retries are exhausted, the halt remains visible and the configured lead
+gets the local restoration ticket. If the lead is the seat that halted,
+Runtime looks for an independent peer. Fix the cause before running
+`helmo run resume <worker> --worker --restore`. A deliberate STOP or HOLD is
+not a restoration request.
+
+Runtime records bounded tool refusals, failures, and stalls in the local
+Work friction inbox. Work can also record an unchanged verdict repeated in
+a later launch on the same completion. Read the inbox with
+`helmo work friction`. These records send nothing off the installation.
+
+If a workspace runner reports a confirmed busy retained copy before
+dispatch, Runtime preserves the reservation, lets the worker draw other
+work, and retries the original ticket. An unproved observation still
+halts rather than allowing a session to use the copy.
+
+## Give fleet health a lead seat
+
+In the installation's `roster.toml`, set `lead_seat = "lead"` under
+`[global]`. Use a configured seat with one worker. The seat name defaults
+to the loop name. Normal service install and pinned release activation
+install the watchdog when a lead is configured. To add it without restarting
+the supervisor, use `rev service watch-install`. Use `rev service
+watch-uninstall` to remove just the watchdog, including before rolling back
+to a release that predates it. `rev service uninstall` removes both
+jobs and preserves their records.
+
+A separate launchd job or systemd user timer checks about once a minute.
+After 25 minutes, an enabled worker or supervisor still down causes a local
+Work ticket assigned to the lead. Worker STOP, HOLD, and park are respected.
+A supervisor drain leaves no persistent maintenance marker, so a fleet with
+enabled workers that stays drained still produces an outage. If the lead is
+down, the ticket waits for normal pickup when it returns. The watchdog
+does not restart workers or send off-machine notifications.
+
+After 10 minutes without pickup of the same launchable head ticket by an
+otherwise free worker, the lead gets an idle-queue ticket identifying it.
+Work supplies eligibility, including delivery scope, prerequisites, dates,
+holds, second eyes and workflow entry. The watchdog uses the worker's routing
+and excludes active launches and the lead's own queue. Each continuous
+episode produces one wake. To adjust the delays, set `watch_outage_seconds`
+or `watch_idle_seconds` to positive integers under `[global]`.
+
+Check `rev service status` for the job definition. Read
+`<REV_HOME>/state/supervisor/watch.json` for its last observation, unreadable
+scopes, and wake ticket receipts. It remains readable with the supervisor
+down. macOS logs errors in `watch.log` in that directory. On Linux use the
+journal for the watchdog's user service.
+
+## Recover a silent session
+
+Runtime ends a supervised session after 30 minutes without a model or tool
+event. This is a gap between events, not a limit on the total time a session
+can run. Codex emits item events and Claude streams messages and tool progress.
+A long tool or model call may go quiet until it returns. The default gives
+calls that take up to 20 minutes another 10 minutes of margin. If this
+installation intentionally runs longer silent calls, set
+`session_inactivity_seconds` under `[global]` in the roster, then reload
+the workers. Raw stdout noise, stderr and provider startup do not reset the
+clock.
+
+Runtime sends TERM, then KILL after one second if needed. Once the session
+group is confirmed absent, Runtime releases the current ordinary pool claim
+with a Work note and leaves the ticket reserved to its seat. A replacement
+session can pick it up under a fresh claim, subject to the normal failure cap
+and stop controls. Workflow-bound and self-claimed work keep their existing
+resume rules. Unproved group absence holds the launch for recovery, and a
+Claude API allocation with unreported usage still requires reconciliation.
+
+Read the effective limit in `session_inactivity_seconds` and the last
+timeout per worker in `loops[].last_session_inactivity` in Runtime's
+`/health.json` or `/api/v1/runtime`. The last timeout includes the launch
+ID, any claimed ticket, group-absence confirmation and what happened to
+the claim. It remains visible after the next launch.
+
 ## Upgrading from v0.12.1 to v1.0.0
 
 This is a compatibility change, even for an installation that enables none of

@@ -22,7 +22,7 @@ export interface UpdateInput {
   // omitting it keeps the pre-existing last-write-wins behavior; passing it
   // makes the write conditional — see `assertRevision`.
   if_revision?: number;
-  status?: Exclude<Status, 'Planned'>; // Planned only via setShipNext — it is the human's call
+  status?: Exclude<Status, 'Planned' | 'Ready'>; // Enter the work phase or queue through the recorded go
   archived?: boolean; // hide a Completed or Canceled row from the surfaces
   title?: string;
   body?: string;
@@ -485,6 +485,54 @@ export class Store {
     }).immediate();
   }
 
+  activeCount(): number {
+    return this.authorizedProjects().filter((project) => statusReading(project.status) === 'Active').length;
+  }
+
+  /** A Ready row's current authorization is its latest go event. Sequence,
+   * not timestamps or idea rank, is the principal's queue order. */
+  readyQueue(lane?: string): { id: string; lane: string; seq: number }[] {
+    return this.db.prepare(`
+      SELECT p.id, json_extract(e.payload, '$.lane') AS lane, e.seq
+      FROM projects p JOIN events e ON e.seq = (
+        SELECT max(seq) FROM events WHERE subject_id = p.id AND event_type = 'ship_next_set'
+      )
+      WHERE p.status = 'Ready' AND p.archived = 0
+        AND (? IS NULL OR json_extract(e.payload, '$.lane') = ?)
+      ORDER BY e.seq
+    `).all(lane ?? null, lane ?? null) as { id: string; lane: string; seq: number }[];
+  }
+
+  /** One reservation can be outstanding per lane. Replay a lost Work receipt
+   * against the same go sequence instead of minting another compose ticket. */
+  dispatchReady(lane: string, lead: string, slot: string | null,
+    compose: (id: string, seq: number) => string | null): { project: string; ticket: string } | null {
+    if (!this.readyQueue(lane).length) return null;
+    return this.db.transaction(() => {
+      const [next] = this.readyQueue(lane);
+      if (!next || this.blockedBy(next.id).length) return null;
+      if (this.db.prepare(`
+        SELECT 1 FROM events e JOIN projects p ON p.id = e.subject_id
+        WHERE e.event_type = 'ready_dispatched' AND json_extract(e.payload, '$.lane') = ?
+          AND (p.status = 'Planned' OR json_extract(e.payload, '$.slot') = ?) LIMIT 1
+      `).get(lane, slot)) return null;
+      this.assertInstallationForWrite();
+      const ticket = compose(next.id, next.seq);
+      if (!ticket) return null;
+      const ts = now();
+      this.append(ts, next.id, 'ready_dispatched', { name: 'runtime-watch', kind: 'orchestrator' }, {
+        go_seq: next.seq, lane, lead, slot, ticket,
+        note: `Runtime assigned ${ticket} to ${lead} to compose the build tickets.`,
+      });
+      this.applyReadyDispatched(ts, next.id);
+      return { project: next.id, ticket };
+    }).immediate();
+  }
+
+  private applyReadyDispatched(ts: string, id: string): void {
+    this.db.prepare("UPDATE projects SET status = 'Planned', updated_at = ? WHERE id = ?").run(ts, id);
+  }
+
   /** Post-ship projects (Monitoring, then Completed) — off the ranked list
    *  but not out of sight: Monitoring carries loose ends someone still owes.
    *
@@ -510,6 +558,7 @@ export class Store {
       .prepare(`SELECT * FROM projects WHERE status NOT IN (${CLOSED_SQL})`)
       .all() as unknown as Project[];
 
+    const queueOrder = new Map(this.readyQueue().map(({ id, seq }) => [id, seq]));
     const entries = rows.map((p) => {
       const blocked = this.blockedBy(p.id);
       const citations = this.getCitations(p.id);
@@ -522,6 +571,7 @@ export class Store {
       const reading = statusReading(p.status);
       const tier =
         reading === 'Active' ? 0 :
+        reading === 'Ready' ? 1.5 :
         reading === 'Paused' ? 4 :
         readinessOf(p) === 'raw idea' ? 4 :
         blocked.length ? 3 :
@@ -542,6 +592,7 @@ export class Store {
     // the one they can (H-441).
     entries.sort((a, b) =>
       a.tier - b.tier ||
+      (queueOrder.get(a.p.id) ?? 0) - (queueOrder.get(b.p.id) ?? 0) ||
       Number(a.blocked.length > 0) - Number(b.blocked.length > 0) ||
       a.bestObj - b.bestObj ||
       a.valueOrd - b.valueOrd ||
@@ -557,6 +608,7 @@ export class Store {
         reading === 'Active' ? 'ACTIVE' :
         e.blocked.length ? `${e.p.status}, waits on ${e.blocked.join(', ')}` :
         reading === 'Planned' ? `${e.p.status}, nothing underway` :
+        reading === 'Ready' ? 'Ready, queued in go-ahead order' :
         readinessOf(e.p) === 'shaped'
           ? `${e.p.status}, shaped${e.p.readiness_basis === 'operator_directed' ? ' (operator-directed, not independently reviewed)' : ''}, no blockers`
           : e.p.status;
@@ -623,8 +675,11 @@ export class Store {
     }
 
     if (input.status && input.status !== p.status) {
-      if (input.status === ('Planned' as string)) {
-        throw new RoadmapError('Planned is entered only through the human\'s recorded go-ahead — roadmap_set_ship_next, never a plain status write.');
+      if (input.status === ('Planned' as string) || input.status === ('Ready' as string)) {
+        throw new RoadmapError('Planned and Ready are entered only through the human\'s recorded go-ahead — roadmap_set_ship_next, never a plain status write.');
+      }
+      if (was === 'Ready' && (input.status === 'Active' || SHIPPED.includes(input.status))) {
+        throw new RoadmapError(`${p.id} is queued. Wait for Runtime to dispatch it before starting work.`);
       }
       // Nothing ships that the human never declared go on. Active is reachable
       // only from a recorded go (or a pause of one), and the shipped family
@@ -936,23 +991,26 @@ export class Store {
    *  records it, with attribution, the way Helmo's answer route works.
    *  Several projects may hold ship_next at once, but with resistance: the
    *  returned count is the signal, and a growing set is a problem. */
-  setShipNext(actor: Actor, input: { project_id: string; decided_by: string; reason: string }): { project: Project; ship_next_count: number } {
+  setShipNext(actor: Actor, input: { project_id: string; decided_by: string; reason: string; lane?: string }): { project: Project; ship_next_count: number } {
     validateActor(actor);
-    const p = this.getProject(input.project_id);
     if (!input.decided_by?.trim()) throw new RoadmapError('decided_by is required: the human who made the call. Entering the work phase is never an agent\'s own judgment.');
     if (!input.reason?.trim()) throw new RoadmapError('reason is required: the human\'s one-line why, so the fleet reads a decision, not a flag.');
     // A go needs a shaped description: enough is known for an informed
     // commitment. 'shipping' is the pre-v2 name for the work phase, and those
     // rows re-enter through this same human-gated door during migration
     // (H-672); 'ready' and 'shaping' are the pre-R-46 words for shaped.
-    const was = statusReading(p.status);
-    if ((p.status as string) !== 'shipping' && !(was === 'Proposed' && readinessOf(p) === 'shaped')) {
-      throw new RoadmapError(
-        `${p.id} is ${p.status}, readiness ${readinessOf(p)} — only a shaped project can be declared Planned. Shaped means a reviewer other than the description's shaper judged that enough is known for the human to make an informed commitment, or — where the human has already given the go himself — the owner's own verdict recorded with that direction's provenance (roadmap_record_readiness_verdict).`,
-      );
+    if (input.lane !== undefined && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(input.lane)) {
+      throw new RoadmapError('lane must be a lowercase slug naming a Runtime lane.');
     }
     rejectSwallowedMarkup({ reason: input.reason });
     return this.db.transaction(() => {
+      const p = this.getProject(input.project_id);
+      const was = statusReading(p.status);
+      if ((p.status as string) !== 'shipping' && !(was === 'Proposed' && readinessOf(p) === 'shaped')) {
+        throw new RoadmapError(
+        `${p.id} is ${p.status}, readiness ${readinessOf(p)} — only a shaped project can be declared Planned or Ready. Shaped means a reviewer other than the description's shaper judged that enough is known for the human to make an informed commitment, or — where the human has already given the go himself — the owner's own verdict recorded with that direction's provenance (roadmap_record_readiness_verdict).`,
+        );
+      }
       const ts = now();
       // The status rides in the payload so replay stays faithful on both
       // sides of the rename: a pre-R-46 event has no `status` and still
@@ -964,7 +1022,8 @@ export class Store {
       // write rather than a verdict — records none, because nothing here knows
       // what it stood on, and 'independent' would be this code's invention.
       const payload: Record<string, unknown> = {
-        decided_by: input.decided_by, reason: input.reason, status: 'Planned',
+        decided_by: input.decided_by, reason: input.reason, status: input.lane ? 'Ready' : 'Planned',
+        ...(input.lane ? { lane: input.lane } : {}),
         ...(p.readiness_basis ? { readiness_basis: p.readiness_basis } : {}),
       };
       this.append(ts, p.id, 'ship_next_set', actor, payload);
@@ -1139,6 +1198,7 @@ export class Store {
           case 'linked': this.applyLinked(ev.ts, ev.subject_id, ev.payload['to'] as string, ev.payload['type'] as DepType, true); break;
           case 'unlinked': this.applyLinked(ev.ts, ev.subject_id, ev.payload['to'] as string, ev.payload['type'] as DepType, false); break;
           case 'ship_next_set': this.applyShipNext(ev.ts, ev.subject_id, ev.payload); break;
+          case 'ready_dispatched': this.applyReadyDispatched(ev.ts, ev.subject_id); break;
           case 'health_recorded': this.applyHealth(ev.ts, ev.subject_id, ev.payload['health'] as Health | null, ev.payload['reason'] as string); break;
           case 'direction_recorded': this.applyDirection(ev.ts, ev.subject_id, ev.payload['understanding'] as string | null); break;
           case 'actual_recorded': this.applyActual(ev.subject_id, ev.payload); break;

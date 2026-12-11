@@ -344,7 +344,7 @@ describe('a launch with nothing to join on', () => {
 
     expect(coverage.state).toBe('stale');
     expect(coverage.assertions[0]).toMatchObject({ id: 'provider_session_id', held: false });
-    expect(coverage.assertions[0]!.repair).toContain('--output-format json');
+    expect(coverage.assertions[0]!.repair).toContain('--output-format stream-json');
   });
 
   it('calls a join key that is not a host session id malformed, not missing, and does not echo it', () => {

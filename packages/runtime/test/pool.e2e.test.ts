@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { HELMO_CLI as HELM_CLI, HELMO_SERVER, HELMO_STORE } from './helmo.js';
+import { certifiedDist } from '../../../scripts/certified-dist.mjs';
 import { loadRoster } from '../src/config.js';
 import { launchClaim } from '../src/helm.js';
 import { recordLaunchIntent } from '../src/launch-journal.js';
@@ -151,6 +152,80 @@ console.log(JSON.stringify(args.includes('--end')?{workspace,state:'complete'}:{
     expect(readFileSync(join(e.home, 'workspace-prompt'), 'utf8')).toContain('GP_WORKSPACE');
     expect(journal(e, 'w1')).toEqual(expect.arrayContaining([expect.objectContaining({ phase: 'complete', ticket_id: id })]));
   });
+
+  it('blocks before dispatch and escalates unproved workspace observation with supervised worker recovery', () => {
+    const e = setup(h => worker('w1', h, 'touch "$REV_HOME/dispatched"',
+      `workspace_runner = ["${process.execPath}", "${join(h, 'allocator.cjs')}"]\n`) + worker('w2', h, 'true'));
+    writeFileSync(join(e.home, 'allocator.cjs'), `
+console.log(JSON.stringify({workspace_refusal:1,reason:'writer_observation_unproved'}));
+process.exit(78);
+`);
+    const id = seed(e, 'Workspace refused by writer observation');
+    const output = execFileSync(process.execPath, ['--import', 'tsx', REV_CLI, 'run', 'w1', '--count', '1'],
+      { env: e.env, encoding: 'utf8', cwd: join(import.meta.dirname, '..'), timeout: 25_000 });
+    expect(output).toContain('writer_observation_unproved');
+    expect(existsSync(join(e.home, 'dispatched'))).toBe(false);
+    expect(ticket(e, id).status).toBe('open');
+    const reason = 'ticket workspace allocation failed (safe_refusal)';
+    expect(readFileSync(join(e.home, 'state', 'w1', 'BLOCKED'), 'utf8')).toContain(reason);
+    const escalation = events(e, 'w1').match(/escalated +ticket=(H-\d+)/)?.[1];
+    expect(escalation).toBeDefined();
+    expect(helm(e, ['get', escalation!]).body).toEqual(expect.stringContaining(reason));
+    expect(helm(e, ['get', escalation!]).body).toEqual(expect.stringContaining('resume w1 --worker'));
+  });
+
+  it('defers only the busy reservation, draws another ticket and retries without queue motion', async () => {
+    const e = setup(h => worker('w1', h, `
+T=$GP_TICKET
+printf '%s %s %s\\n' "$REV_LOOP" "$T" "$GP_WORKSPACE" >> "$REV_HOME/draws"
+if [ "$T" = "$ORIGINAL" ] && [ ! -f "$GP_WORKSPACE/kept" ]; then
+  echo retained > "$GP_WORKSPACE/kept"
+  touch "$REV_HOME/busy"
+  exit 1
+fi
+${FINISH}
+`, `workspace_runner = ["${process.execPath}", "${join(h, 'allocator.cjs')}"]\n`) + worker('w2', h, 'true'));
+    writeFileSync(join(e.home, 'allocator.cjs'), `
+const fs=require('node:fs'),p=require('node:path');
+const home=${JSON.stringify(e.home)},args=process.argv.slice(2),arg=k=>args[args.indexOf(k)+1];
+const ticket=arg('--ticket'),session=arg('--session'),base='a'.repeat(40);
+const workspace=p.join(home,ticket),scratch=p.join(workspace,'.scratch');
+if(ticket===process.env.ORIGINAL&&fs.existsSync(p.join(home,'busy'))){
+  console.log(JSON.stringify({workspace_refusal:1,reason:'writer_present'}));
+  process.exit(78);
+}
+fs.mkdirSync(scratch,{recursive:true});
+console.log(JSON.stringify(args.includes('--end')?{workspace,state:'complete'}:{workspace,base,session,env:{TMPDIR:scratch,TMP:scratch,TEMP:scratch,GP_TICKET:ticket,GP_WORKSPACE:workspace,GP_WORKSPACE_BASE:base}}));
+`);
+    const original = seed(e, 'Retained original');
+    const alternate = seed(e, 'Other eligible work');
+    e.env.ORIGINAL = original;
+    const cli = certifiedDist(join(import.meta.dirname, '..'), 'cli.js');
+    const kid = spawn(process.execPath, [...(cli ? [cli] : ['--import', 'tsx', REV_CLI]), 'run', 'w1'], {
+      env: e.env, cwd: join(import.meta.dirname, '..'), stdio: 'ignore',
+    });
+    try {
+      await waitFor(() => events(e, 'w1').includes(`workspace-deferred ${original}`));
+      await waitFor(() => events(e, 'w1').includes('launch-idle'));
+      expect(ticket(e, original)).toMatchObject({ status: 'open', assignee: 'builder' });
+      expect(ticket(e, alternate).status).toBe('done');
+      expect(journal(e, 'w1')).toEqual(expect.arrayContaining([expect.objectContaining({
+        ticket_id: alternate, deferred_workspaces: [original],
+      })]));
+      const draws = join(e.home, 'draws');
+      const originalDraw = `w1 ${original} ${join(e.home, original)}`;
+      expect(readFileSync(draws, 'utf8').trim().split('\n')).toEqual([originalDraw, `w1 ${alternate} ${join(e.home, alternate)}`]);
+      rmSync(join(e.home, 'busy'));
+      await waitFor(() => readFileSync(draws, 'utf8').trim().split('\n').length === 3, 35_000);
+      expect(readFileSync(draws, 'utf8').trim().split('\n')[2]).toBe(originalDraw);
+      expect(readFileSync(join(e.home, original, 'kept'), 'utf8')).toBe('retained\n');
+      await waitFor(() => ticket(e, original).status === 'done');
+      expect(existsSync(join(e.home, 'state', 'w1', 'BLOCKED'))).toBe(false);
+    } finally {
+      kid.kill('SIGTERM');
+      await exited(kid);
+    }
+  }, 90_000);
 
   it('two workers launched together each claim, are told, and finish a different ticket', async () => {
     // The sessions overlap on purpose: each waits until both have started, so
@@ -379,6 +454,97 @@ console.log(JSON.stringify(args.includes('--end')?{workspace,state:'complete'}:{
     } finally {
       child.kill('SIGTERM');
       await exited(child);
+    }
+  });
+
+  const retryRuntime = certifiedDist(join(import.meta.dirname, '..'), 'cli.js');
+  const retryEntry = retryRuntime ? [retryRuntime] : ['--import', 'tsx', REV_CLI];
+  const retryIdlePath = (e: Env) => join(e.home, 'state', 'w1', 'IDLE');
+  const retryIdleState = (e: Env) => existsSync(retryIdlePath(e)) ? readFileSync(retryIdlePath(e), 'utf8') : '';
+  function retryIdleSettled(e: Env, id: string): boolean {
+    // Let the initial claim edge settle before testing a quiet cursor.
+    const idle = retryIdleState(e);
+    if (!idle.includes(`claim-retry ${id} `)) return false;
+    const since = idle.split('\n')[0]!;
+    return helm(e, ['wake-check', '--workstream', 'rev-test', '--assignee', 'builder', '--since-seq', since]).newly_ready_count === 0
+      && retryIdleState(e) === idle;
+  }
+  const expireClaimRetry = (path: string) => {
+    const state = readFileSync(path, 'utf8');
+    const expired = state.replace(/(claim-retry H-\d+ \d+ )\d+/, (_, prefix: string) => prefix + '0');
+    expect(expired).not.toBe(state);
+    writeFileSync(path, expired);
+  };
+
+  it('paces a retained ordinary claim with standing successors and retries the exact ticket without a Work event', async () => {
+    const kept = `${BOUND}; if [ -f "$REV_HOME/go" ]; then ${FINISH}; fi`;
+    const e = setup((h) => worker('w1', h, kept) + worker('w2', h, 'true'));
+    const id = seed(e, 'Original work waiting on a local process');
+    const next = seed(e, 'Ready successor');
+    const idlePath = retryIdlePath(e);
+    const child = spawn(process.execPath, [...retryEntry, 'run', 'w1'], { env: e.env, cwd: join(import.meta.dirname, '..'), stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = ''; child.stderr!.on('data', (d) => { err += String(d); });
+    const idle = () => retryIdleState(e);
+    const deadline = () => Number(idle().split('\n')[2]?.split(' ')[3]);
+    try {
+      await waitFor(() => retryIdleSettled(e, id));
+      expect(helm(e, ['wake-check', '--assignee', 'builder'])).toMatchObject({
+        ready_ids: [next], retryable_claims: [{ ticket_id: id, session: 'rev:w1' }],
+      });
+      expect(deadline() - Date.now()).toBeGreaterThan(100_000);
+      const before = events(e, 'w1');
+      await new Promise((r) => setTimeout(r, 600));
+      expect(events(e, 'w1')).toBe(before);
+      expect(before).not.toContain('silent-decline');
+      expect(ticket(e, next).status).toBe('open');
+
+      // Age only the fixture's local deadline. No Work event is written.
+      expireClaimRetry(idlePath);
+      await waitFor(() => idle().includes(`claim-retry ${id} 1 `));
+      const retried = events(e, 'w1').slice(before.length);
+      expect(retried).toMatch(new RegExp(`claim-retry\\s+${id}`));
+      expect(retried).toMatch(new RegExp(`launch-claimed\\s+resumed ${id}`));
+      expect(deadline() - Date.now()).toBeGreaterThan(220_000);
+      expect(ticket(e, next).status).toBe('open');
+
+      writeFileSync(join(e.home, 'go'), '');
+      expireClaimRetry(idlePath);
+      await waitFor(() => ticket(e, next).status === 'done');
+      expect(ticket(e, id).status).toBe('done');
+      expect(readFileSync(join(e.home, 'bound'), 'utf8').trim().split('\n').slice(-2)).toEqual([`w1 ${id}`, `w1 ${next}`]);
+      console.log(`Retained claim rehearsal (${retryRuntime ? 'certified Runtime and Work' : 'source'}): original, paced retry, original, successor`);
+      expect(events(e, 'w1').match(/claim-retry\s+H-\d+/g)).toHaveLength(2);
+    } catch (error) {
+      throw new Error(events(e, 'w1') + err, { cause: error });
+    } finally {
+      child.kill('SIGTERM');
+      await exited(child);
+    }
+  });
+
+  it.each(['STOP', 'HOLD', 'BLOCKED'])('a due retained-claim retry leaves %s in place', async (halt) => {
+    const e = setup((h) => worker('w1', h, BOUND) + worker('w2', h, 'true'));
+    const id = seed(e, 'Retained ordinary claim');
+    const next = seed(e, 'Ready successor');
+    const idlePath = retryIdlePath(e);
+    const child = spawn(process.execPath, [...retryEntry, 'run', 'w1'], {
+      env: e.env, cwd: join(import.meta.dirname, '..'), stdio: 'ignore',
+    });
+    const stopped = exited(child);
+    try {
+      await waitFor(() => retryIdleSettled(e, id));
+      const control = join(e.home, 'state', 'w1', halt);
+      writeFileSync(control, 'deliberate test halt\n');
+      expireClaimRetry(idlePath);
+      await waitFor(() => events(e, 'w1').includes(`reason=${halt}`));
+      await stopped;
+      expect(events(e, 'w1')).not.toMatch(/claim-retry\s+H-\d+/);
+      expect(readFileSync(control, 'utf8')).toBe('deliberate test halt\n');
+      expect(ticket(e, id).status).toBe('in_progress');
+      expect(ticket(e, next).status).toBe('open');
+    } finally {
+      child.kill('SIGTERM');
+      await stopped;
     }
   });
 

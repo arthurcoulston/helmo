@@ -14,6 +14,7 @@ import { contractEvidence } from './contract-receipt.js';
 import { gitConfigReader, type LoopCapabilityReader } from './execution-policy.js';
 import { isPeriod, readBounded, seatContext, seatExecutionPolicy, seatRequiredContext, teamDocument, type Period } from './team.js';
 import { teamNow, type HeldWork, type TeamNowData } from './team-now.js';
+import { lastInactivity } from './health.js';
 
 const port = Number(process.env['REV_VIEW_PORT'] ?? 4500);
 const host = process.env['REV_VIEW_HOST'] ?? '127.0.0.1';
@@ -195,7 +196,7 @@ function provenanceSeverity(): string {
 }
 
 export function runtimeSnapshot() {
-  const { loops } = loadRoster();
+  const { global, loops } = loadRoster();
   const supervisor = processObservation('supervisor');
   const runningSupervisor = running('supervisor');
   const loopRows = Object.values(loops).map((l) => {
@@ -203,7 +204,7 @@ export function runtimeSnapshot() {
     const reason = stateReason(l.name, st);
     // Not a state: the loop works on, and only these tickets are out of its reach.
     const shared = (st === 'RUNNING' || st === 'IDLE') ? sGet(l.name, 'SEAT_SHARED')?.split('\n')[0] : undefined;
-    return { name: l.name, state: st, workstream: l.workstream, runtime: l.runtime, model: l.model, pace: sValue(l.name, 'PACE') ?? '1', spend: spend(l.name), recent_events: lastEvents(l.name, 5), ...(reason ? { reason } : {}), ...(shared ? { shared_with: shared } : {}) };
+    return { name: l.name, state: st, workstream: l.workstream, runtime: l.runtime, model: l.model, pace: sValue(l.name, 'PACE') ?? '1', spend: spend(l.name), recent_events: lastEvents(l.name, 5), last_session_inactivity: lastInactivity(l.name), ...(reason ? { reason } : {}), ...(shared ? { shared_with: shared } : {}) };
   });
   // This is deliberately the bounded partial-activation alarm, not a second
   // fleet-state taxonomy. STOP, IDLE and SEAT_HELD are valid controls; stale
@@ -217,6 +218,7 @@ export function runtimeSnapshot() {
     problems,
     supervisor: supervisor.pid,
     supervisor_state: supervisor.state,
+    session_inactivity_seconds: global.session_inactivity_seconds,
     installation: INSTALL,
     build: buildReport(snapshot()),
     running: { view: running('view'), supervisor: runningSupervisor },

@@ -255,7 +255,7 @@ function columnsFor(open: Opener): RecordColumn<Row>[] {
   ]
 }
 
-/* The seven statuses, in the order a reader asks about them: what is underway,
+/* The statuses, in the order a reader asks about them: what is underway,
    what has the go-ahead and has not started, what is only proposed, then what
    is held, watched, finished and dropped.
 
@@ -268,7 +268,8 @@ function columnsFor(open: Opener): RecordColumn<Row>[] {
    heading reading `PLANNED · 0` is the fix. */
 const SECTIONS: { reading: string; always?: boolean; empty: string }[] = [
   { reading: "Active", always: true, empty: "Nothing is underway. Either nothing has the go-ahead, or nobody has started what has it." },
-  { reading: "Planned", always: true, empty: "Nothing is waiting to start — everything with the go-ahead is underway." },
+  { reading: "Planned", always: true, empty: "No projects are being prepared to start." },
+  { reading: "Ready", empty: "Nothing is queued for lane capacity." },
   { reading: "Proposed", always: true, empty: "Nothing is proposed. The list is waiting for an idea." },
   { reading: "Paused", empty: "Nothing is on hold." },
   { reading: "Monitoring", empty: "Nothing is being watched." },

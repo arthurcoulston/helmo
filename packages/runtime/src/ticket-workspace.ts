@@ -20,7 +20,7 @@ export const TICKET_WORKSPACE_PROMPT = 'The harness supplies GP_WORKSPACE for th
 const KEYS = ['TMPDIR', 'TMP', 'TEMP', 'GP_TICKET', 'GP_WORKSPACE', 'GP_WORKSPACE_BASE'];
 
 export type WorkspaceFailureKind = 'command_failed' | 'timeout' | 'invalid_receipt' | 'safe_refusal' | 'output_limit' | 'configuration';
-type SafeRefusal = 'writer_present' | 'writer_observation_unproved';
+export type SafeRefusal = 'writer_present' | 'writer_observation_unproved';
 
 // Only this closed vocabulary crosses the child-output boundary. Error.message,
 // stack, argv and captured stdout/stderr are deliberately never retained.

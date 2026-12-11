@@ -267,21 +267,21 @@ const xml = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt
 export function launchdPlist(
   node: string,
   cli: string,
-  opts: { label: string; home: string; path: string; logPath: string; release?: string; binding?: string },
+  opts: { label: string; home: string; path: string; logPath: string; release?: string; binding?: string; watchLabel?: string },
 ): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key><string>${xml(opts.label)}</string>
+  <key>Label</key><string>${xml(opts.watchLabel ?? opts.label)}</string>
   <key>ProgramArguments</key>
   <array>
     <string>${xml(node)}</string>
     <string>${xml(cli)}</string>
-    <string>run</string>
+    <string>${opts.watchLabel ? 'watch' : 'run'}</string>
   </array>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  ${opts.watchLabel ? '<key>StartInterval</key><integer>60</integer>' : '<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>'}
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>${xml(opts.path)}</string>
@@ -298,11 +298,11 @@ export function launchdPlist(
   </dict>
   <key>StandardOutPath</key><string>${xml(opts.logPath)}</string>
   <key>StandardErrorPath</key><string>${xml(opts.logPath)}</string>
-  <!-- launchd clamps ExitTimeOut at 60 seconds (H-877). This buys the largest
+  ${opts.watchLabel ? '' : `<!-- launchd clamps ExitTimeOut at 60 seconds. This buys the largest
        available window for loop drivers to finish; detached agent sessions
        remain the protection when a bootout becomes a hard stop. Use rev stop
        for a graceful drain that may outlast this service-manager ceiling. -->
-  <key>ExitTimeOut</key><integer>${LAUNCHD_EXIT_TIMEOUT_SECONDS}</integer>
+  <key>ExitTimeOut</key><integer>${LAUNCHD_EXIT_TIMEOUT_SECONDS}</integer>`}
 </dict>
 </plist>
 `;
@@ -490,7 +490,119 @@ function assertOwnService(kind: 'launchd' | 'systemd', file: string, action: str
   );
 }
 
-export function serviceInstall(): void {
+function watchService() {
+  const kind = serviceFile().kind;
+  const label = `watch.${serviceLabel()}`;
+  const file = serviceFilePath(kind, label);
+  return { kind, label, file, timer: file.replace(/\.service$/, '.timer') };
+}
+
+export function watchDefinition(): string {
+  return watchService().file;
+}
+
+export function launchdWatch(node: string, cli: string, opts: Parameters<typeof launchdPlist>[2]): string {
+  return launchdPlist(node, cli, { ...opts, watchLabel: `watch.${opts.label}` });
+}
+
+// systemd has its own quoting and specifier/variable expansion, not a shell.
+const unitQuote = (s: string) => '"' + s.replace(/[\\"]/g, '\\$&').replace(/%/g, '%%').replace(/\n/g, '\\n') + '"';
+
+export function systemdWatch(node: string, cli: string, opts: Parameters<typeof launchdPlist>[2]) {
+  const env: Record<string, string> = { REV_HOME: opts.home, PATH: opts.path, HELMO_INSTALLATION: opts.label };
+  if (opts.release) env['INSTALLATION_RELEASE'] = opts.release;
+  if (opts.binding) Object.assign(env, { HELMO_BINDING: opts.binding, HELMO_REQUIRE_BINDING: '1' });
+  const definition = `[Unit]
+Description=Runtime fleet watchdog
+# RuntimeWatchHome=${JSON.stringify(opts.home)}
+
+[Service]
+Type=oneshot
+ExecStart=${unitQuote(node.replace(/\$/g, '$$$$'))} ${unitQuote(cli.replace(/\$/g, '$$$$'))} watch
+TimeoutStartSec=55
+${Object.entries(env).map(([key, value]) => `Environment=${unitQuote(`${key}=${value}`)}`).join('\n')}
+`;
+  const timer = `[Unit]
+Description=Check Runtime fleet outside its supervisor
+# RuntimeWatchHome=${JSON.stringify(opts.home)}
+
+[Timer]
+OnStartupSec=1s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+`;
+  return { definition, timer };
+}
+
+function assertOwnWatch(): void {
+  const watch = watchService();
+  const marker = `# RuntimeWatchHome=${JSON.stringify(revHome())}\n`;
+  if (watch.kind === 'launchd') {
+    if (!existsSync(watch.file)) return;
+    const text = readFileSync(watch.file, 'utf8');
+    if (definedHome(watch.kind, text) === revHome() && text.includes('<string>watch</string>')) return;
+    throw new Error(`refusing to replace or unload another job at ${watch.file}`);
+  }
+  for (const file of [watch.file, watch.timer]) {
+    if (existsSync(file) && !readFileSync(file, 'utf8').includes(marker))
+      throw new Error(`refusing to replace or unload another job at ${file}`);
+  }
+}
+
+export function serviceWatchInstall(): void {
+  assertOwnWatch();
+  const watch = watchService();
+  const home = revHome();
+  const release = process.env['INSTALLATION_RELEASE']?.trim();
+  const binding = process.env['HELMO_BINDING']?.trim() ? resolve(process.env['HELMO_BINDING']!) : undefined;
+  const cli = release ? launcherPath() : process.argv[1]!;
+  if (release && !existsSync(cli)) writeLauncher();
+  const opts = { label: serviceLabel(), home, path: process.env['PATH'] ?? '/usr/local/bin:/usr/bin:/bin',
+    logPath: join(stateDir('supervisor'), 'watch.log'), release, binding };
+  mkdirSync(dirname(watch.file), { recursive: true });
+  if (watch.kind === 'launchd') {
+    const plist = launchdWatch(process.execPath, cli, opts);
+    const domain = `gui/${process.getuid!()}`;
+    if (existsSync(watch.file) && readFileSync(watch.file, 'utf8') === plist) {
+      try { inspectLaunchctl('print', `${domain}/${watch.label}`); return; } catch { /* load a stopped job */ }
+    }
+    installLaunchd(watch.file, plist, domain, watch.label);
+  } else {
+    const unit = unitNameFor(watch.label);
+    const files = systemdWatch(process.execPath, cli, opts);
+    writeFileSync(watch.file, files.definition);
+    writeFileSync(watch.timer, files.timer);
+    systemctl('daemon-reload');
+    systemctl('enable', '--now', `${unit}.timer`);
+  }
+  console.log(`Installed Runtime watchdog: ${watch.file}`);
+}
+
+export function serviceWatchUninstall(): void {
+  assertOwnWatch();
+  const watch = watchService();
+  if (watch.kind === 'launchd' && existsSync(watch.file)) {
+    const target = `gui/${process.getuid!()}/${watch.label}`;
+    try { inspectLaunchctl('print', target); }
+    catch (e) { if ((e as { status?: number }).status !== 113) throw e; }
+    try { launchctl('bootout', target); }
+    catch (e) { if (!((e as { status?: number }).status === 3 || (e as { status?: number }).status === 113)) throw e; }
+    waitForLaunchdExit(target);
+    rmSync(watch.file);
+  } else if (watch.kind === 'systemd' && (existsSync(watch.file) || existsSync(watch.timer))) {
+    if (existsSync(watch.timer)) systemctl('disable', '--now', basename(watch.timer));
+    if (existsSync(watch.file)) systemctl('stop', basename(watch.file));
+    rmSync(watch.timer, { force: true });
+    rmSync(watch.file, { force: true });
+    systemctl('daemon-reload');
+  }
+}
+
+export function serviceInstall(watch: boolean = false): void {
+  if (watch) assertOwnWatch();
   const { kind, file } = serviceFile();
   const node = process.execPath;
   const home = revHome();
@@ -518,16 +630,18 @@ export function serviceInstall(): void {
     console.log(`Installed and started: ${file} (systemd user unit '${unit}').`);
   }
   retireLegacyService(kind, file);
+  if (watch) serviceWatchInstall();
   console.log(`Stop the machine gracefully with: ${runCommand} stop  (a drained supervisor stays down until started again)`);
 }
 
 export function serviceUninstall(): void {
   const { kind, file } = serviceFile();
+  assertOwnService(kind, file, 'uninstall');
+  serviceWatchUninstall();
   if (!existsSync(file)) {
     console.log(`No service installed (${file} not found).`);
     return;
   }
-  assertOwnService(kind, file, 'uninstall');
   if (kind === 'launchd') {
     try {
       launchctl('bootout', `gui/${process.getuid!()}/${serviceLabel()}`);
@@ -593,5 +707,6 @@ export function retireLegacyService(
 export function serviceStatusLine(): string {
   const { file } = serviceFile();
   const supervisor = processObservation('supervisor');
-  return `service file: ${existsSync(file) ? file : `not installed (${file})`}\nsupervisor:   ${supervisor.state === 'unknown' ? `unobservable (recorded pid ${supervisor.pid})` : supervisor.pid ? `running (pid ${supervisor.pid})` : 'down'}`;
+  const watch = watchDefinition();
+  return `service file: ${existsSync(file) ? file : `not installed (${file})`}\nsupervisor:   ${supervisor.state === 'unknown' ? `unobservable (recorded pid ${supervisor.pid})` : supervisor.pid ? `running (pid ${supervisor.pid})` : 'down'}\nwatchdog:     ${existsSync(watch) ? watch : 'not installed'}`;
 }

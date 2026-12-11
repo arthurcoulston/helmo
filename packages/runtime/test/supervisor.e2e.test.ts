@@ -8,8 +8,9 @@ import { ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HELMO_CLI as HELM_CLI, HELMO_SERVER, HELMO_STORE } from './helmo.js';
+import { HELMO_CLI as HELM_CLI, HELMO_ROOT, HELMO_SERVER, HELMO_STORE } from './helmo.js';
 import { createHash } from 'node:crypto';
+import { certifiedDist } from '../../../scripts/certified-dist.mjs';
 
 // Loaded by path rather than by specifier so it follows REV_TEST_HELMO like
 // the rest of this suite's Helmo references. A written-out sibling path is
@@ -57,6 +58,11 @@ function helm(e: Env, args: string[], actor = '{"name":"seeder","kind":"agent","
 
 function rev(e: Env, args: string[]): string {
   return execFileSync('npx', ['tsx', REV_CLI, ...args], { env: e.env, encoding: 'utf8', cwd: join(import.meta.dirname, '..') });
+}
+
+function seedLegacyHaltAsk(e: Env, name: string): void {
+  const { id } = helm(e, ['create', '--title', `Loop '${name}' is blocked: needs a decision`, '--body', 'Existing halt before the upgrade.', '--workstream', 'rev', '--type', 'ops']) as { id: string };
+  helm(e, ['return', '--ticket', id, '--situation', 'Existing halt before the upgrade.', '--question', 'Resume?', '--recommendation', 'resume']);
 }
 
 function answerResume(e: Env, ticketId: string): void {
@@ -134,6 +140,94 @@ fi
 '''`;
 
 describe('rev fleet e2e (supervisor over mock loops, real helm store)', () => {
+  it('backs off, recovers, and gives the lead every response on a principal-only restore', { timeout: 90000 }, async () => {
+    const e = setup(`[loops.recover]
+workstream = "delivery"
+cwd = "/tmp"
+runtime = "mock"
+mock_cmd = 'test -f "$REV_HOME/provider-up" || exit 75'
+
+[loops.exhaust]
+workstream = "delivery"
+cwd = "/tmp"
+runtime = "mock"
+mock_cmd = "exit 75"
+
+[loops.lead]
+workstream = "dispatch"
+cwd = "/tmp"
+runtime = "mock"
+mock_cmd = '''
+id=$(node ${HELM_CLI} list --ready --workstream dispatch --assignee lead | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).tickets[0]?.id ?? ""')
+if [ -n "$id" ]; then
+  node ${HELM_CLI} update --ticket "$id" --status in_progress --note "Lead took the restore" &&
+  echo "$id" > "$REV_HOME/lead-claimed"
+fi
+'''
+`, 'lead_seat = "lead"\nlimit_wait_seconds = 6\nlimit_cap = 2');
+    helm(e, ['create','--title','Delivery fixture','--body','Synthetic work','--workstream','delivery','--type','ops']);
+    const installed = certifiedDist(join(import.meta.dirname, '..'), 'cli.js');
+    const fleet = installed
+      ? spawn(process.execPath, [installed, 'run'], { env: e.env, stdio: 'ignore' })
+      : startFleet(e).proc;
+    const ex = (name: string) => join(e.home,'state',name,'events.log');
+    const events = (name: string) => existsSync(ex(name)) ? readFileSync(ex(name),'utf8') : '';
+    const block = join(e.home,'state','exhaust','BLOCKED');
+    const claimed = join(e.home,'lead-claimed');
+    const { answerRequest } = await import(certifiedDist(HELMO_ROOT, 'answer.js') ?? join(HELMO_ROOT, 'src', 'answer.ts'));
+    const store = new Store(join(e.home, 'helm.db'));
+    try {
+      await waitFor(() => events('recover').includes('attempt=2 retry_s=6'), 'second provider retry');
+      writeFileSync(join(e.home,'provider-up'),'');
+      await waitFor(() => events('recover').includes('class=ok'), 'automatic recovery');
+      expect(events('recover')).toMatch(/attempt=1 retry_s=3[\s\S]*attempt=2 retry_s=6[\s\S]*class=ok/);
+      expect(existsSync(join(e.home,'state','recover','BLOCKED'))).toBe(false);
+      await waitFor(() => existsSync(claimed) && readFileSync(claimed,'utf8').trim().length > 0, 'lead woke and took restore');
+      const id = readFileSync(claimed,'utf8').trim();
+      expect(store.getTicket(id)).toMatchObject({ status:'in_progress', assignee:'lead', body:expect.stringContaining('transient provider failure after 2 retries') });
+      expect(existsSync(block)).toBe(true);
+      expect((helm(e, ['list','--status','awaiting_human']) as {tickets:unknown[]}).tickets).toHaveLength(0);
+      console.log('Outage rehearsal:', installed ? 'certified Runtime build' : 'Runtime source', '3s → 6s → success, lead claimed exhausted halt', id);
+
+      // Freeze the fixture lead after its first claim so readback observes
+      // ownership before another iteration takes the reopened ticket.
+      writeFileSync(join(e.home,'state','lead','STOP'),'fixture coordination');
+      const options = [
+        { label:'resume', consequence:'lead restores after owner reauthorization' },
+        { label:'hold', consequence:'lead keeps the worker down' },
+        { label:'investigate', consequence:'lead tests an authorized alternative' },
+      ];
+      const lead = { name:'lead', kind:'agent', model:'mock', version:'test', session:'rev:lead' } as const;
+      for (const [i, label] of ['resume','hold','investigate','ratify'].entries()) {
+        helm(e, ['return','--ticket',id,'--situation',
+          `Synthetic case ${i+1}: only the tenant owner can use the registered hardware key to reauthorize the provider.`,
+          '--question','How should the lead proceed?','--options',JSON.stringify(options),
+          '--recommendation','investigate','--resume-to-owner'], JSON.stringify(lead));
+        const pending = helm(e, ['get',id]);
+        expect(pending).toMatchObject({ status:'awaiting_human', question:{ resume_assignee:'lead' } });
+        const choice = i < 3 ? { choice:'abc'[i] } : { ratify:true };
+        const result = answerRequest({ 'content-type':'application/json', 'x-helmo-answer':'synthetic' },
+          JSON.stringify({ ticket_id:id, question_fingerprint:pending.question_fingerprint, ...choice }),
+          { operator:'fixture-principal', nonce:'synthetic', sameOrigin:new Set(), store });
+        expect(result.code, JSON.stringify(result.body)).toBe(200);
+        expect(store.getTicket(id)).toMatchObject({ status:'open', assignee:'lead' });
+        expect(store.lastAnswer(id)?.chosen_option).toBe(i === 3 ? 'investigate' : label);
+        expect(existsSync(block)).toBe(true);
+        console.log('Principal response:', label, '→ lead');
+      }
+      helm(e, ['action','--ticket',id,'--situation','Synthetic tenant is still locked.','--action','Reauthorize the provider.',
+        '--why-human','Only the tenant owner has the original hardware key.','--resume-to-owner'], JSON.stringify(lead));
+      const pending = helm(e, ['get',id]);
+      store.reportAction({name:'fixture-principal',kind:'human'},id,{did:'Synthetic owner reauthorized access.'},String(pending.question_fingerprint));
+      expect(store.getTicket(id)).toMatchObject({status:'open',assignee:'lead'});
+      console.log('Principal action report → lead');
+    } finally {
+      store.close();
+      fleet.kill('SIGTERM');
+      await waitFor(() => fleet.exitCode !== null || fleet.signalCode !== null, 'fixture fleet drained', 20000);
+    }
+  });
+
   it('consumes an exact runtime recovery through the CLI and starts only the covered worker', async () => {
     const e=setup(`[loops.recovery]
 workstream = "ws-recovery"
@@ -392,9 +486,10 @@ exit 1
 '''
 `, 'fail_cap = 1');
     helm(e, ['create', '--title', 'work that burns', '--body', 'x', '--workstream', 'rev-test', '--type', 'ops']);
+    seedLegacyHaltAsk(e, 'resume-loop');
     const { proc } = startFleet(e);
     try {
-      await waitFor(() => existsSync(join(e.home, 'state', 'resume-loop', 'BLOCKED')), 'burn breaker halt');
+      await waitFor(() => existsSync(join(e.home, 'state', 'resume-loop', 'BLOCKED')), 'legacy halt');
       await waitFor(() => (helm(e, ['list', '--status', 'awaiting_human']) as { tickets: unknown[] }).tickets.length === 1, 'burn breaker escalation');
       const escalation = (helm(e, ['list', '--status', 'awaiting_human']) as { tickets: { id: string }[] }).tickets[0]!;
       writeFileSync(join(e.home, 'resume-succeeds'), '');
@@ -428,9 +523,11 @@ exit 1
 '''
 `, 'fail_cap = 1', 6);
     helm(e, ['create', '--title', 'work that burns', '--body', 'x', '--workstream', 'rev-test', '--type', 'ops']);
+    seedLegacyHaltAsk(e, 'closed-loop');
     const { proc } = startFleet(e);
     const events = () => readFileSync(join(e.home, 'state', 'closed-loop', 'events.log'), 'utf8');
     try {
+      await waitFor(() => existsSync(join(e.home, 'state', 'closed-loop', 'BLOCKED')), 'legacy halt');
       await waitFor(() => (helm(e, ['list', '--status', 'awaiting_human']) as { tickets: unknown[] }).tickets.length === 1, 'burn breaker escalation');
       const escalation = (helm(e, ['list', '--status', 'awaiting_human']) as { tickets: { id: string }[] }).tickets[0]!;
       writeFileSync(join(e.home, 'resume-succeeds'), '');
@@ -468,9 +565,10 @@ exit 1
 '''
 `, 'fail_cap = 1');
     helm(e, ['create', '--title', 'work that reaches the breaker', '--body', 'x', '--workstream', 'rev-test', '--type', 'ops']);
+    seedLegacyHaltAsk(e, 'investigate-loop');
     const { proc } = startFleet(e);
     try {
-      await waitFor(() => existsSync(join(e.home, 'state', 'investigate-loop', 'BLOCKED')), 'burn breaker halt');
+      await waitFor(() => existsSync(join(e.home, 'state', 'investigate-loop', 'BLOCKED')), 'legacy halt');
       await waitFor(() => (helm(e, ['list', '--status', 'awaiting_human']) as { tickets: unknown[] }).tickets.length === 1, 'burn breaker escalation');
       const escalation = (helm(e, ['list', '--status', 'awaiting_human']) as { tickets: { id: string }[] }).tickets[0]!;
       answerInvestigate(e, escalation.id);
@@ -707,7 +805,7 @@ mock_cmd = "true"
   // real fleet's shape anyway (the shipped default is 60) and leaves the loop
   // roughly ten times the room it needs to block itself. Do not compress it
   // back for speed: nothing in this case waits on it.
-  it('blocks again and returns the answered ticket when the restarted loop fails (H-1038)', { timeout: 150000 }, async () => {
+  it('blocks again without re-asking when a legacy restart fails', { timeout: 150000 }, async () => {
     const e = setup(
       `[loops.resume-loop]
 workstream = "rev-test"
@@ -729,21 +827,21 @@ exit 1
       20,
     );
     helm(e, ['create', '--title', 'work that burns', '--body', 'x', '--workstream', 'rev-test', '--type', 'ops']);
+    seedLegacyHaltAsk(e, 'resume-loop');
     const { proc } = startFleet(e);
     try {
-      await waitFor(() => existsSync(join(e.home, 'state', 'resume-loop', 'BLOCKED')), 'burn breaker halt');
+      await waitFor(() => existsSync(join(e.home, 'state', 'resume-loop', 'BLOCKED')), 'legacy halt');
       await waitFor(() => (helm(e, ['list', '--status', 'awaiting_human']) as { tickets: unknown[] }).tickets.length === 1, 'burn breaker escalation');
       const escalation = (helm(e, ['list', '--status', 'awaiting_human']) as { tickets: { id: string }[] }).tickets[0]!;
       writeFileSync(join(e.home, 'resume-fails'), '');
       answerResume(e, escalation.id);
 
-      await waitFor(() => {
-        const t = helm(e, ['get', escalation.id]) as { status: string; question?: { situation: string } };
-        return t.status === 'awaiting_human' && !!t.question?.situation.includes('restarted worker failed');
-      }, 'restart failure returned to human');
+      const events = () => readFileSync(join(e.home, 'state', 'resume-loop', 'events.log'), 'utf8');
+      await waitFor(() => /resume-failed.*ticket=H-/.test(events()), 'resume failure logged');
+      await sleep(2500);
       expect(existsSync(join(e.home, 'state', 'resume-loop', 'BLOCKED'))).toBe(true);
-      // Logged after the return to the human, so wait for it.
-      await waitFor(() => /resume-failed.*ticket=H-/.test(readFileSync(join(e.home, 'state', 'resume-loop', 'events.log'), 'utf8')), 'resume failure logged');
+      expect(helm(e, ['get', escalation.id])).toMatchObject({ status: 'open' });
+      expect(events().match(/answer-resume/g)).toHaveLength(1);
     } finally {
       proc.kill('SIGKILL');
     }

@@ -13,6 +13,14 @@ import { createHash } from 'node:crypto';
 export const FRICTION_KINDS = ['tool', 'permission', 'harness', 'context', 'other'] as const;
 export type FrictionKind = (typeof FRICTION_KINDS)[number];
 
+// A closed vocabulary from the local Runtime, never tool arguments or output.
+export const RUNTIME_FRICTION = {
+  call_refused: { kind: 'permission', summary: 'A runtime tool call was refused', observation: 'The provider explicitly recorded a tool permission denial.' },
+  tool_failed: { kind: 'tool', summary: 'A runtime tool call failed', observation: 'The provider explicitly recorded an unsuccessful tool result.' },
+  session_stalled: { kind: 'harness', summary: 'A runtime session stalled', observation: 'The inactivity watchdog reached its limit without a model or tool event.' },
+} as const satisfies Record<string, { kind: FrictionKind; summary: string; observation: string }>;
+export type RuntimeFriction = keyof typeof RUNTIME_FRICTION;
+
 /** The stored observation is bounded so one runaway report cannot grow the
  *  store without limit. Past this the head is kept, with the original's size
  *  and sha256, so it is still identifiable and the cut is never silent. */
@@ -47,7 +55,7 @@ export interface FrictionReport {
   summary: string;
   observation: { text: string; bytes: number; sha256: string; truncated: boolean };
   evidence: string[];
-  reporter: { name: string; kind: string; model?: string; version?: string; session?: string };
+  reporter: { name: string; kind: string; model?: string; version?: string; session?: string; source?: 'runtime' };
   launch: Known<string>;
   /** What the reporter said it was working on. */
   ticket: Known<string>;

@@ -28,6 +28,8 @@ export interface LaunchJournalEntry {
    *  (H-574). Set at intent, because the claim may land even when this
    *  process dies before learning which ticket it got. */
   claim?: true;
+  /** Local workspace exclusions that narrowed the configured claim scope. */
+  deferred_workspaces?: string[];
   /** Tickets this launch's session wrote to, measured by Rev over the seat
    *  session's own Work event window. A scoped seat claims inside its session
    *  and is deliberately not fenced to a launch generation (H-574), so its
@@ -112,7 +114,7 @@ export function unsettledLaunches(loop: string): LaunchJournalEntry[] {
 }
 
 export function recordLaunchIntent(
-  loop: string, launchId: string, identity?: { ticketId: string; workflowAttemptId: string } | { claim: true }, at = new Date().toISOString(), eventSeqFloor?: number,
+  loop: string, launchId: string, identity?: { ticketId: string; workflowAttemptId: string } | { claim: true; deferred_workspaces?: string[] }, at = new Date().toISOString(), eventSeqFloor?: number,
 ): LaunchJournalEntry {
   const existing = readLaunch(loop, launchId);
   if (existing && identity && 'claim' in identity) {
@@ -128,7 +130,7 @@ export function recordLaunchIntent(
   const entry: LaunchJournalEntry = {
     format: 1, phase: 'intent', launch_id: launchId, intent_at: at,
     ...(eventSeqFloor !== undefined ? { event_seq_floor: eventSeqFloor } : {}),
-    ...(identity && 'claim' in identity ? { claim: true as const } : {}),
+    ...(identity && 'claim' in identity ? { claim: true as const, ...(identity.deferred_workspaces && { deferred_workspaces: identity.deferred_workspaces }) } : {}),
     ...(identity && !('claim' in identity) ? { ticket_id: identity.ticketId, workflow_attempt_id: identity.workflowAttemptId } : {}),
   };
   writeDurable(entryPath(loop, launchId), entry);

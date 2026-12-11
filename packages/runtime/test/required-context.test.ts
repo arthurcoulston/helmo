@@ -296,7 +296,7 @@ describe('runSession refuses the launch (H-3896)', () => {
     writeFileSync(chapter, '# Agent context\n');
     const bin = join(home, 'bin');
     mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, 'claude'), `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify({ usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0, result: 'done', is_error: false })}'\n`);
+    writeFileSync(join(bin, 'claude'), `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify({ type: 'result', usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0, result: 'done', is_error: false })}'\n`);
     chmodSync(join(bin, 'claude'), 0o755);
     return { home, constitution, doctrine, chapter };
   }

@@ -155,7 +155,7 @@ export function buildServer(
     'roadmap_list_projects',
     {
       description:
-        `The roadmap in derived rank order. Rank is never set by hand: facts (Active, Planned, shaped, blocked, raw or Paused) set the tier; judgments (cited objective rank, latest value claim, effort) order within it; every row carries a one-line explanation of its position. Monitoring, Completed and Canceled projects are excluded unless you filter for them by status; the response's ship_next array is the current work phase — every project the principal has declared go on, Planned (nothing underway) and Active alike — and a growing array is a problem to surface, not a neutral fact.\n\n` +
+        `The roadmap in derived rank order. Rank is never set by hand: facts (Active, Planned, Ready, shaped, blocked, raw or Paused) set the tier; judgments (cited objective rank, latest value claim, effort) order within it; every row carries a one-line explanation of its position. Monitoring, Completed and Canceled projects are excluded unless you filter for them by status; ship_next retains the Planned and Active work phase for compatibility. ready_queue lists the principal’s lane commitments in go-ahead order. Only Active projects count toward a growing-work-phase warning.\n\n` +
         `The response also carries the charter projection (objectives by the principal's rank, and bets) so fit can be assessed without a second call. A project marked "advances nothing stated" is a signal worth reading, not an error — some work is maintenance; the visibility is the point.`,
       inputSchema: strict({
         status: z.enum(STATUSES).optional().describe('Filter to one status, read in today\'s vocabulary — a row still stored with a pre-R-46 word matches the status it always meant. Shipped, completed and canceled rows are only visible this way'),
@@ -186,6 +186,7 @@ export function buildServer(
           objectives: store.listObjectives().map((o) => ({ id: o.id, rank: o.rank, horizon: o.horizon, statement: o.statement })),
           bets: store.listBets().map((b) => ({ id: b.id, statement: b.statement, stake: b.stake, falsifier: b.falsifier })),
           ship_next: store.authorizedProjects().map((p: Project) => p.id),
+          ready_queue: store.readyQueue().map(({ id, lane }) => ({ id, lane })),
           ...(watching.length ? { shipped_watching: watching.map((p) => p.id) } : {}),
         });
       } catch (e) {
@@ -198,8 +199,8 @@ export function buildServer(
     'roadmap_update_project',
     {
       description:
-        `Record a change to a project: shaping the description, moving it through the seven statuses (Proposed · Planned · Active · Monitoring · Completed · Paused · Canceled), pausing it with an exit condition, hiding a finished record. Every call requires a 'note' — one or two lines, plain language; notes are the story the principal reads.\n\n` +
-        `One status answers one question. 'Proposed' is an idea on the list; how refined it is, is readiness (raw idea / shaped), set by a readiness review (roadmap_record_readiness_verdict) and NOT by a status write. 'Planned' is the principal's recorded go and is NEVER set here (roadmap_set_ship_next records it). 'Active' means work is in flight, and is reachable only from a recorded go — nothing ships that the principal never declared go on. 'Monitoring' means newly delivered: feedback, bug fixes, loose ends; reachable only from Active or from within the shipped family. 'Completed' records that the outcome is verified and the maintenance is a standing decision by the principal — move a project there only when that decision has been stated. 'Paused' is a delivery deliberately on hold; record unpark_condition ("revisit when Helmo has one external user") so a sweep can retest the condition instead of the pause rotting silently. 'Canceled' is terminal and permanent — ran its course, or killed before shipping; a revived idea is a new project with a 'relates' link.\n\n` +
+        `Record a change to a project: shaping the description, moving it through the statuses (Proposed · Ready · Planned · Active · Monitoring · Completed · Paused · Canceled), pausing it with an exit condition, hiding a finished record. Every call requires a 'note' — one or two lines, plain language; notes are the story the principal reads.\n\n` +
+        `One status answers one question. 'Proposed' is an idea on the list; how refined it is, is readiness (raw idea / shaped), set by a readiness review (roadmap_record_readiness_verdict) and NOT by a status write. 'Planned' is the principal's recorded go and is NEVER set here (roadmap_set_ship_next records it). 'Ready' is a queued go and is also entered only via roadmap_set_ship_next. Runtime moves it to Planned when it assigns composition. The lead moves it to Active after filing build tickets. 'Active' means work is in flight, and is reachable only from a recorded go — nothing ships that the human never declared go on. 'Monitoring' means newly delivered: feedback, bug fixes, loose ends; reachable only from Active or from within the shipped family. 'Completed' records that the outcome is verified and the maintenance is a standing decision by the principal — move a project there only when that decision has been stated. 'Paused' is a delivery deliberately on hold; record unpark_condition ("revisit when Helmo has one external user") so a sweep can retest the condition instead of the pause rotting silently. 'Canceled' is terminal and permanent — ran its course, or killed before shipping; a revived idea is a new project with a 'relates' link.\n\n` +
         `Whether a project is in trouble is 'health', a separate judgment with its own reason (roadmap_record_health): a Paused delivery can be Off track and a Monitoring one At risk. 'archived' hides a finished row from the surfaces — it is the one field a Canceled project still accepts, and only a Completed or Canceled row can be hidden.\n\n` +
         `Every one of those rules is decided against the project as it is when the write lands, and a project has more than one writer. If this update depends on what you read first — you reshaped the body you just read, you judged that description ready, you are reversing a status — pass 'if_revision' with the 'revision' that read gave you: the write is then refused, with nothing stored, if anyone moved the project in between, instead of silently landing on top of their change. Omit it for a write that turns on nothing you read. The response carries the new revision either way.`,
       inputSchema: strict({
@@ -384,12 +385,12 @@ export function buildServer(
     'roadmap_set_ship_next',
     {
       description:
-        `Record the principal's go-ahead, moving a shaped project to Planned — the work phase, authorized and not yet started. This is ALWAYS the principal's call: the tool exists for an agent to record a decision the principal stated explicitly, with decided_by naming them and reason carrying their one-line why. Never call it on your own judgment, however ready a project looks. Only a Proposed project whose readiness is 'shaped' can be declared; the project moves to Active when work is actually in flight (roadmap_update_project).\n\n` +
-        `Several projects may hold the work phase at once, but with resistance: the response carries the resulting count of Planned and Active projects, and a growing work phase is a problem to surface to the principal, not a neutral fact — the standing aim is getting projects OFF it (to Monitoring) when they are close. The go is disclosure — the principal's current shipping order, readable here — not tasking: seeing it does not authorize starting the work. Building begins when the project is broken into Helmo tickets and those enter the ready queue like any other work.`,
+        `Record the principal's explicit go-ahead for a shaped Proposed project. With lane, it becomes Ready in go-ahead order. Runtime wakes the configured lead to compose build tickets when that lane has room. Do not compose a queued project before the wake. Without lane, the existing Planned flow remains manual. Never record a go on your own judgment. Supply the deciding principal and their reason.`,
       inputSchema: strict({
         project_id: z.string(),
         decided_by: z.string().describe('The principal who made the call'),
         reason: z.string().describe("The principal's one-line why, so the fleet reads a decision, not a flag"),
+        lane: z.string().optional().describe('Runtime lane. Omit for the existing manual Planned flow.'),
         actor: actorSchema,
       }),
     },
@@ -398,8 +399,9 @@ export function buildServer(
         const { project, ship_next_count } = store.setShipNext(resolveActor(actor as Actor | undefined), { ...input, project_id: local(input.project_id) });
         // Crowding is the only thing worth saying back: until H-1126 this also
         // told the caller to update Helmo's standing notice, which no longer exists.
-        const crowded = ship_next_count >= 3
-          ? `the work phase now holds ${ship_next_count} projects — a growing work phase is a problem. Tell the principal, and look for the ones close enough to move to Monitoring.`
+        const active = store.activeCount();
+        const crowded = active >= 3
+          ? `the work phase now holds ${active} Active projects — a growing work phase is a problem. Tell the principal, and look for the ones close enough to move to Monitoring.`
           : null;
         return ok({ project: compact(project), ship_next_count, ...(crowded ? { note: crowded } : {}) });
       } catch (e) {

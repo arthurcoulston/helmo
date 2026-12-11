@@ -98,7 +98,7 @@ export function parseR46Judgments(raw: unknown): R46Judgments {
   return out;
 }
 
-const NEW_VOCABULARY = new Set<string>(['Proposed', 'Planned', 'Active', 'Monitoring', 'Completed', 'Paused', 'Canceled']);
+const NEW_VOCABULARY = new Set<string>(['Proposed', 'Ready', 'Planned', 'Active', 'Monitoring', 'Completed', 'Paused', 'Canceled']);
 
 function decide(f: R46Facts, shelved: R46Judgments): R46Decision | R46Undecided {
   // A row refined by hand, or one the human once authorized, is shaped: the

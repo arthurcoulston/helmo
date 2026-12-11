@@ -10,7 +10,7 @@ import { Sentinel } from './types.js';
 // inherited from a battle-tested prototype. Each file has a defined owner:
 //   STOP     operator: clean halt between iterations
 //   HOLD     agent/operator: intended hold — not an anomaly, survives restart
-//   BLOCKED  rev→human: cap exceeded / unrecoverable; escalated as a Helm ticket
+//   BLOCKED  runtime halt: restore tracked in Work
 //   LIMIT    rev: parked on a transient external condition, retrying
 //   IDLE     rev: waiting on the wake cursor (contents = Helm event seq)
 //   IDLE_AT  rev: epoch-ms the loop went idle; wakes held until idle_floor_s elapses (H-336)

@@ -15,7 +15,33 @@
 // and the fault is elsewhere), then raises an out-of-band notification.
 import { execFileSync } from 'node:child_process';
 import { platform } from 'node:os';
-import { logEvent, sHas, sSet } from './sentinels.js';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { logEvent, sHas, sPath, sSet } from './sentinels.js';
+
+export type InactivityClaim = 'no_pool_claim' | 'released' | 'not_held' | 'workflow_kept' | 'group_unproved' | 'release_failed';
+export interface InactivityReceipt {
+  at: string;
+  launch_id: string;
+  ticket_id: string | null;
+  limit_seconds: number;
+  group_absent: boolean;
+  claim: InactivityClaim;
+}
+
+export function recordInactivity(loop: string, receipt: InactivityReceipt): void {
+  logEvent(loop, 'session-inactive', `launch=${receipt.launch_id} ticket=${receipt.ticket_id ?? '-'} limit_s=${receipt.limit_seconds} group_absent=${receipt.group_absent} claim=${receipt.claim}`);
+  try {
+    const path = sPath(loop, 'last-session-inactivity.json');
+    const temp = `${path}.${process.pid}.tmp`;
+    writeFileSync(temp, `${JSON.stringify(receipt)}\n`, { mode: 0o600 });
+    renameSync(temp, path);
+  } catch { /* observability must not prevent recovery */ }
+}
+
+export function lastInactivity(loop: string): InactivityReceipt | null {
+  try { return JSON.parse(readFileSync(sPath(loop, 'last-session-inactivity.json'), 'utf8')) as InactivityReceipt; }
+  catch { return null; }
+}
 
 export type WedgeAction = { act: 'ok' } | { act: 'wedge'; reason: string };
 

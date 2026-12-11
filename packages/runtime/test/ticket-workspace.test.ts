@@ -45,7 +45,7 @@ if(${JSON.stringify(runtime)}==='claude')prompt=process.argv[process.argv.indexO
 fs.writeFileSync(${JSON.stringify(join(home, 'observed'))},JSON.stringify({cwd:process.cwd(),env:process.env,prompt,args:process.argv,mcp:${JSON.stringify(runtime)}==='claude'?fs.readFileSync(process.argv[process.argv.indexOf('--mcp-config')+1],'utf8'):process.argv.join(' ')}));
 fs.appendFileSync(process.env.GP_WORKSPACE+'/source.txt','kept\\n');
 if(process.env.FAIL_RUN)process.exit(23);
-console.log(${JSON.stringify(runtime)}==='claude'?JSON.stringify({result:'done',usage:{input_tokens:1,output_tokens:1}}):JSON.stringify({type:'turn.completed',usage:{input_tokens:1,output_tokens:1}}));
+console.log(${JSON.stringify(runtime)}==='claude'?JSON.stringify({type:'result',result:'done',usage:{input_tokens:1,output_tokens:1}}):JSON.stringify({type:'turn.completed',usage:{input_tokens:1,output_tokens:1}}));
 });
 `); chmodSync(cli, 0o755);
   process.env.REV_HOME = home;

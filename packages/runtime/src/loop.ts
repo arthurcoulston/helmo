@@ -4,13 +4,13 @@
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stateDir, tokenLogPath } from './config.js';
-import { LaunchAdmission, LaunchClaim, WakeCheck, WorkstreamInfo, actorActivity, actorSelfSpend, actorTickets, escalateBlocked, escalateSilentDeclines, launchAdmit, launchClaim, launchId, launchQuarantine, launchReceipt, launchRevalidate, openEscalation, poolWorker, readyTicketIds, recordSpend, releaseClaim, releaseSetMoved, scopeLabel, seatHolds, seatId, seatName, seatStreams, ticketState, ticketStatus, wakeCheck, withoutHolds, workstreamInfo } from './helm.js';
+import { LaunchAdmission, LaunchClaim, WakeCheck, WorkstreamInfo, actorActivity, actorSelfSpend, actorTickets, dispatchRoadmapReady, escalateBlocked, escalateSilentDeclines, launchAdmit, launchClaim, launchId, launchQuarantine, launchReceipt, launchRevalidate, openEscalation, poolWorker, readyTicketIds, recordRuntimeFriction, recordSpend, releaseClaim, releaseSetMoved, scopeLabel, seatHolds, seatId, seatName, seatStreams, ticketState, ticketStatus, wakeCheck, withoutHolds, workstreamInfo } from './helm.js';
 import { burnWindow, markBurnFloor, recentCosts } from './burn.js';
 import { exhaustedLimit, pollUsage, readCodexUsage, readingMaxAgeMs, readUsage, refreshCodexUsage, refreshFor, usageForModel } from './usage.js';
 import { anomalyDecide, capacityDecide, planPointsConsumed } from './capacity.js';
 import { choiceExhausted, selectRun } from './routing.js';
 import { usesClaudeApi } from './claude-api.js';
-import { raiseWedgeAlarm, wedgeDecide } from './health.js';
+import { raiseWedgeAlarm, recordInactivity, wedgeDecide, type InactivityClaim } from './health.js';
 import { breakerDecide, declineDecide, ladderDecide, routedDeclines, limitDecide, probeDecide, rollingMean, foreignHolds, foreignHoldsReason, velocityToPause, wakeDecide, type ForeignHold } from './ladder.js';
 import { logEvent, occupiedPid, paceAutoRelease, pidAlive, runningStamp, sClear, sGet, sHas, sOwner, sReleaseOwned, sSet, sSetOwned, sValue, streak, streakMap, streakMapSet, streakReset } from './sentinels.js';
 import { ancestryBroken, ancestryStamp } from './ancestry.js';
@@ -26,6 +26,23 @@ import { commandName } from './command-name.js';
 import { claimedWorkPrompt } from './claimed-work-prompt.js';
 
 const sleep = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
+const HALTS = ['STOP', 'HOLD', 'BLOCKED'] as const;
+const WORKSPACE_RETRY_MS = 30_000;
+
+// A retained claim can be waiting on a local process nobody writes to Work
+// about. Persist the retry with the idle cursor (first two lines unchanged).
+// No readiness signal is needed from the local process, but Work must still
+// confirm exact ownership and executable state before the timer can wake it.
+const CLAIM_RETRY_SECONDS = [120, 240, 480, 960, 1920, 3600] as const;
+type ClaimRetry = { ticket: string; step: number; due: number };
+
+function idleClaimRetry(idle: string): ClaimRetry | undefined {
+  const match = /^claim-retry (H-\d+) (\d+) (\d+)$/.exec(idle.split('\n')[2] ?? '');
+  if (!match) return;
+  const step = Number(match[2]);
+  const due = Number(match[3]);
+  if (step < CLAIM_RETRY_SECONDS.length && Number.isSafeInteger(due)) return { ticket: match[1]!, step, due };
+}
 
 function writeBlockedDetail(
   dir: string,
@@ -261,6 +278,9 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
   let durWindow: number[] = [];
   let tAvg = 0;
   let firstPoll = true; // restart pickup: see the wake gate below (H-426)
+  let priorClaimRetry: ClaimRetry | undefined;
+  // This worker alone skips a busy copy. Restart can safely re-observe it.
+  const workspaceDeferred = new Map<string, number>();
   // Which tickets another live session holds in this name, as last logged;
   // null until read when an earlier process left a marker (H-2900).
   let sharedWith: string | null = sHas(l.name, 'SEAT_SHARED') ? null : '';
@@ -310,6 +330,29 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
   // finished. The supervisor still bounds this courtesy with its drain grace.
   let iterationInFlight = false;
   let pendingStop: { code: number; reason: string } | undefined;
+  // Narrow lanes whose worker can draw any project provide a real slot.
+  // Project- or ticket-pinned workers do not promise capacity to newly
+  // composed work. A failed observation never interrupts existing work.
+  const canDispatch = Boolean(g.lead_seat && l.lane && l.workstream !== '*' &&
+    g.lead_seat !== seatName(l) && !l.project && !l.tickets?.length && !l.exclude_tickets?.length);
+  let nextIdleDispatch = 0;
+  const tryDispatch = (slot?: string, generation?: string): boolean => {
+    if (!canDispatch || pendingStop || HALTS.some((halt) => sHas(l.name, halt)) ||
+      sValue(l.name, 'PACE') === 'park' || sHas(l.name, 'WEDGED')) return false;
+    if (!slot) {
+      if (Date.now() < nextIdleDispatch) return false;
+      nextIdleDispatch = Date.now() + 15_000;
+    }
+    try {
+      const wake = dispatchRoadmapReady(g, l, slot, generation);
+      if (!wake) return false;
+      logEvent(l.name, 'roadmap-ready-dispatched', `project=${wake.project} compose=${wake.ticket} slot=${slot ?? 'idle'}`);
+      return true;
+    } catch {
+      logEvent(l.name, 'roadmap-dispatch-unavailable', 'Work or Roadmap did not confirm dispatch; normal work continues.');
+      return false;
+    }
+  };
   const finishIteration = () => {
     iterationInFlight = false;
     if (pendingStop) {
@@ -341,7 +384,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     }
     // Halt sentinels, checked at the top so an operator signal between
     // iterations always wins.
-    for (const s of ['STOP', 'HOLD', 'BLOCKED'] as const) {
+    for (const s of HALTS) {
       if (sHas(l.name, s)) {
         logEvent(l.name, 'loop-stop', `reason=${s} runs=${i}`);
         console.log(`rev: ${s} present — halting '${l.name}' after ${i} run(s).`);
@@ -382,6 +425,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       }
       if (sharedWith !== '') refreshShared(); // holds can end while the loop idles
       const w = ownHeldWork(g, l, polled, firstPoll && poolWorker(l));
+      if (!w.ready_count && !w.held_count) tryDispatch();
       // All loops wake on motion only (H-426; store-wide since H-92): ready_count
       // is a standing property, not motion, so a loop that declines a ticket and
       // idles would be re-woken by that same ticket every poll, forever. The one
@@ -416,6 +460,9 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         }
         catch (e) { logEvent(l.name, 'decline-check-failed', `resync ${String(e).slice(0, 160)}`); }
       }
+      const retry = idleClaimRetry(idle);
+      const claimRetryDue = retry !== undefined && poolWorker(l) && Date.now() >= retry.due
+        && w.retryable_claims?.some((claim) => claim.ticket_id === retry.ticket && claim.session === seatId(l));
       const wake = wakeDecide({
         changedSince: w.changed_since,
         firstPoll: restartPoll,
@@ -431,11 +478,19 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       // desk session or the loop's own exhaust. Motion accumulates while held —
       // nothing is lost; the wake fires once the floor has elapsed. A fresh
       // process bypasses the old process's floor on its restart-pickup poll.
+      const roadmapWake = l.workstream === '*' && g.lead_seat === seatName(l)
+        && Boolean(w.roadmap_dispatch_to?.includes(seatName(l)));
       const idleAt = parseInt(sGet(l.name, 'IDLE_AT') ?? '', 10) || 0;
-      if (w.initiative_review_ready || (wake && (l.workstream !== '*' || restartPoll || l.idle_floor_s <= 0 || Date.now() - idleAt >= l.idle_floor_s * 1000))) {
+      const workspaceRetryDue = [...workspaceDeferred.values()].some((due) => performance.now() >= due);
+      if (w.initiative_review_ready || ((wake || claimRetryDue || workspaceRetryDue || roadmapWake) && (roadmapWake || l.workstream !== '*' || restartPoll || l.idle_floor_s <= 0 || Date.now() - idleAt >= l.idle_floor_s * 1000))) {
+        // Work polls can take time. A halt written during the poll wins
+        // without clearing the cursor or consuming the retry.
+        if (HALTS.some((s) => sHas(l.name, s)) || sValue(l.name, 'PACE') === 'park') continue;
+        priorClaimRetry = claimRetryDue ? retry : undefined;
+        if (claimRetryDue && !wake) logEvent(l.name, 'claim-retry', `${retry.ticket} step=${retry.step + 1}`);
         sClear(l.name, 'IDLE');
         sClear(l.name, 'IDLE_AT');
-        logEvent(l.name, 'wake', `since=${since} ready=${w.ready_count}${w.initiative_review_ready ? ' reason=initiative-review' : ''}`);
+        logEvent(l.name, 'wake', `since=${since} ready=${w.ready_count}${roadmapWake ? ' reason=roadmap-dispatch' : w.initiative_review_ready ? ' reason=initiative-review' : ''}`);
       } else {
         await sleep(g.poll_seconds);
         continue;
@@ -602,7 +657,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         logEvent(l.name, 'blocked', `kind=capacity reason=${capacity.reason}`);
         let investigationTicket: string | null = null;
         try {
-          investigationTicket = escalateBlocked(g, l, capacity.reason, '', dir, 'capacity');
+          investigationTicket = escalateBlocked(g, l, capacity.reason, dir, 'capacity');
           console.log(`rev: '${l.name}' BLOCKED — escalated as Helm ticket ${investigationTicket}.`);
         } catch (e) {
           console.error(`rev: '${l.name}' BLOCKED — escalation failed (${String(e).slice(0, 200)}).`);
@@ -645,16 +700,31 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
           .filter((j) => j.claim && j.phase === 'intent')
           .sort((a, b) => a.intent_at.localeCompare(b.intent_at))[0];
         if (unanswered) claimLaunchId = unanswered.launch_id;
-        recordLaunchIntent(l.name, claimLaunchId, { claim: true });
-        claim = launchClaim(g, l, claimLaunchId);
+        for (const [id, due] of workspaceDeferred) {
+          if (performance.now() >= due) workspaceDeferred.delete(id);
+        }
+        const deferred = [...workspaceDeferred.keys()];
+        const ask = (id: string, skip: string[] = []): LaunchClaim => {
+          // Narrow the configured scope, never substitute for it. An
+          // unanswered claim reuses the same local exclusions on replay.
+          const tickets = l.tickets?.filter((ticket) => !skip.includes(ticket));
+          if (tickets?.length === 0) {
+            return { act: 'idle', how: 'nothing_ready', reason: 'allowed workspaces are busy', ticketId: null };
+          }
+          recordLaunchIntent(l.name, id, { claim: true, ...(skip.length ? { deferred_workspaces: skip } : {}) });
+          const scope = !skip.length ? l : {
+            ...l, ...(tickets ? { tickets } : { exclude_tickets: [...new Set([...(l.exclude_tickets ?? []), ...skip])] }),
+          };
+          return launchClaim(g, scope, id);
+        };
+        claim = ask(claimLaunchId, unanswered ? unanswered.deferred_workspaces : deferred);
         if (claim.how === 'held_out_of_scope') sSet(l.name, 'OUT_OF_SCOPE', `${claim.reason}\n`);
         else if (claim.how !== 'unavailable') sClear(l.name, 'OUT_OF_SCOPE');
         if (unanswered) logEvent(l.name, 'claim-reconciled', `${claimLaunchId} ${claim.how === 'stale' ? claim.reason : `answered ${claim.reason}`}`);
         if (claim.how === 'stale' && unanswered) {
           settleLaunch(l.name, claimLaunchId, 'quarantined');
           claimLaunchId = thisLaunchId;
-          recordLaunchIntent(l.name, claimLaunchId, { claim: true });
-          claim = launchClaim(g, l, claimLaunchId);
+          claim = ask(claimLaunchId, deferred);
         }
         if (claim.how === 'claimed') {
           // A resumed workflow claim carries the admission its FIRST launch
@@ -670,7 +740,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
           resumedClaim = claim.resumed === true;
           admission = { ...admission, act: 'launch', how: 'admitted', reason: claim.reason, ticketId: claim.ticketId, admissionId, workflowAttemptId: claim.workflowAttemptId, launchId: claim.admissionLaunchId ?? claimLaunchId };
           logEvent(l.name, 'launch-claimed', claim.reason);
-        } else if (claim.how !== 'unavailable') {
+        } else if (claim.how !== 'unavailable' && readLaunch(l.name, claimLaunchId)) {
           // Nothing was claimed, so there is nothing for a restart to resolve.
           settleLaunch(l.name, claimLaunchId, 'complete');
         }
@@ -697,6 +767,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       }
       claimUnanswered = false;
       if (!claimedTicket) {
+        if (claim.how === 'nothing_ready' && !before.held_count) tryDispatch();
         logEvent(l.name, claim.act === 'idle' ? 'launch-idle' : 'launch-denied', claim.reason);
         if (claim.act !== 'idle') console.log(`rev: pool worker '${l.name}' was not admitted to launch — ${claim.reason}`);
         sSet(l.name, 'IDLE', `${before.max_seq}\n${claim.reason}\n`);
@@ -761,16 +832,19 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     // A workflow-bound claim is never put back (H-687): its attempt has spent
     // its one launch admission, so an open ticket would be refused to every
     // worker that drew it. It stays held, and the next launch resumes it.
-    const putDown = (why: string) => {
-      if (!claimedTicket || !journaledLaunchId) return;
+    const putDown = (why: string): InactivityClaim => {
+      if (!claimedTicket || !journaledLaunchId) return 'no_pool_claim';
       if (admission.admissionId || admission.workflowAttemptId) {
         logEvent(l.name, 'claim-kept', `${claimedTicket} ${why}; workflow-bound, so the next launch resumes it`);
-        return;
+        return 'workflow_kept';
       }
       try {
-        if (releaseClaim(g, l, claimedTicket, journaledLaunchId, why)) logEvent(l.name, 'claim-released', `${claimedTicket} ${why}`);
+        if (!releaseClaim(g, l, claimedTicket, journaledLaunchId, why)) return 'not_held';
+        logEvent(l.name, 'claim-released', `${claimedTicket} ${why}`);
+        return 'released';
       } catch (e) {
         logEvent(l.name, 'claim-release-failed', `${claimedTicket} ${String(e).split('\n')[0]!.slice(0, 160)}`);
+        return 'release_failed';
       }
     };
     const draw = claimedTicket
@@ -820,7 +894,8 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       (l.workspace_runner ? TICKET_WORKSPACE_PROMPT : '') +
       deploy;
     let readyBefore: string[] | null = null;
-    if (l.workstream !== '*') {
+    // A claim-bound launch was never offered any of the ready successors.
+    if (l.workstream !== '*' && !claimedTicket) {
       try { readyBefore = readyTicketIds(g, l); } catch (e) { logEvent(l.name, 'decline-check-failed', `before ${String(e).slice(0, 160)}`); }
     }
     const costBaseline = recentCosts(l.name, 5, undefined, run.runtime);
@@ -886,7 +961,18 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     // seats claim inside the session and may carry that claim across the next
     // iteration; changing their generation would fence the same seat out.
     iterationInFlight = true;
-    const res = await runSession(g, l, prompt, model, run, claimedTicket ? journaledLaunchId ?? undefined : undefined, journaledLaunchId ? launchGroupFile(l.name, journaledLaunchId) : undefined, claimedTicket ?? undefined, journaledLaunchId ?? undefined);
+    // File while the last ticket is still in flight, not after the worker
+    // idles. Work checks the generation again on every attempt.
+    const slot = claimedTicket ?? (!poolWorker(l) && before.ready_count === 1 && !before.held_count
+      ? before.ready_ids?.[0] : undefined);
+    const dispatched = slot && before.ready_count <= 1 && tryDispatch(slot, claimedTicket ? journaledLaunchId ?? undefined : undefined);
+    const dispatchPulse = canDispatch && claimedTicket && journaledLaunchId && !dispatched
+      ? setInterval(() => {
+          if (tryDispatch(claimedTicket!, journaledLaunchId!)) clearInterval(dispatchPulse!);
+        }, 15_000) : undefined;
+    const running = runSession(g, l, prompt, model, run, claimedTicket ? journaledLaunchId ?? undefined : undefined, journaledLaunchId ? launchGroupFile(l.name, journaledLaunchId) : undefined, claimedTicket ?? undefined, journaledLaunchId ?? undefined);
+    const res = await running.finally(() => clearInterval(dispatchPulse));
+
     if (journaledLaunchId) {
       try {
         recordLaunchSession(l.name, journaledLaunchId, {
@@ -897,7 +983,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
           ...(res.tokens !== undefined ? { tokens: res.tokens } : {}),
           ...(res.cost_usd !== undefined ? { cost_usd: res.cost_usd } : {}),
         });
-        if (!admission.admissionId && !claimedTicket) settleLaunch(l.name, journaledLaunchId, res.cls === 'ok' ? 'complete' : 'quarantined');
+        if (!admission.admissionId && !claimedTicket && !res.workspace_group_pending) settleLaunch(l.name, journaledLaunchId, res.cls === 'ok' ? 'complete' : 'quarantined');
       } catch (e) {
         logEvent(l.name, 'session-trace-failed', `${journaledLaunchId} ${String(e).split('\n')[0]!.slice(0, 160)}`);
       }
@@ -964,17 +1050,42 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       }
     }
     // A claim the session left in progress stays with this worker: its next
-    // launch resumes it. Only a session that never started (apparatus) puts
-    // the claim back, because nothing was done that this worker must carry.
+    // launch resumes it. The two exceptions are an apparatus fault and
+    // verified termination by the inactivity watchdog. Release never changes
+    // the reservation, and only the still-current launch can write it.
+    if (res.inactivity && journaledLaunchId) {
+      const claim = res.inactivity.group_absent
+        ? putDown(`its session was terminated after ${res.inactivity.limit_seconds}s without a model or tool event`)
+        : 'group_unproved';
+      recordInactivity(l.name, { at: new Date().toISOString(), launch_id: journaledLaunchId,
+        ticket_id: claimedTicket ?? null, ...res.inactivity, claim });
+    }
+    if (journaledLaunchId && (res.inactivity || res.tool_friction?.length)) {
+      try {
+        recordRuntimeFriction(g, l, model, journaledLaunchId,
+          [...(res.tool_friction ?? []), ...(res.inactivity ? ['session_stalled'] : [])]);
+      } catch {
+        logEvent(l.name, 'friction-record-failed', 'Work did not confirm automatic friction recording.');
+      }
+    }
+    let claimKept = false;
+    let claimReleased = false;
+    let claimSettled = false;
     if (claimedTicket && journaledLaunchId) {
-      if (res.cls === 'apparatus' && !res.workspace_group_pending) putDown(`its session never started`);
-      else {
+      if (!res.inactivity && res.cls === 'apparatus' && !res.workspace_group_pending) {
+        claimReleased = putDown('its session never started') === 'released';
+      }
+      else if (!res.inactivity) {
         try {
-          if (ticketStatus(g, claimedTicket) === 'in_progress') logEvent(l.name, 'claim-kept', `${claimedTicket} session ended ${res.cls}; the next launch resumes it`);
+          claimKept = ticketStatus(g, claimedTicket) === 'in_progress';
+          if (claimKept) logEvent(l.name, 'claim-kept', `${claimedTicket} session ended ${res.cls}; the next launch resumes it`);
         } catch { /* a failed read changes nothing: the claim stays where Helmo has it */ }
       }
       if (!admission.admissionId && !res.workspace_group_pending) {
-        try { settleLaunch(l.name, journaledLaunchId, res.cls === 'ok' ? 'complete' : 'quarantined'); }
+        try {
+          settleLaunch(l.name, journaledLaunchId, res.cls === 'ok' ? 'complete' : 'quarantined');
+          claimSettled = true;
+        }
         catch (e) { logEvent(l.name, 'launch-settle-failed', `${journaledLaunchId} ${String(e).split('\n')[0]!.slice(0, 160)}`); }
       }
     }
@@ -990,6 +1101,8 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     const produced = res.cls === 'ok' && launchTrusted ? tryActorActivity(g, l, before.max_seq) > 0 : false;
     const failStreak = res.cls === 'failure' ? streak(l.name, 'fail', true) : 0;
     const limitStreak = res.cls === 'transient' ? streak(l.name, 'limit', true) : 0;
+    if (res.cls !== 'transient') streakReset(l.name, 'limit');
+    if (res.cls !== 'failure') streakReset(l.name, 'fail');
     let action = ladderDecide(res.cls, {
       produced,
       failStreak,
@@ -999,6 +1112,17 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       limitWait: g.limit_wait_seconds,
       storeWide: l.workstream === '*',
     });
+    if (action.act === 'blocked' && res.workspace_failure) {
+      if (claimedTicket && claimReleased && claimSettled && res.workspace_refusal === 'writer_present') {
+        // This launch never started. Neither a workflow claim nor an
+        // unconfirmed release/settlement can take this path.
+        workspaceDeferred.set(claimedTicket, performance.now() + WORKSPACE_RETRY_MS);
+        logEvent(l.name, 'workspace-deferred', `${claimedTicket} writer_present; reservation retained; retry in ${WORKSPACE_RETRY_MS / 1000}s`);
+        action = { act: 'continue' };
+      } else {
+        action = { act: 'blocked', reason: `ticket workspace allocation failed (${res.workspace_failure}) — reservation retained, fail closed` };
+      }
+    }
     logEvent(l.name, 'run-end', `iter=${i} rc=${res.rc} class=${res.cls} produced=${produced} dur=${durSec}s action=${action.act}`);
 
     if (l.workstream !== '*' && res.cls === 'ok') {
@@ -1106,7 +1230,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         sSet(l.name, 'BLOCKED', `kind=anomaly\nreason=${anomaly.reason}\nat=${at}\n`);
         let investigationTicket: string | null = null;
         try {
-          investigationTicket = escalateBlocked(g, l, anomaly.reason, res.outputTail, dir, 'anomaly', claimedTicket);
+          investigationTicket = escalateBlocked(g, l, anomaly.reason, dir, 'anomaly', claimedTicket);
           logEvent(l.name, 'escalated', `ticket=${investigationTicket}`);
         } catch (e) {
           logEvent(l.name, 'escalate-failed', String(e).slice(0, 200));
@@ -1228,7 +1352,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
           return;
         }
         try {
-          const id = escalateBlocked(g, l, action.reason, res.outputTail, dir, kind, claimedTicket);
+          const id = escalateBlocked(g, l, action.reason, dir, kind, claimedTicket, res.workspace_failure !== undefined);
           if (kind) writeFileSync(join(dir, 'BLOCKED.json'), `${JSON.stringify({ kind, reason: action.reason, at, investigation_ticket: id }, null, 2)}\n`);
           console.log(`rev: '${l.name}' BLOCKED — escalated as Helm ticket ${id}.`);
           logEvent(l.name, 'escalated', `ticket=${id}`);
@@ -1240,13 +1364,13 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         return;
       }
       case 'limit_wait': {
+        const retryAt = Date.now() + action.waitSeconds * 1000;
         sSet(l.name, 'LIMIT', `attempt=${action.attempt}\nretry_s=${action.waitSeconds}\n`);
+        logEvent(l.name, 'limit-wait', `attempt=${action.attempt} retry_s=${action.waitSeconds}`);
         console.log(`rev: transient condition — parking '${l.name}' ${action.waitSeconds}s (attempt ${action.attempt}/${g.limit_cap}).`);
         finishIteration();
-        let waited = 0;
-        while (waited < action.waitSeconds && !sHas(l.name, 'STOP') && !sHas(l.name, 'BLOCKED')) {
-          await sleep(Math.min(60, action.waitSeconds - waited));
-          waited += 60;
+        while (Date.now() < retryAt && !sHas(l.name, 'STOP') && !sHas(l.name, 'BLOCKED')) {
+          await sleep(Math.max(0, Math.min(1, (retryAt - Date.now()) / 1000)));
         }
         sClear(l.name, 'LIMIT');
         continue;
@@ -1258,6 +1382,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         // motion silently.
         const polledAfter = tryWakeCheck(g, l, 0);
         const after = polledAfter && ownHeldWork(g, l, polledAfter, false);
+        if (after && !after.ready_count && !after.held_count) tryDispatch();
         // A store-wide session may make its final queue read before it exits.
         // Advancing to a snapshot taken after that exit would acknowledge any
         // event in between without ever showing it to the session. Retain the
@@ -1271,7 +1396,12 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
           : (after?.max_seq ?? before.max_seq);
         const ready = after?.ready_count ?? before.ready_count;
         const held = after?.held_count ?? before.held_count ?? 0;
-        const reason = produced
+        const retryClaim = claimedTicket && !admission.workflowAttemptId && launchTrusted && !res.workspace_group_pending
+          && (claimKept || after?.retryable_claims?.some((claim) => claim.ticket_id === claimedTicket && claim.session === seatId(l)))
+          ? claimedTicket : undefined;
+        const reason = retryClaim
+          ? `retained ${retryClaim}; waiting for a Work event or a paced claim retry`
+          : produced
           ? 'store-wide pass complete; waiting for motion from someone else'
           : ready > 0
           ? `${ready} executable ticket${ready === 1 ? '' : 's'} remained after an iteration made no advancing change`
@@ -1281,7 +1411,11 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         // First line stays the cursor for compatibility with older readers;
         // the second makes an idle seat's wait legible without writing motion
         // back into Helmo and waking the same seat again (H-954).
-        sSet(l.name, 'IDLE', `${cursor}\n${reason}\n`);
+        const step = retryClaim && priorClaimRetry?.ticket === retryClaim
+          ? Math.min(priorClaimRetry.step + 1, CLAIM_RETRY_SECONDS.length - 1) : 0;
+        const retryLine = retryClaim
+          ? `claim-retry ${retryClaim} ${step} ${Date.now() + CLAIM_RETRY_SECONDS[step]! * 1000}\n` : '';
+        sSet(l.name, 'IDLE', `${cursor}\n${reason}\n${retryLine}`);
         sSet(l.name, 'IDLE_AT', String(Date.now()));
         console.log(`rev: ${produced ? 'pass complete' : 'no production this iteration'} — IDLE at seq ${cursor}: ${reason}.`);
         break;
@@ -1291,6 +1425,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         break;
     }
 
+    priorClaimRetry = undefined;
     // Close-out is complete: count exits and inter-iteration waits must honor
     // a pending drain too, without waiting for a throttle or the next poll.
     finishIteration();

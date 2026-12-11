@@ -98,7 +98,7 @@ const fs = require('node:fs');
 const args = process.argv.slice(2);
 const mcp = JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config')+1], 'utf8'));
 fs.writeFileSync('capture.json', JSON.stringify({args,mcp,env:process.env}));
-console.log(JSON.stringify({session_id:'synthetic-session',usage:{input_tokens:11,output_tokens:7},total_cost_usd:0.03,result:'synthetic-api-key sk-ant-another-secret'}));
+console.log(JSON.stringify({type:'result',session_id:'synthetic-session',usage:{input_tokens:11,output_tokens:7},total_cost_usd:0.03,result:'synthetic-api-key sk-ant-another-secret'}));
 console.error('synthetic-api-key');
 `);
     const result = await runSession(g, loop, 'prompt', api.model, api, 'test-generation', join(home, 'group'));
@@ -152,7 +152,7 @@ console.error('synthetic-api-key');
     expect(() => process.kill(result.pid!, 0)).toThrow();
   });
   it('keeps the subscription launch unchanged and refuses a misleading external recipe', async () => {
-    fakeClaude(`require('node:fs').writeFileSync('args.json',JSON.stringify(process.argv));console.log(JSON.stringify({result:'ok'}))`);
+    fakeClaude(`require('node:fs').writeFileSync('args.json',JSON.stringify(process.argv));console.log(JSON.stringify({type:'result',result:'ok'}))`);
     expect((await runSession(g, { ...loop, choices: [] }, 'prompt')).rc).toBe(0);
     expect(JSON.parse(readFileSync(join(home, 'args.json'),'utf8'))).not.toContain('--settings');
     expect(() => sessionSpec(g, loop)).toThrow(/Rev launcher/);
@@ -200,14 +200,14 @@ describe('allocation guard at native dispatch', () => {
   });
   it('settles a native receipt and carries accumulation into the next launch', async () => {
     const c = allocated();
-    fakeClaude("console.log(JSON.stringify({total_cost_usd:25,result:'ok'}))");
+    fakeClaude("console.log(JSON.stringify({type:'result',total_cost_usd:25,result:'ok'}))");
     expect((await runSession(g, loop, 'prompt', api.model, c)).rc).toBe(0);
     expect((await runSession(g, loop, 'prompt', api.model, c)).outputTail).toMatch(/admission refused/);
     const entries = readFileSync(join(home, 'runs.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
     expect(entries.map(e => e.kind)).toEqual(['allocation','reserve','settle']);
     expect(entries[2].cost_usd).toBe(25);
   });
-  it.each(['console.log("{}");', 'console.log("broken");', 'console.log(JSON.stringify({total_cost_usd:-1}));', 'process.kill(process.pid,"SIGTERM");'])('retains unknown usage and refuses the next launch: %s', async body => {
+  it.each(['console.log("{}");', 'console.log("broken");', 'console.log(JSON.stringify({type:"result",total_cost_usd:-1}));', 'process.kill(process.pid,"SIGTERM");'])('retains unknown usage and refuses the next launch: %s', async body => {
     const c = allocated(); fakeClaude(body);
     expect((await runSession(g, loop, 'prompt', api.model, c)).rc).toBe(78);
     expect((await runSession(g, loop, 'prompt', api.model, c)).outputTail).toMatch(/admission refused/);
@@ -221,7 +221,7 @@ describe('allocation guard at native dispatch', () => {
   });
   it('refuses an overlapping native dispatch while its first reservation is live', async () => {
     const c = allocated();
-    fakeClaude("require('node:fs').writeFileSync('launched','yes');setTimeout(()=>console.log(JSON.stringify({total_cost_usd:1,result:'ok'})),200)");
+    fakeClaude("require('node:fs').writeFileSync('launched','yes');setTimeout(()=>console.log(JSON.stringify({type:'result',total_cost_usd:1,result:'ok'})),200)");
     const first = runSession(g, loop, 'prompt', api.model, c);
     const second = await runSession(g, loop, 'prompt', api.model, c);
     expect(second.outputTail).toMatch(/admission refused/);

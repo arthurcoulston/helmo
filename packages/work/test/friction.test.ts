@@ -241,3 +241,23 @@ describe('local friction issue draft', () => {
     expect(draft).not.toContain('\x1b');
   });
 });
+
+it('records bounded supervisor observations after retirement without weakening the reporter fence', () => {
+  const { store, id } = seeded();
+  store.launchClaim({ ...bound, generation: undefined }, 'gp', 'builder', 'launch-1');
+  store.db.prepare("INSERT INTO retired_generations (generation, ticket_id, reason, retired_at) VALUES ('launch-1', ?, 'ended', '2026-01-01')").run(id);
+  const before = store.maxSeq();
+  expect(() => store.reportFriction(bound, report)).toThrow(/stale_generation/);
+  expect(() => store.recordRuntimeFriction(bound, 'launch-1', ['session_stalled'])).toThrow(/supervisor/);
+  expect(() => store.recordRuntimeFriction(orch, 'launch-1', ['tool_failed', { observation: 'private payload' }])).toThrow(/outcomes/);
+  expect(store.frictionInbox().groups).toEqual([]);
+  store.recordRuntimeFriction(orch, 'launch-1', ['session_stalled', 'session_stalled']);
+  store.recordRuntimeFriction(orch, 'launch-1', ['session_stalled']);
+  const [group] = store.frictionInbox().groups;
+  expect(group).toMatchObject({ reports: 1, launches: 1 });
+  expect(store.frictionInbox({ group_key: group!.group_key }).reports?.[0]).toMatchObject({
+    launch: { source: 'runtime_journal', value: 'launch-1' },
+    launch_ticket: { source: 'launch_claim', value: id },
+  });
+  expect(store.maxSeq()).toBe(before);
+});

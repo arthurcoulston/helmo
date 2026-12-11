@@ -2,7 +2,7 @@
 // rewritten over months, and it is never ready work — you claim its tickets,
 // never the project itself (PRODUCT.md).
 
-// The seven statuses describe delivery state, independently of readiness,
+// The statuses describe delivery state, independently of readiness,
 // health and visibility. Proposed is an idea on The List — refined and ranked, never
 // worked; how refined is `readiness`, not a status. Planned is the human's
 // recorded go with nothing underway yet; Active is the go with work in
@@ -11,7 +11,7 @@
 // fact from its health, which says whether it is in trouble. Canceled is the
 // one terminal state: ran its course or killed before shipping. Whether a
 // row is HIDDEN is the `archived` flag, not a status.
-export const STATUSES = ['Proposed', 'Planned', 'Active', 'Monitoring', 'Completed', 'Paused', 'Canceled'] as const;
+export const STATUSES = ['Proposed', 'Ready', 'Planned', 'Active', 'Monitoring', 'Completed', 'Paused', 'Canceled'] as const;
 export type Status = (typeof STATUSES)[number];
 
 /** Every status value a store written before R-46 may still hold, and the
@@ -214,7 +214,7 @@ export interface ReadinessReview {
 export type EventType =
   | 'created' | 'updated' | 'claim_recorded' | 'cited' | 'uncited'
   | 'linked' | 'unlinked' | 'ship_next_set' | 'actual_recorded'
-  | 'objective_set' | 'bet_set' | 'readiness_verdict_recorded' | 'health_recorded' | 'direction_recorded';
+  | 'ready_dispatched' | 'objective_set' | 'bet_set' | 'readiness_verdict_recorded' | 'health_recorded' | 'direction_recorded';
 
 export interface RoadmapEvent {
   seq: number;

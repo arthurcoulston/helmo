@@ -116,7 +116,7 @@ describe('selected runtime metering (H-1903)', () => {
     const constitution = join(home, 'PROFILE.md');
     execFileSync('mkdir', ['-p', bin]);
     writeFileSync(constitution, 'test constitution');
-    writeFileSync(join(bin, 'claude'), `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify({ usage: { input_tokens: 3, output_tokens: 4 }, total_cost_usd: 0.1, result: 'done', is_error: isError })}'\n`);
+    writeFileSync(join(bin, 'claude'), `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify({ type: 'result', usage: { input_tokens: 3, output_tokens: 4 }, total_cost_usd: 0.1, result: 'done', is_error: isError })}'\n`);
     chmodSync(join(bin, 'claude'), 0o755);
     const beforePath = process.env['PATH'];
     const beforeHome = process.env['REV_HOME'];
@@ -141,7 +141,7 @@ describe('a journaled session names its process group (H-685)', () => {
     const constitution = join(home, 'PROFILE.md');
     execFileSync('mkdir', ['-p', bin]);
     writeFileSync(constitution, 'test constitution');
-    writeFileSync(join(bin, 'claude'), `#!/bin/sh\nps -o pgid= -p $$ | tr -d ' ' > "$REV_HOME/cli-group"\nprintf '%s\\n' '${JSON.stringify({ usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0, result: 'done', is_error: false })}'\n`);
+    writeFileSync(join(bin, 'claude'), `#!/bin/sh\nps -o pgid= -p $$ | tr -d ' ' > "$REV_HOME/cli-group"\nprintf '%s\\n' '${JSON.stringify({ type: 'result', usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0, result: 'done', is_error: false })}'\n`);
     chmodSync(join(bin, 'claude'), 0o755);
     const before = { PATH: process.env['PATH'], REV_HOME: process.env['REV_HOME'] };
     process.env['REV_HOME'] = home;
@@ -168,7 +168,7 @@ describe('a session ended by signal is interrupted, not apparatus (H-2071)', () 
   it.each([
     ['killed directly', 'kill -TERM $$', { rc: 1, cls: 'failure' }, /interrupted by SIGTERM/],
     ['reported by a wrapping shell', 'exit 143', { rc: 1, cls: 'failure' }, /interrupted by SIGTERM/],
-    ['truncated with no signal', 'printf "{"; exit 1', { rc: 78, cls: 'apparatus' }, /malformed or truncated JSON/],
+    ['truncated with no signal', 'printf "{"; exit 1', { rc: 78, cls: 'apparatus' }, /no valid final stream result/],
   ])('%s', async (_case, end, expected, tail) => {
     const home = mkdtempSync(join(tmpdir(), 'rev-signal-'));
     const bin = join(home, 'bin');
@@ -201,7 +201,7 @@ describe('pool worker launch generation (H-574)', () => {
     const constitution = join(home, 'PROFILE.md');
     execFileSync('mkdir', ['-p', bin]);
     writeFileSync(constitution, 'test constitution');
-    writeFileSync(join(bin, 'claude'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --mcp-config ] && cp "$2" "$REV_HOME/mcp-$REV_GEN_CASE.json"; shift; done\nprintf '%s\\n' '${JSON.stringify({ usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0, result: 'done', is_error: false })}'\n`);
+    writeFileSync(join(bin, 'claude'), `#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --mcp-config ] && cp "$2" "$REV_HOME/mcp-$REV_GEN_CASE.json"; shift; done\nprintf '%s\\n' '${JSON.stringify({ type: 'result', usage: { input_tokens: 1, output_tokens: 1 }, total_cost_usd: 0, result: 'done', is_error: false })}'\n`);
     chmodSync(join(bin, 'claude'), 0o755);
     const before = { PATH: process.env['PATH'], REV_HOME: process.env['REV_HOME'], REV_GEN_CASE: process.env['REV_GEN_CASE'] };
     process.env['PATH'] = `${bin}:${before.PATH}`;

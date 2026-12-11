@@ -219,7 +219,7 @@ test('a verb group names every OTHER verb under the runtime group', (t) => {
   // exist, which is what shipped in 0.7.0 (H-2727).
   const underHelmo = run('helmo', ['service', 'bogus'], { REV_HOME: home });
   assert.equal(underHelmo.status, 1);
-  assert.match(underHelmo.stderr, /^usage: helmo service <install\|uninstall\|start\|status>  \(stop the machine with: helmo run stop\)$/m);
+  assert.match(underHelmo.stderr, /^usage: helmo service <install\|uninstall\|start\|status\|watch-install\|watch-uninstall>  \(stop the machine with: helmo run stop\)$/m);
 
   // And the spelling it offers is reachable, while the one it used to offer is
   // refused by the front command.

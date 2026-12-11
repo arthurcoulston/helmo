@@ -1103,3 +1103,38 @@ describe('the work join is not this store’s to make', () => {
     expect(snapshot.project).not.toHaveProperty('remaining_work');
   });
 });
+
+describe('ordered lane dispatch', () => {
+  it('does not skip a blocked go, does not dispatch twice on one last ticket and replays', () => {
+    const shape = (title: string) => {
+      const p = store.createProject(mason, { title });
+      store.recordReadinessVerdict(bosun, { project_id: p.id, verdict: 'pass',
+        reviewed_revision: store.readinessRevision(p.id), note: 'Enough is known.' });
+      return p.id;
+    };
+    const b = shape('Created first but queued second');
+    const a = shape('First go');
+    const blocker = shape('Not delivered yet');
+    const go = (id: string) => store.setShipNext(operator, { project_id: id, decided_by: 'operator', reason: 'Queue it.', lane: 'build' });
+    go(a);
+    go(b);
+    expect(store.authorizedProjects()).toEqual([]);
+    expect(store.rankProjects().filter((row) => row.project.status === 'Ready').map((row) => row.project.id)).toEqual([a, b]);
+    expect(() => store.updateProject(operator, { project_id: a, status: 'Active', note: 'Too early.' })).toThrow(/dispatch/);
+    store.link(operator, a, blocker, 'blocks', 'add');
+    const seen: string[] = [];
+    const compose = (id: string) => { seen.push(id); return `H-${seen.length}`; };
+    expect(store.dispatchReady('build', 'lead', 'H-30', compose)).toBeNull();
+    store.link(operator, a, blocker, 'blocks', 'remove');
+    expect(store.dispatchReady('build', 'lead', 'H-30', compose)).toEqual({ project: a, ticket: 'H-1' });
+    expect(store.dispatchReady('build', 'lead', 'H-31', compose)).toBeNull();
+    store.updateProject(mason, { project_id: a, status: 'Active', note: 'Composition complete.' });
+    expect(store.dispatchReady('build', 'lead', 'H-30', compose)).toBeNull();
+    expect(store.readyQueue().map((row) => row.id)).toEqual([b]);
+    expect(store.dispatchReady('build', 'lead', 'H-31', compose)).toEqual({ project: b, ticket: 'H-2' });
+    expect(seen).toEqual([a, b]);
+    const before = store.dumpState();
+    store.rebuild();
+    expect(store.dumpState()).toEqual(before);
+  });
+});

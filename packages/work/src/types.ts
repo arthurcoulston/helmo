@@ -388,7 +388,12 @@ export interface TicketProgress {
  *  schema, and a manufactured choice costs the reader the same attention as a
  *  real one. Stored normalised: an asker who sends none gets `[]`, never
  *  undefined, so no reader has two shapes to handle. */
-export interface Question {
+interface RequestRouting {
+  /** The assigned owner at request time, when the requester opted in. */
+  resume_assignee?: string;
+}
+
+export interface Question extends RequestRouting {
   situation: string;
   question: string;
   options: { label: string; consequence: string }[];
@@ -398,7 +403,7 @@ export interface Question {
 
 /** What an asker may send: `options` omitted entirely when the recommendation
  *  stands on its own. The stored Question always carries the array. */
-export type QuestionInput = Omit<Question, 'options'> & { options?: Question['options']; operation_manifest_id?: string };
+export type QuestionInput = Omit<Question, 'options' | keyof RequestRouting> & { options?: Question['options']; operation_manifest_id?: string; resume_to_owner?: boolean };
 
 /** An action asks the operator to perform a step. A decision asks for
  *  approval or a choice. They use separate paths.
@@ -407,7 +412,7 @@ export type QuestionInput = Omit<Question, 'options'> & { options?: Question['op
  *  "an agent could do this, I just want it approved first", there is no action
  *  to request and the asker owes a decision instead. Requiring the reason is
  *  the only place that distinction cannot be skipped. */
-export interface ActionRequest {
+export interface ActionRequest extends RequestRouting {
   situation: string;
   /** What the human does, concretely enough to act on without opening the
    *  ticket, and roughly what it costs them. */
@@ -416,6 +421,8 @@ export interface ActionRequest {
   why_human: string;
   if_unanswered?: string;
 }
+
+export type ActionRequestInput = Omit<ActionRequest, keyof RequestRouting> & { resume_to_owner?: boolean };
 
 /** The stored pending request, discriminated. A request written before the
  *  kind existed carries no `kind` and reads as a decision, which is what it

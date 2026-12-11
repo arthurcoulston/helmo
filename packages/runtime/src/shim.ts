@@ -7,8 +7,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beginTicketWorkspace, completeTicketWorkspace, workspaceFailureDiagnostic, type TicketWorkspace } from './ticket-workspace.js';
-import { revHome, tokenLogPath } from './config.js';
+import { beginTicketWorkspace, completeTicketWorkspace, WorkspaceFailure, workspaceFailureDiagnostic, type TicketWorkspace } from './ticket-workspace.js';
+import { DEFAULT_SESSION_INACTIVITY_SECONDS, revHome, tokenLogPath } from './config.js';
+import { sessionActivity, wireObject } from './session-activity.js';
 import { claudeApiConfig, claudeApiSettings, usesClaudeApi } from './claude-api.js';
 import { reserveApiRun, settleApiRun } from './api-allocation.js';
 import { recordCodexUsage } from './usage.js';
@@ -16,7 +17,7 @@ import { seatMemoryContext } from './seat-memory.js';
 import { loopActor, seatName } from './helm.js';
 import { authorshipEnv, authorshipPolicy, memoryEnv, memoryPolicy } from './execution-policy.js';
 import { instructionDeliveryReport } from './required-context.js';
-import { GlobalConfig, LoopConfig, ModelPrice, RunChoice, Runtime, SessionResult } from './types.js';
+import { GlobalConfig, LoopConfig, ModelPrice, RunChoice, Runtime, SessionResult, ToolFriction } from './types.js';
 
 // Loop sessions get a clean environment: ambient agent-session variables
 // (a parent Claude/Codex session's proxy URLs, session ids, auth-refresh
@@ -124,7 +125,8 @@ export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt
     }
   }
   const startedAt = Date.now();
-  const execution: SessionExecution = { env: sessionEnv(l), stopped: false,
+  const execution: SessionExecution = { env: sessionEnv(l), stopped: false, toolFriction: new Set(),
+    inactivity: { runtime, seconds: g.session_inactivity_seconds ?? DEFAULT_SESSION_INACTIVITY_SECONDS },
     ...(groupFile && launchId ? { interrupt: { worker: l.name, launch: launchId } } : {}) };
   let workspace: TicketWorkspace | undefined;
   if (l.workspace_runner) {
@@ -132,7 +134,12 @@ export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt
     // fenced orphan sessions before dispatch; no ticket is inferred from prose.
     if (!claimedTicket || !generation || !groupFile) return { rc: 78, cls: 'apparatus', outputTail: 'workspace runner requires a journaled claimed ticket' };
     try { workspace = beginTicketWorkspace(l, claimedTicket, execution.env); }
-    catch (error) { return { rc: 78, cls: 'apparatus', outputTail: workspaceFailureDiagnostic(error, l.name, launchId ?? generation, claimedTicket) }; }
+    catch (error) {
+      return { rc: 78, cls: 'apparatus',
+        workspace_failure: error instanceof WorkspaceFailure ? error.kind : 'configuration',
+        workspace_refusal: error instanceof WorkspaceFailure ? error.reason : undefined,
+        outputTail: workspaceFailureDiagnostic(error, l.name, launchId ?? generation, claimedTicket) };
+    }
     execution.env = { ...execution.env, ...workspace.env };
   }
   const dispatch = async (): Promise<SessionResult> => {
@@ -148,11 +155,16 @@ export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt
   // the collector still applies its independent host/borrower/source checks.
   const dispatched = await dispatch();
   const interruption = execution.interrupt && interruptReceipt(execution.interrupt);
-  const result: SessionResult = interruption ? { ...dispatched, rc: 1, cls: 'failure',
-    outputTail: `${dispatched.outputTail}\nExplicit interruption: ${interruption.state}; ${interruption.note}` } : dispatched;
-  if (workspace && !execution.stopped) return { ...result, workspace_group_pending: true,
-    ...(result.cls === 'ok' ? { rc: 1, cls: 'failure' as const } : {}),
-    outputTail: result.outputTail + '\nWorkspace retained: session group absence is unproved.' };
+  const result: SessionResult = {
+    ...dispatched, ...(execution.toolFriction.size ? { tool_friction: [...execution.toolFriction] } : {}),
+    ...(interruption ? { rc: 1, cls: 'failure' as const,
+      outputTail: `${dispatched.outputTail}\nExplicit interruption: ${interruption.state}; ${interruption.note}` } : {}),
+  };
+  if (result.inactivity?.group_absent === false || (workspace && !execution.stopped && !result.inactivity)) {
+    return { ...result, workspace_group_pending: true,
+      ...(result.cls === 'ok' ? { rc: 1, cls: 'failure' as const } : {}),
+      outputTail: result.outputTail + `\n${workspace ? 'Workspace' : 'Launch'} retained: session group absence is unproved.` };
+  }
   if (workspace && result.cls === 'ok') {
     try { completeTicketWorkspace(l, claimedTicket!, workspace, sessionEnv(l)); }
     catch { return { ...result, rc: 1, cls: 'failure', outputTail: result.outputTail + '\nWorkspace completion was not confirmed; inspect ownership before retrying.' }; }
@@ -160,7 +172,14 @@ export async function runSession(g: GlobalConfig, l: LoopConfig, iterationPrompt
   return result;
 }
 
-interface SessionExecution { env: NodeJS.ProcessEnv; stopped: boolean; interrupt?: InterruptTarget; }
+interface InactivityPolicy { runtime: Runtime; seconds: number; }
+interface SessionExecution {
+  toolFriction: Set<ToolFriction>;
+  env: NodeJS.ProcessEnv;
+  stopped: boolean;
+  interrupt?: InterruptTarget;
+  inactivity: InactivityPolicy;
+}
 
 const SESSION_OUTPUT_CAP = 128 * 1024 * 1024;
 
@@ -173,6 +192,7 @@ interface ChildOutput {
   overflow?: 'stdout' | 'stderr';
   pid?: number;
   timedOut?: boolean;
+  inactive?: boolean;
   groupStopped?: boolean;
 }
 
@@ -183,52 +203,61 @@ interface ChildOutput {
 export function spawnSession(
   command: string,
   args: string[],
-  opts: { cwd: string; env: NodeJS.ProcessEnv; input?: string; timeoutMs?: number; interrupt?: InterruptTarget },
+  opts: { cwd: string; env: NodeJS.ProcessEnv; input?: string; timeoutMs?: number; interrupt?: InterruptTarget; inactivity?: InactivityPolicy; toolFriction?: SessionExecution['toolFriction'] },
 ): Promise<ChildOutput> {
   return new Promise((resolve) => {
     const owner = opts.interrupt ? ownInterrupt(opts.interrupt) : undefined;
     const child = spawn(command, args, { cwd: opts.cwd, env: opts.env, stdio: ['pipe', 'pipe', 'pipe'], ...SESSION_GROUP });
-    let interruptTimer: ReturnType<typeof setTimeout> | undefined;
     let interruptError: string | undefined;
     let exited = false;
     child.once('exit', () => { exited = true; });
+    let termination: 'interrupt' | 'deadline' | 'inactivity' | 'overflow' | undefined;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    const signalGroup = (signal: NodeJS.Signals) => {
+      if (child.pid) { try { process.kill(-child.pid, signal); } catch { /* close and group probe establish outcome */ } }
+    };
+    const terminate = (why: NonNullable<typeof termination>, grace = 1000) => {
+      if (termination || !child.pid) return;
+      termination = why;
+      clearTimeout(idleTimer);
+      signalGroup('SIGTERM');
+      killTimer = setTimeout(() => {
+        signalGroup('SIGKILL');
+        // A descendant that escaped the process group may still hold a pipe.
+        // Do not let it prevent close after our own child is reaped.
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, grace);
+    };
     const interruptPoll = owner ? setInterval(() => {
-      if (exited || !child.pid || interruptError) return;
+      if (exited || !child.pid || interruptError || termination) return;
       try {
-        if (!owner.poll()) return;
-        process.kill(-child.pid, 'SIGTERM');
-        interruptTimer = setTimeout(() => {
-          // Never signal a recycled leader after this child has exited.
-          if (!exited) { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* close/receipt establishes outcome */ } }
-        }, 250);
+        if (owner.poll()) terminate('interrupt', 250);
       } catch (e) { interruptError = String(e); }
     }, 50) : undefined;
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    // An optional wall-clock deadline (Claude API sessions): TERM the whole
-    // session group, then KILL it a second later if it ignores TERM.
-    let timedOut = false;
-    let killTimer: ReturnType<typeof setTimeout> | undefined;
-    const timer = opts.timeoutMs === undefined ? undefined : setTimeout(() => {
-      timedOut = true;
-      try { process.kill(-child.pid!, 'SIGTERM'); } catch { /* exited */ }
-      killTimer = setTimeout(() => {
-        try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* exited */ }
-      }, 1000);
-    }, opts.timeoutMs);
+    // The API's absolute deadline cannot be extended by activity.
+    const timer = opts.timeoutMs === undefined ? undefined : setTimeout(() => terminate('deadline'), opts.timeoutMs);
+    const inactivity = opts.inactivity;
+    if (inactivity) idleTimer = setTimeout(() => terminate('inactivity'), inactivity.seconds * 1000);
+    const activity = inactivity && sessionActivity(inactivity.runtime, () => {
+      if (!termination) idleTimer?.refresh();
+    }, opts.toolFriction && ((cause) => opts.toolFriction!.add(cause)));
     let outBytes = 0;
     let errBytes = 0;
     let overflow: ChildOutput['overflow'];
     let launchError: NodeJS.ErrnoException | undefined;
     const retain = (which: 'stdout' | 'stderr', chunk: Buffer) => {
-      if (overflow) return;
+      if (overflow || termination === 'inactivity') return;
       const next = (which === 'stdout' ? outBytes : errBytes) + chunk.length;
       if (next > SESSION_OUTPUT_CAP) {
         overflow = which;
-        try { process.kill(-child.pid!, 'SIGTERM'); } catch { /* already gone */ }
+        terminate('overflow');
         return;
       }
-      if (which === 'stdout') { outBytes = next; out.push(chunk); } else { errBytes = next; err.push(chunk); }
+      if (which === 'stdout') { outBytes = next; out.push(chunk); activity?.(chunk); } else { errBytes = next; err.push(chunk); }
     };
     child.stdout.on('data', (b: Buffer) => retain('stdout', b));
     child.stderr.on('data', (b: Buffer) => retain('stderr', b));
@@ -236,21 +265,33 @@ export function spawnSession(
     child.on('close', (status, signal) => {
       clearTimeout(timer);
       clearTimeout(killTimer);
-      clearTimeout(interruptTimer);
+      clearTimeout(idleTimer);
       clearInterval(interruptPoll);
-      const groupStopped = owner ? endSessionGroup(child.pid) : undefined;
+      const groupStopped = owner || termination === 'inactivity' ? endSessionGroup(child.pid) : undefined;
       if (owner) {
         try { owner.finish(groupStopped === true && !interruptError); }
         catch { /* no receipt is an honest timeout, never confirmation */ }
       }
       resolve({
-        status, signal, overflow, timedOut, error: launchError, pid: child.pid, groupStopped,
+        status, signal, overflow, timedOut: termination === 'deadline', inactive: termination === 'inactivity',
+        error: launchError, pid: child.pid, groupStopped,
         stdout: Buffer.concat(out).toString('utf8'),
         stderr: Buffer.concat(err).toString('utf8'),
       });
     });
-    if (opts.input !== undefined) child.stdin.end(opts.input); else child.stdin.end();
+    child.stdin.on('error', () => { /* child exit is reported by close */ });
+    child.stdin.end(opts.input);
   });
+}
+
+function inactivityResult(execution: SessionExecution, groupAbsent: boolean, extra: Partial<SessionResult> = {}): SessionResult {
+  const limit_seconds = execution.inactivity.seconds;
+  return {
+    rc: 1, cls: 'failure',
+    outputTail: `No model or tool event for ${limit_seconds}s. Session process group ${groupAbsent ? 'terminated' : 'absence unproved'}.`,
+    ...extra,
+    inactivity: { limit_seconds, group_absent: groupAbsent },
+  };
 }
 
 // Sessions get exactly the roster's MCP surface: Helm (with this loop's actor
@@ -526,7 +567,7 @@ async function runClaude(g: GlobalConfig, l: LoopConfig, prompt: string, model: 
         '--append-system-prompt-file', systemFile,
         '--strict-mcp-config', '--mcp-config', mcpConfig,
         '--dangerously-skip-permissions',
-        '--output-format', 'json',
+        '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
         ...extraArgs,
       ], groupFile);
     if (deadline !== undefined && deadline <= Date.now()) return { rc: 78, cls: 'apparatus', outputTail: 'Claude API session deadline has passed' };
@@ -537,11 +578,18 @@ async function runClaude(g: GlobalConfig, l: LoopConfig, prompt: string, model: 
     }
     // Receipt validation may take time; never dispatch past the absolute window.
     if (deadline !== undefined && deadline <= Date.now()) return { rc: 78, cls: 'apparatus', outputTail: 'Claude API session deadline has passed; any reservation remains held' };
-    const res = await spawnSession(command, args, { cwd: l.cwd, env: execution.env, interrupt: execution.interrupt, timeoutMs: deadline === undefined ? undefined : deadline - Date.now() });
+    const res = await spawnSession(command, args, { cwd: l.cwd, env: execution.env, interrupt: execution.interrupt, inactivity: execution.inactivity, toolFriction: execution.toolFriction, timeoutMs: deadline === undefined ? undefined : deadline - Date.now() });
     const groupStopped = res.groupStopped ?? endSessionGroup(res.pid);
     execution.stopped = groupStopped && !res.signal && !res.timedOut && !res.overflow;
     res.stdout = redact(res.stdout);
     res.stderr = redact(res.stderr);
+    const { result: final, sessionId } = parseClaudeEvents(res.stdout);
+    if (res.inactive) {
+      logTokens(l, model, undefined, undefined, 'claude', startedAt);
+      const failure = inactivityResult(execution, groupStopped, { provider_session_id: sessionId });
+      return admission ? { ...failure, rc: 78, cls: 'apparatus',
+        outputTail: failure.outputTail + ' Claude API usage is unknown and the reservation is held for reconciliation.' } : failure;
+    }
     if (res.timedOut) {
       logTokens(l, model, undefined, undefined, 'claude', startedAt);
       const interrupted = interruptedBy(res);
@@ -562,26 +610,19 @@ async function runClaude(g: GlobalConfig, l: LoopConfig, prompt: string, model: 
         : `claude CLI not runnable: ${claudeUnrunnable}`,
     };
     if (res.overflow) return { rc: 78, cls: 'apparatus', outputTail: `claude output resource limit: ${res.overflow} exceeded ${SESSION_OUTPUT_CAP} bytes` };
-    const stdout = res.stdout ?? '';
     if (admission) {
       try {
-        const receipt = JSON.parse(stdout);
+        const receipt = final;
         if (res.signal || typeof receipt?.total_cost_usd !== 'number' || !Number.isFinite(receipt.total_cost_usd) || receipt.total_cost_usd < 0) throw new Error('unknown usage');
         settleApiRun(admission, receipt.total_cost_usd);
       } catch {
         return { rc: 78, cls: 'apparatus', outputTail: 'Claude API usage receipt missing, invalid or not durably settled; reservation retained for reconciliation' };
       }
     }
-    let tokens: number | undefined, cost: number | undefined, tail = stdout, providerSessionId: string | undefined;
-    try {
-      const j = JSON.parse(stdout) as Record<string, never> & {
-        session_id?: string;
-        api_error_status?: number;
-        usage?: { input_tokens?: number; output_tokens?: number };
-        total_cost_usd?: number;
-        result?: string;
-      };
-      providerSessionId = j.session_id;
+    let tokens: number | undefined, cost: number | undefined, tail = '';
+    const providerSessionId = final?.session_id ?? sessionId;
+    if (final) {
+      const j = final;
       // Transient-API detection: a 429 (usage window exhausted) or 529
       // (overloaded) is a park-and-retry condition, never a failure.
       if (j.api_error_status === 429 || j.api_error_status === 529) {
@@ -599,22 +640,22 @@ async function runClaude(g: GlobalConfig, l: LoopConfig, prompt: string, model: 
       }
       tokens = (j.usage?.input_tokens ?? 0) + (j.usage?.output_tokens ?? 0);
       cost = j.total_cost_usd;
-      tail = j.result ?? stdout;
+      tail = j.result ?? (Array.isArray(j.errors) ? j.errors.filter((e) => typeof e === 'string').join('\n') : '');
       // claude can exit 0 with is_error:true (e.g. auth failure) — never let
       // that pass as a clean iteration.
-      if ((j as { is_error?: boolean }).is_error && res.status === 0) {
+      if (j.is_error && res.status === 0) {
         logTokens(l, model, tokens, cost, 'claude', startedAt);
         return { rc: 1, cls: 'failure', tokens, cost_usd: cost, outputTail: tail.slice(-4000), provider_session_id: providerSessionId };
       }
-    } catch (e) {
-      logTokens(l, model, tokens, cost, 'claude', startedAt);
-      // `--output-format json` writes only at exit, so a session group ended
-      // mid-turn leaves no JSON. It started and may have done work, so like
+    } else {
+      logTokens(l, model, undefined, undefined, 'claude', startedAt);
+      // A session interrupted mid-turn may have streamed activity but no
+      // final result. It started and may have done work, so like
       // the deadline kill (H-1773) it is a failure under the retry cap, never
       // an apparatus fault that blocks the loop and says it never started (H-2071).
       const interrupted = interruptedBy(res);
-      if (interrupted) return { rc: 1, cls: 'failure', outputTail: `claude session interrupted by ${interrupted} before it wrote its result; it may already have done work\n${`${stdout}\n${res.stderr ?? ''}`.slice(-3500)}` };
-      return { rc: 78, cls: 'apparatus', outputTail: `claude returned malformed or truncated JSON: ${String(e).slice(0, 500)}\n${stdout.slice(-3500)}` };
+      if (interrupted) return { rc: 1, cls: 'failure', provider_session_id: providerSessionId, outputTail: `claude session interrupted by ${interrupted} before its final result; it may already have done work\n${res.stderr.slice(-3500)}` };
+      return { rc: 78, cls: 'apparatus', provider_session_id: providerSessionId, outputTail: `claude returned no valid final stream result\n${res.stderr.slice(-3500)}` };
     }
     logTokens(l, model, tokens, cost, 'claude', startedAt);
     const rc = res.status ?? 1;
@@ -622,6 +663,27 @@ async function runClaude(g: GlobalConfig, l: LoopConfig, prompt: string, model: 
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+interface ClaudeResult {
+  session_id?: string;
+  api_error_status?: number;
+  usage?: { input_tokens?: number; output_tokens?: number };
+  total_cost_usd?: number;
+  result?: string;
+  is_error?: boolean;
+  errors?: string[];
+}
+
+export function parseClaudeEvents(stdout: string): { result?: ClaudeResult; sessionId?: string } {
+  let result: ClaudeResult | undefined;
+  let sessionId: string | undefined;
+  for (const line of stdout.split('\n')) {
+    const event = wireObject(line);
+    if (event?.type === 'system' && event.subtype === 'init' && typeof event.session_id === 'string') sessionId = event.session_id;
+    if (event?.type === 'result') result = event as ClaudeResult;
+  }
+  return { result, sessionId };
 }
 
 // What one codex exec --json run said, reduced to what rev needs. Pure, so the
@@ -638,10 +700,8 @@ export interface CodexRun {
 export function parseCodexEvents(stdout: string): CodexRun {
   const run: CodexRun = { tail: '', turnCompleted: false, malformedEvents: 0 };
   for (const line of stdout.split('\n')) {
-    let e: Record<string, unknown>;
-    try {
-      e = JSON.parse(line) as Record<string, unknown>;
-    } catch {
+    const e = wireObject(line);
+    if (!e) {
       if (line.trimStart().startsWith('{')) run.malformedEvents++;
       continue;
     }
@@ -726,6 +786,8 @@ async function runCodex(g: GlobalConfig, l: LoopConfig, prompt: string, model: s
       cwd: l.cwd,
       env: execution.env,
       interrupt: execution.interrupt,
+      inactivity: execution.inactivity,
+      toolFriction: execution.toolFriction,
       input: `${systemPrompt(l)}${ITERATION_PROMPT_SEAM}${prompt}`,
     },
   );
@@ -745,6 +807,7 @@ async function runCodex(g: GlobalConfig, l: LoopConfig, prompt: string, model: s
   const cost = run.usage ? notionalCost(run.usage, choice?.prices?.[model]) : undefined;
   logTokens(l, model, tokens, cost, 'codex', startedAt);
   recordCodexUsage(run.threadId); // freshest cap standing, straight off this run's rollout
+  if (res.inactive) return inactivityResult(execution, groupStopped, { tokens, cost_usd: cost, provider_session_id: run.threadId });
 
   // Transient detection: codex reports limits as failure text, not a status
   // field — keep the message whole for limitDecide (the H-402 rule).
@@ -775,10 +838,12 @@ async function runMock(l: LoopConfig, prompt: string, model: string, generation:
   const res = await spawnSession(...sessionArgv('bash', ['-c', l.mock_cmd], groupFile), {
     cwd: l.cwd,
     interrupt: execution.interrupt,
+    inactivity: execution.inactivity,
     env: { ...execution.env, REV_PROMPT: prompt, REV_MODEL: model, HELMO_ACTOR: JSON.stringify(loopActor(l, model, undefined, generation)) },
   });
   const groupStopped = res.groupStopped ?? endSessionGroup(res.pid);
   execution.stopped = groupStopped && !res.signal && !res.timedOut && !res.overflow;
+  if (res.inactive) return inactivityResult(execution, groupStopped);
   const rc = res.status ?? 1;
   const cls = rc === 0 ? 'ok' : rc === 75 ? 'transient' : rc === 78 ? 'apparatus' : 'failure';
   // Mock sessions can report usage the way real runtimes do, so the metering

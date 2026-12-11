@@ -197,6 +197,22 @@ npm install
 
 A clean clone, which is the documented install path, is unaffected.
 
+## Roadmap can queue a go for a named lane
+
+`roadmap_set_ship_next` without `lane` still records a manual go as
+`Planned`. With `lane`, it records `Ready` in the principal's go-ahead
+order. The roadmap list adds `ready_queue` (ordered project IDs and lanes).
+Its `ship_next` and the go response's `ship_next_count` still mean
+`Planned` plus `Active`. Only `Active` counts toward the crowding warning.
+The legacy lowercase `ready` still reads as a shaped `Proposed` idea, not
+a commitment.
+
+Runtime dispatch turns `Ready` into `Planned` and files a compose
+assignment for the configured lead. The lead marks the project `Active`
+after filing build tickets. Consumers of roadmap statuses and event
+replay need a release that knows `Ready` and `ready_dispatched` before
+the first lane go. No existing item is converted or dispatched on upgrade.
+
 ## A ticket's history is now a page, not the whole log
 
 `helmo_get_ticket` with `format: "history"`, `helmo work get --history`, and

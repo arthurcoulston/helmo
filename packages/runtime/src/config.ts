@@ -18,9 +18,13 @@ export function revHome(): string {
 // can outwait it; launchd clamps ExitTimeOut at 60 seconds, so its bootout is a
 // hard path and detached sessions are the safety boundary (H-877).
 export const DEFAULT_DRAIN_GRACE_SECONDS = 600;
+export const DEFAULT_SESSION_INACTIVITY_SECONDS = 1800;
 
 const GLOBAL_DEFAULTS = {
   poll_seconds: 60,
+  watch_outage_seconds: 1500,
+  watch_idle_seconds: 600,
+  session_inactivity_seconds: DEFAULT_SESSION_INACTIVITY_SECONDS,
   iteration_ceiling: 2000,
   fail_cap: 2,
   limit_wait_seconds: 900,
@@ -303,6 +307,18 @@ export function loadRoster(): Roster {
     const owned = pool.filter((p) => p.seat === loop.seat && p.tickets).flatMap((p) => p.tickets!);
     if (owned.length) loop.exclude_tickets = owned;
     if (pool.some((p) => p.seat === loop.seat && p.lane)) loop.lane_null = true;
+  }
+  for (const key of ['watch_outage_seconds', 'watch_idle_seconds'] as const) {
+    if (!Number.isSafeInteger(global[key]) || global[key] < 1) throw new Error(`[global] ${key} must be a positive integer.`);
+  }
+  if (!Number.isSafeInteger(global.limit_wait_seconds) || global.limit_wait_seconds < 1)
+    throw new Error('[global] limit_wait_seconds must be a positive integer.');
+  if (!Number.isSafeInteger(global.limit_cap) || global.limit_cap < 0)
+    throw new Error('[global] limit_cap must be a non-negative integer.');
+  // Node timers above 2^31-1 ms fire almost immediately, not after the requested wait.
+  if (!Number.isSafeInteger(global.session_inactivity_seconds) || global.session_inactivity_seconds < 1
+      || global.session_inactivity_seconds > 2_147_483) {
+    throw new Error('[global] session_inactivity_seconds must be an integer from 1 to 2147483.');
   }
   if (global.lead_seat !== undefined) {
     const leads = Object.values(loops).filter((loop) => (loop.seat ?? loop.name) === global.lead_seat);

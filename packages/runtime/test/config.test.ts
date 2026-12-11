@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -348,4 +348,24 @@ describe('capacity roster keys (H-185)', () => {
     expect(loadRoster().global.anomaly_rate_multiple).toBe(4);
     expect(loadRoster().global.shared_reserve_percent).toBe(0);
   });
+});
+
+
+it('defaults the inactivity window and rejects values that Node cannot schedule safely', () => {
+  const home = mkdtempSync(join(tmpdir(), 'rev-cfg-'));
+  const file = join(home, 'roster.toml');
+  const global = '[global]\nhelmo_cli = "x"\nhelmo_mcp_server = "y"\n';
+  vi.stubEnv('REV_HOME', home);
+  try {
+    writeFileSync(file, global);
+    expect(loadRoster().global.session_inactivity_seconds).toBe(1800);
+    writeFileSync(file, global + 'session_inactivity_seconds = 9\n');
+    expect(loadRoster().global.session_inactivity_seconds).toBe(9);
+    for (const bad of ['0', '-1', '1.5', '"1800"', '2147484']) {
+      writeFileSync(file, global + `session_inactivity_seconds = ${bad}\n`);
+      expect(() => loadRoster()).toThrow(/session_inactivity_seconds/);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

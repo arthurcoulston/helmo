@@ -16,7 +16,7 @@ import { selectRun } from './routing.js';
 import { eligibleSeatBacklog, inspectMissingClaim, reconcileEndedClaim, reconcileMissingClaim, selfTriageWork, unavailableSeatWork, unservedLaneWork } from './helm.js';
 import { missingClaimEvidence, type MissingClaimRequest } from './missing-claim.js';
 import { runLoop } from './loop.js';
-import { serviceFile, serviceInstall, serviceStart, serviceStatusLine, serviceUninstall, stalePinnedService } from './service.js';
+import { serviceFile, serviceInstall, serviceStart, serviceStatusLine, serviceUninstall, serviceWatchInstall, serviceWatchUninstall, stalePinnedService } from './service.js';
 import { assertInstallation, requireTarget, target, targetLine } from './install.js';
 import { planLines, removalPlan, removeInstallation } from './remove.js';
 import { ReleaseError, describe as describeRelease, migrationLine, readSelection, rollback, selectionFile, upgrade } from './release.js';
@@ -41,6 +41,7 @@ import { latestSettledLaunch, pathProviders, pathRuntimes } from './context-cove
 import { compareReceipts, pruneBlobs, readReceipt, startupReading } from './startup-context.js';
 import { cliError, ticketHistory } from './helm.js';
 import { recordStallEpisodes } from './stalled-work.js';
+import { watchTick } from './fleet-monitor.js';
 import { requestRuntimeRecovery, type RuntimeRecoveryRequest } from './runtime-recovery.js';
 import { endedClaimEvidence, type EndedClaimRequest } from './ended-claim.js';
 
@@ -171,7 +172,7 @@ const COMMAND_HELP: Record<string, string> = {
   'reconcile-missing-claim': `usage: ${commandName} reconcile-missing-claim --worker <exact worker> --record <JSON file> --installation <name>`,
   'reconcile-ended-claim': `usage: ${commandName} reconcile-ended-claim --worker <exact worker> --record <JSON file> --installation <name>`,
   reload: `usage: ${commandName} reload <loop|role> [--worker]`,
-  service: `usage: ${commandName} service <install|uninstall|start|status>`,
+  service: `usage: ${commandName} service <install|uninstall|start|status|watch-install|watch-uninstall>`,
   install: `usage: ${commandName} install remove [--confirm]`,
   release: `usage: ${commandName} release <status | upgrade <release directory> | rollback | activate> [--ticket <id>]`,
   redeploy: `usage: ${commandName} redeploy [--ticket <id>] [--reason "<why>"]`,
@@ -936,7 +937,7 @@ switch (cmd) {
     console.log('\nSTATE: RUNNING=iteration in flight  IDLE=waiting on wake cursor  PARKED=held via PACE');
     console.log('       SEAT_HELD=standing down for another live session in this seat');
     console.log('       WEDGED=alive but cannot reach Helm — drawing no work; see the loop trace');
-    console.log('       LIMIT=waiting out a transient condition  BLOCKED=needs a human (see Helm queue)');
+    console.log('       LIMIT=waiting out a transient condition  BLOCKED=restore needed (see Work queue)');
     console.log('       BACKOFF=crashed, supervisor retrying  STOP/HOLD=deliberate halts');
     console.log('       UNKNOWN=process inspection unavailable; marker remains occupied, so no duplicate starts');
     console.log('       CRASHED=process gone, marker stale  halted=not started');
@@ -975,9 +976,16 @@ switch (cmd) {
   case 'resume': {
     const names = controlArg();
     const name = controlArgs[0]!;
+    const restore = rest.includes('--restore');
+    if (restore && (!rest.includes('--worker') || names.length !== 1)) {
+      throw new Error('--restore requires one exact --worker target.');
+    }
     console.log(targetLine(requireTarget(`resume '${name}'`)));
     for (const n of names) {
-      sClear(n, 'STOP', 'HOLD', 'BLOCKED');
+      if (restore && (sHas(n, 'STOP') || sHas(n, 'HOLD'))) {
+        throw new Error(`Worker '${n}' has a separate STOP or HOLD. Restore leaves that control in place.`);
+      }
+      if (restore) sClear(n, 'BLOCKED'); else sClear(n, 'STOP', 'HOLD', 'BLOCKED');
       for (const stale of ['BLOCKED.json', '.auto_release.json']) {
         try { unlinkSync(join(stateDir(n), stale)); } catch { /* absent */ }
       }
@@ -985,7 +993,7 @@ switch (cmd) {
       // retry budget back. Carrying the streak over made resume a single retry
       // that re-blocked in seconds and filed a duplicate escalation.
       streakReset(n, 'fail', 'limit');
-      logEvent(n, cliActor().label, 'STOP/HOLD/BLOCKED cleared; fail/limit streaks reset');
+      logEvent(n, cliActor().label, restore ? 'BLOCKED cleared; fail/limit streaks reset' : 'STOP/HOLD/BLOCKED cleared; fail/limit streaks reset');
     }
     const sup = pidAlive('supervisor');
     console.log(
@@ -1082,6 +1090,11 @@ switch (cmd) {
     );
     break;
   }
+  case 'watch': {
+    const installation = requireTarget('observe fleet');
+    watchTick(g, Object.values(loops), installation.label, boundToLaunch);
+    break;
+  }
   case 'service': {
     const verb = rest[0];
     // A refusal here is the ordinary answer, not a crash: it is how one
@@ -1102,9 +1115,15 @@ switch (cmd) {
       console.log(serviceStatusLine());
       break;
     }
-    const act = { install: serviceInstall, uninstall: serviceUninstall, start: serviceStart }[verb ?? ''];
+    const act = { install: () => serviceInstall(Boolean(g.lead_seat)), uninstall: serviceUninstall, start: serviceStart,
+      'watch-install': () => {
+        if (!g.lead_seat) throw new Error('Set [global] lead_seat in roster.toml first.');
+        serviceWatchInstall();
+      },
+      'watch-uninstall': serviceWatchUninstall,
+    }[verb ?? ''];
     if (!act) {
-      console.error(`usage: ${commandName} service <install|uninstall|start|status>  (stop the machine with: ${runCommand} stop)`);
+      console.error(`usage: ${commandName} service <install|uninstall|start|status|watch-install|watch-uninstall>  (stop the machine with: ${runCommand} stop)`);
       process.exit(1);
     }
     console.log(targetLine(requireTarget(`${commandName} service ${verb}`)));
@@ -1191,6 +1210,7 @@ switch (cmd) {
         const sup = pidAlive('supervisor');
         if (!sup) throw new ReleaseError(`no supervisor is running; use '${runCommand} service start' and verify it before activating a later selection`);
         if (readRedeploy()) throw new ReleaseError('a supervisor redeploy is already pending; wait for it to land before activating a release');
+        if (g.lead_seat) serviceWatchInstall();
         const record = beginActivation(deploymentFile(file), selection, target('unchecked').label);
         requestRedeploy({
           by: cliActor().label,
@@ -1406,6 +1426,7 @@ switch (cmd) {
   stop <loop|role>         set STOP — clean halt after the in-flight iteration; a pooled
                            role reaches every worker of its seat, --worker only that loop
   resume <loop|role>       clear STOP/HOLD/BLOCKED; a running supervisor picks the loop back up
+                           --worker --restore clears only BLOCKED, never STOP or HOLD
   recover-runtime <worker> queue one exact runtime-trip recovery for the supervisor; preserves independent controls
   inspect-missing-claim|reconcile-missing-claim --worker <exact worker> --record <JSON file> --installation <name>
                            reopen one ticket stranded by the pre-fix same-owner checkpoint
@@ -1418,7 +1439,7 @@ switch (cmd) {
   routing                  preview working-model choices from current usage (no runs)
   status [--json]          supervisor + every loop's state at a glance; --json adds seat and claim scope
   session-spec <seat>      the composed session as JSON (model, cwd, skills, MCP, env) — reads nothing else
-  service <verb>           install|uninstall|start|status — survive reboots (launchd/systemd)
+  service <verb>           install|uninstall|start|status|watch-install|watch-uninstall (launchd/systemd)
   install remove           delete this installation's records, controls and selection (no undo; --confirm)
   release <verb>           status|upgrade <dir>|rollback|activate [--ticket <id>] — select, then activate with a bounded drain
   redeploy [--ticket <id>] [--reason "<why>"]

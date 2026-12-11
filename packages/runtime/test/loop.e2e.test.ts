@@ -2364,9 +2364,10 @@ mock_cmd = "exit 1"
     expect(out).toContain('BLOCKED');
 
     expect(existsSync(join(e.home, 'state', 'bad-loop', 'BLOCKED'))).toBe(true);
-    // The escalation is a real awaiting_human ticket, filed by the rev actor.
-    const q = helm(e, ['list', '--status', 'awaiting_human']) as { tickets: { title: string }[] };
-    expect(q.tickets.some((t) => t.title.includes("Loop 'bad-loop'"))).toBe(true);
+    // With no lead or available peer, recovery stays in the team's queue.
+    const q = helm(e, ['list', '--status', 'open']) as { tickets: { title: string }[] };
+    expect(q.tickets.some((t) => t.title === "Restore halted worker 'bad-loop'")).toBe(true);
+    expect((helm(e, ['list', '--status', 'awaiting_human']) as { tickets: unknown[] }).tickets).toHaveLength(0);
   });
 
   it('resume restores the retry budget; a re-block does not file a duplicate escalation (H-401)', () => {
@@ -2391,8 +2392,8 @@ mock_cmd = "exit 1"
 
     const out = rev(e, ['run', 'bad-loop', '--count', '5']);
     expect(out).toContain('already open; not filing another');
-    const escalations = (helm(e, ['list', '--status', 'awaiting_human']) as { tickets: { title: string }[] }).tickets
-      .filter((t) => t.title.includes("Loop 'bad-loop'"));
+    const escalations = (helm(e, ['list', '--status', 'open']) as { tickets: { title: string }[] }).tickets
+      .filter((t) => t.title === "Restore halted worker 'bad-loop'");
     expect(escalations.length).toBe(1);
   });
 

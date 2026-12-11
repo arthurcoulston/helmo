@@ -482,7 +482,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         && Boolean(w.roadmap_dispatch_to?.includes(seatName(l)));
       const idleAt = parseInt(sGet(l.name, 'IDLE_AT') ?? '', 10) || 0;
       const workspaceRetryDue = [...workspaceDeferred.values()].some((due) => performance.now() >= due);
-      if (w.initiative_review_ready || ((wake || claimRetryDue || workspaceRetryDue || roadmapWake) && (roadmapWake || l.workstream !== '*' || restartPoll || l.idle_floor_s <= 0 || Date.now() - idleAt >= l.idle_floor_s * 1000))) {
+      if (w.initiative_review_ready || ((wake || claimRetryDue || workspaceRetryDue || roadmapWake || w.meeting_ready) && (roadmapWake || w.meeting_ready || l.workstream !== '*' || restartPoll || l.idle_floor_s <= 0 || Date.now() - idleAt >= l.idle_floor_s * 1000)) {
         // Work polls can take time. A halt written during the poll wins
         // without clearing the cursor or consuming the retry.
         if (HALTS.some((s) => sHas(l.name, s)) || sValue(l.name, 'PACE') === 'park') continue;
@@ -684,6 +684,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     // told the ticket rather than choosing one, because a sibling worker on
     // the same seat is reading the same queue.
     let claimedTicket: string | null = null;
+    let meetingHandoff: string | undefined;
     let resumedClaim = false;
     if (poolWorker(l)) {
       let claim: LaunchClaim | null = null;
@@ -737,6 +738,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
           else recordLaunchClaim(l.name, claimLaunchId, claim.ticketId!);
           journaledLaunchId = claimLaunchId;
           claimedTicket = claim.ticketId;
+          meetingHandoff = claim.meetingHandoff;
           resumedClaim = claim.resumed === true;
           admission = { ...admission, act: 'launch', how: 'admitted', reason: claim.reason, ticketId: claim.ticketId, admissionId, workflowAttemptId: claim.workflowAttemptId, launchId: claim.admissionLaunchId ?? claimLaunchId };
           logEvent(l.name, 'launch-claimed', claim.reason);
@@ -850,6 +852,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
     const draw = claimedTicket
       ? claimedWorkPrompt({ ticket: claimedTicket, worker: seatId(l), seat: seatName(l), cwd: l.cwd,
           resumed: resumedClaim, workflowBound: !!(admission.admissionId || admission.workflowAttemptId) })
+          + (meetingHandoff ? 'Recorded attended-meeting handoff for this assignment: ' + JSON.stringify(meetingHandoff) + '\n' : '')
       : l.workstream === '*'
         // A bounded, time-ordered survey replaces
         // the open-ended "survey fresh activity", which list_tickets could only

@@ -26,6 +26,14 @@ export const LOOP_CAPABILITY_VERSION = 'loop-capabilities/1';
  *  advertising a withholding that does not happen. */
 export const UNATTENDED_WITHHELD = [
   {
+    tool: 'helmo_meeting_start',
+    because: 'only an attended session can mark the work it is deciding with the principal',
+  },
+  {
+    tool: 'helmo_meeting_close',
+    because: 'only the attended session that opened a mark can close it with a handoff',
+  },
+  {
     tool: 'helmo_answer_ticket',
     because: "an answer is the human's decision, and nothing downstream can tell an agent's from his (H-3591, H-3612)",
   },

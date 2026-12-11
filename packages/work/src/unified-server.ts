@@ -27,7 +27,8 @@ const workActor: Actor | null = process.env['HELMO_ACTOR'] ? JSON.parse(process.
 const roadmapJson = process.env['ROADMAP_ACTOR'] ?? process.env['HELMO_ACTOR'];
 const roadmapActor: RoadmapActor | null = roadmapJson ? JSON.parse(roadmapJson) as RoadmapActor : null;
 const workStore = prepareServer(workInstall, () => new Store(workInstall.db, workInstall, workActor));
-const roadmapStore = prepareServer(roadmapInstall, () => new RoadmapStore(roadmapInstall.db, roadmapInstall));
+const roadmapStore = prepareServer(roadmapInstall, () => new RoadmapStore(roadmapInstall.db, roadmapInstall,
+  (seat, project) => workStore.projectInMeeting(seat, project)));
 // The installation's roadmap leader (H-2073), honoured only for this server's
 // own pinned actor.
 roadmapStore.pinLeader(process.env['ROADMAP_LEADER'], roadmapActor);

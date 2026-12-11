@@ -9,7 +9,7 @@ import { installationRef, requireInstallation } from './install.js';
 import { localRecordRef } from './reference.js';
 import type { IncidentPatch } from './incidents.js';
 import type { RecordedValue } from './issues.js';
-import { Store, type ReleaseHandoffInput } from './store.js';
+import { Store, revLoopIteration, type ReleaseHandoffInput } from './store.js';
 import { Actor, DepType, HelmoError, writingActor } from './types.js';
 
 const args = process.argv.slice(2);
@@ -148,6 +148,19 @@ try {
   // to the usage text below.
   if (cmd && COMMAND_FLAGS[cmd]) checkKnownFlags(cmd);
   switch (cmd) {
+    case 'meeting-start':
+      out(store.startMeeting(actor(), {
+        projects: flag('projects')?.split(','),
+        tickets: flag('tickets')?.split(',').map((id) => ticketRefOpt(id)!),
+        topic: flag('topic'),
+      }, flag('seconds') === undefined ? undefined : Number(flag('seconds'))));
+      break;
+    case 'meeting-close':
+      out(store.closeMeeting(actor(), req('meeting'), req('handoff')));
+      break;
+    case 'meeting-check':
+      out({ held: store.projectInMeeting(req('seat'), req('project')) });
+      break;
     case 'wake-check': {
       // The harness idle poll: one call answers "should this loop wake, and at
       // what cursor should it re-idle." Zero tokens, and read-only in what it
@@ -159,7 +172,9 @@ try {
       // Neither keeps the whole queue, for seats that do not claim by lane.
       const lane = flag('lane');
       if (lane !== undefined && has('no-lane')) throw new HelmoError('Pass --lane or --no-lane, not both.');
-      out(store.wakeCheck(since, flag('workstream'), flag('assignee'), has('no-lane') ? null : lane, flag('initiative-review-lead')));
+      const reader = actorSafe();
+      out(store.wakeCheck(since, flag('workstream'), flag('assignee'), has('no-lane') ? null : lane,
+        revLoopIteration(reader) ? reader?.name : undefined, flag('initiative-review-lead')));
       break;
     }
     case 'seat-check': {
@@ -337,7 +352,8 @@ try {
       break;
     }
     case 'list': {
-      const caller = actorSafe()?.name;
+      const reader = actorSafe();
+      const caller = reader?.name;
       const ready = has('ready') ? true : undefined;
       const tickets = store.listTickets({
         ready,
@@ -351,6 +367,7 @@ try {
         exclude_ids: flag('exclude-tickets')?.split(',').map(ticketRefOpt) as string[] | undefined,
         launchable: ready && has('launchable'),
         caller,
+        meeting_seat: revLoopIteration(reader) ? caller : undefined,
         projects: ready ? store.deliveryProjectsFor(actorSafe()) : undefined,
         limit: Number(flag('limit') ?? 20),
       });
@@ -784,6 +801,9 @@ try {
       console.error(`usage: helmo-cli <command> [flags]
   wake-check     --workstream W --assignee A --since-seq N [--lane L | --no-lane]
                  [--initiative-review-lead A] (read-only harness poll; a lane narrows it to what launch-claim with that lane could take)
+  meeting-start  [--projects R-1,R-2] [--tickets H-1,H-2] [--topic SLUG] [--seconds N]
+  meeting-close  --meeting ID --handoff NOTE
+  meeting-check  --seat A --project R-1                       (is this initiative marked for the seat?)
   seat-check     --assignee A                                  (in_progress holds in a name + claiming actor; rev's same-seat guard)
   leader         [--actor-name A | --off]                      (report, name or clear the installation leader, whose own filings skip self-triage)
   self-triage    [--on | --off]                                (report or set the installation's self-triage rule; on by default)

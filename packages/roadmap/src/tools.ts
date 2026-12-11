@@ -5,7 +5,7 @@ import { Actor, ACTOR_KINDS, DEP_TYPES, EFFORT_SIZES, HEALTH, HORIZONS, Project,
 import { running } from './build.js';
 import { Installation } from './install.js';
 import { localRecordRef, qualifiedRecordRef } from './reference.js';
-import { HELMO_VERSION } from '@helmo/core';
+import { HELMO_VERSION, isLoopSession } from '@helmo/core';
 
 // Single source of truth for the MCP tool surface, Helmo-style: tool
 // descriptions are guidance-as-deployed. Edit them here and only here.
@@ -75,7 +75,16 @@ export function buildServer(
   install?: Installation,
   server = new McpServer({ name: 'helmo-roadmap', version: HELMO_VERSION }, { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS }),
 ): McpServer {
-  const resolveActor = (override?: Actor): Actor => override ?? envActor ?? ({} as Actor);
+  const resolveActor = (override?: Actor): Actor => {
+    if (isLoopSession(envActor?.session)) {
+      if ((override?.name !== undefined && override.name !== envActor!.name) ||
+          (override?.session !== undefined && override.session !== envActor!.session)) {
+        throw new RoadmapError('supervised_identity_conflict: use the bound seat and session.');
+      }
+      return { ...envActor!, ...override, name: envActor!.name, session: envActor!.session };
+    }
+    return override ?? envActor ?? ({} as Actor);
+  };
   const identity = store.installationIdentity();
   // The installation references are minted from and checked against is the one
   // the STORE was opened as, not the one this call was handed: a surface that

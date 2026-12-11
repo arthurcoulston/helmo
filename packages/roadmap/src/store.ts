@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { boundNote, LatestProgress } from '@helmo/core';
+import { boundNote, isLoopSession, LatestProgress } from '@helmo/core';
 import {
   ACTOR_KINDS, Actor, ActorKind, AUTHORIZED, Bet, Citation, Claim, Dep, DepType, EFFORT_SIZES, Horizon, LEGACY_STATUSES, Objective,
   Health, OperatorDirection, Project, ProjectSnapshot, Ranked, Readiness, ReadinessBasis, ReadinessReview, ReadinessVerdict, RoadmapError, RoadmapEvent, SHIPPED, Status, STATUSES, statusReading, StoredStatus, TERMINAL, VALUE_LEVELS,
@@ -199,7 +199,7 @@ export class Store {
     return this.leader !== null && actor.kind === 'agent' && actor.name === this.leader;
   }
 
-  constructor(path: string, installation?: Installation) {
+  constructor(path: string, installation?: Installation, private readonly meetingHeld?: (seat: string, project: string) => boolean) {
     this.installation = installation;
     this.db = new Database(path);
     this.db.pragma('journal_mode = WAL');
@@ -506,10 +506,10 @@ export class Store {
   /** One reservation can be outstanding per lane. Replay a lost Work receipt
    * against the same go sequence instead of minting another compose ticket. */
   dispatchReady(lane: string, lead: string, slot: string | null,
-    compose: (id: string, seq: number) => string | null): { project: string; ticket: string } | null {
+    compose: (id: string, seq: number) => string | null, meetingHeld: (id: string) => boolean = () => false): { project: string; ticket: string } | null {
     if (!this.readyQueue(lane).length) return null;
     return this.db.transaction(() => {
-      const [next] = this.readyQueue(lane);
+      const next = this.readyQueue(lane).find(({ id }) => !meetingHeld(id));
       if (!next || this.blockedBy(next.id).length) return null;
       if (this.db.prepare(`
         SELECT 1 FROM events e JOIN projects p ON p.id = e.subject_id
@@ -1250,6 +1250,12 @@ export class Store {
 
   private append(ts: string, subjectId: string, type: string, actor: Actor, payload: Record<string, unknown>): void {
     this.assertInstallationForWrite();
+    if (this.meetingHeld && isLoopSession(actor.session)) {
+      const other = payload.to;
+      const marked = [subjectId, other].find((id): id is string =>
+        typeof id === 'string' && /^R-\d+$/.test(id) && this.meetingHeld!(actor.name, id));
+      if (marked) throw new RoadmapError('meeting_scope_held: this seat is deciding ' + marked + ' in a meeting. Nothing was written.');
+    }
     this.db
       .prepare('INSERT INTO events (ts, subject_id, event_type, actor, payload) VALUES (?, ?, ?, ?, ?)')
       .run(ts, subjectId, type, JSON.stringify(actor), JSON.stringify(payload));

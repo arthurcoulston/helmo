@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
-import { createHash } from 'node:crypto';
-import { boundNote } from '@helmo/core';
+import { createHash, randomUUID } from 'node:crypto';
+import { boundNote, isLoopSession, meetingMatches, type MeetingMark, type MeetingScope, type MeetingSubject } from '@helmo/core';
 import { acceptedRound, projectAcceptance, standingVerdicts } from './acceptance.js';
 import { authorReviewBasis, briefDigest, judgmentReason, reviewActivity } from './review-context.js';
 import type { ReviewActivityInput } from './types.js';
@@ -114,6 +114,7 @@ export type ReleaseHandoffInput = Omit<ReleaseHandoff, 'seq' | 'ts' | 'actor' | 
 
 export interface ListFilter {
   ready?: boolean;
+  meeting_seat?: string; // autonomous queue only; attended reads can see marked work
   launchable?: boolean; // observational check only, never records an admission
   caller?: string; // actor name, used by ready to include reservations
   all_assignees?: boolean; // complete ready reservations, independent of one caller
@@ -220,6 +221,10 @@ CREATE TABLE IF NOT EXISTS events (
   payload    TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_events_ticket ON events(ticket_id);
+CREATE INDEX IF NOT EXISTS idx_meetings_started ON events(json_extract(payload, '$.seat'), json_extract(payload, '$.expires_at'))
+  WHERE event_type = 'meeting_started';
+CREATE INDEX IF NOT EXISTS idx_meetings_released ON events(json_extract(payload, '$.seat'), seq)
+  WHERE event_type IN ('meeting_closed', 'meeting_expired');
 -- Index time-windowed activity readings independently of per-ticket history.
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 CREATE TABLE IF NOT EXISTS tickets (
@@ -459,7 +464,7 @@ function supervised(actor: Actor): boolean {
  *  would be refused — asks the same predicate instead of restating the regex.
  *  Every `Actor` still satisfies it. */
 export function revLoopIteration(actor: { session?: string } | null | undefined): boolean {
-  return /^rev:/.test(actor?.session?.trim() ?? '');
+  return isLoopSession(actor?.session);
 }
 
 /** The subject an administration request names, and so its replay key
@@ -1555,6 +1560,100 @@ export class Store {
     }
   }
 
+  startMeeting(actor: Actor, scope: MeetingScope, seconds = 14_400): MeetingMark {
+    validateActor(actor);
+    if (revLoopIteration(actor)) throw new HelmoError('Only an attended session can start a meeting.');
+    const { projects = [], tickets = [], topic } = scope;
+    if ((!projects.length && !tickets.length && !topic) || projects.length > 50 || tickets.length > 50 ||
+        projects.some((id) => !/^R-[1-9][0-9]*$/.test(id)) ||
+        tickets.some((id) => !/^H-[1-9][0-9]*$/.test(id)) ||
+        (topic !== undefined && !/^[a-z0-9][a-z0-9-]{0,79}$/.test(topic))) {
+      throw new HelmoError('Mark exact initiative IDs (R-n), ticket IDs (H-n), or a topic slug (matching topic:<slug> labels).');
+    }
+    if (!Number.isInteger(seconds) || seconds < 1 || seconds > 14_400) {
+      throw new HelmoError('Meeting duration must be 1–14400 seconds.');
+    }
+    return this.db.transaction(() => {
+      const ts = now();
+      for (const id of tickets) this.getTicket(id);
+      const mark = { id: 'meeting:' + randomUUID(), seat: actor.name, session: actor.session ?? null,
+        projects: [...new Set(projects)], tickets: [...new Set(tickets)], ...(topic ? { topic } : {}),
+        expires_at: new Date(Date.parse(ts) + seconds * 1000).toISOString() };
+      // Never take work away from an execution that won the race to claim it.
+      // A meeting can still mark a different slice while that loop works.
+      const overlap = this.seatHolds(actor.name).find(({ ticket_id, claim_actor }) =>
+        revLoopIteration(claim_actor) && meetingMatches(mark, this.getTicket(ticket_id)));
+      if (overlap) throw new HelmoError(overlap.ticket_id + ' is already claimed by this seat’s loop. Mark a different slice or wait for that claim to end.');
+      this.append(ts, mark.id, 'meeting_started', actor, mark);
+      return mark;
+    }).immediate();
+  }
+
+  closeMeeting(actor: Actor, id: string, handoff: string): MeetingMark & { handoff: string } {
+    validateActor(actor);
+    if (revLoopIteration(actor)) throw new HelmoError('Only the attended session can close a meeting.');
+    if (!handoff.trim() || Buffer.byteLength(handoff) > 4000) throw new HelmoError('A handoff note of 1–4000 bytes is required.');
+    rejectSwallowedMarkup({ note: handoff });
+    return this.db.transaction(() => {
+      const ts = now();
+      const mark = this.openMeetings(actor.name, ts).find((m) => m.id === id && m.session === (actor.session ?? null));
+      if (!mark) throw new HelmoError('No active meeting with that ID belongs to this session.');
+      const closed = { ...mark, handoff: handoff.trim() };
+      this.append(ts, id, 'meeting_closed', actor, closed);
+      return closed;
+    }).immediate();
+  }
+
+  private meetingMarks(seat: string, at: string, expired = false): MeetingMark[] {
+    const rows = this.db.prepare(`
+      SELECT opened.payload FROM events opened
+      WHERE opened.event_type = 'meeting_started'
+        AND json_extract(opened.payload, '$.seat') = ?
+        AND json_extract(opened.payload, '$.expires_at') ${expired ? '<=' : '>'} ?
+        AND NOT EXISTS (SELECT 1 FROM events ended WHERE ended.ticket_id = opened.ticket_id
+          AND ended.event_type IN ('meeting_closed', 'meeting_expired'))
+    `).all(seat, at) as { payload: string }[];
+    return rows.map(({ payload }) => JSON.parse(payload) as MeetingMark);
+  }
+
+  openMeetings(seat: string, at = now()): MeetingMark[] {
+    return this.meetingMarks(seat, at);
+  }
+
+  projectInMeeting(seat: string, project: string): boolean {
+    return this.openMeetings(seat).some((mark) => meetingMatches(mark, { project }));
+  }
+
+  private expireMeetings(seat: string, at: string): void {
+    for (const mark of this.meetingMarks(seat, at, true)) {
+      this.append(at, mark.id, 'meeting_expired', { name: 'helmo-scheduler', kind: 'orchestrator' }, { ...mark });
+    }
+  }
+
+  private meetingReleases(seat: string, since: number): MeetingMark[] {
+    return (this.db.prepare(`
+      SELECT payload FROM events WHERE seq > ? AND event_type IN ('meeting_closed', 'meeting_expired')
+        AND json_extract(payload, '$.seat') = ?
+    `).all(since, seat) as { payload: string }[]).map(({ payload }) => JSON.parse(payload) as MeetingMark);
+  }
+
+  meetingHandoff(seat: string, subject: MeetingSubject): string | undefined {
+    const rows = this.db.prepare(`
+      SELECT payload FROM events WHERE event_type IN ('meeting_closed', 'meeting_expired')
+        AND event_type = 'meeting_closed' AND json_extract(payload, '$.seat') = ? ORDER BY seq DESC
+    `).iterate(seat) as Iterable<{ payload: string }>;
+    for (const { payload } of rows) {
+      const closed = JSON.parse(payload) as MeetingMark & { handoff: string };
+      if (meetingMatches(closed, subject)) return closed.handoff;
+    }
+    return undefined;
+  }
+
+  private refuseMeetingWrite(marks: MeetingMark[], subject: MeetingSubject): void {
+    const mark = marks.find((scope) => meetingMatches(scope, subject));
+    if (mark) throw new HelmoError('meeting_scope_held: ' + mark.id + ' is deciding this work until close or ' + mark.expires_at + '. Nothing was written.');
+  }
+
   /** Atomically select Rev's next candidate and, when it is workflow-bound,
    * record the exact permission consumed by this one model launch. */
   launchAdmission(workstream: string, assignee: string, launchId: string): Record<string, unknown> {
@@ -1564,7 +1663,7 @@ export class Store {
       // scope here, at the one call Rev makes before every launch.
       const scope = this.deliveryScope();
       const released = scope ? this.releaseOutOfDelivery(assignee, scope.projects, launchId) : [];
-      const ticket = this.listTickets({ ready: true, workstream, caller: assignee, projects: scope?.projects, limit: 1 })[0];
+      const ticket = this.listTickets({ ready: true, workstream, caller: assignee, meeting_seat: assignee, projects: scope?.projects, limit: 1 })[0];
       if (!ticket) return { admitted: false, launch_id: launchId, ...(scope ? { delivery_scope: scope, ...(released.length ? { released } : {}) } : {}) };
       const admissionId = this.admitLaunch(ticket.id, ticket.workflow_attempt_id, launchId);
       return { admitted: true, ticket_id: ticket.id, workflow_attempt_id: ticket.workflow_attempt_id ?? null, admission_id: admissionId, launch_id: launchId };
@@ -1655,11 +1754,12 @@ export class Store {
       const scope = this.deliveryScope();
       const resumed = this.resumeExecution(worker, workstream, assignee, launchId, project, allow, deny, lane, scope?.projects);
       if (resumed) return resumed;
-      const ticket = this.listTickets({ ready: true, workstream, caller: assignee, project, projects: scope?.projects, lane: lane ?? null, ids: allow, exclude_ids: deny, limit: 1 })[0];
+      const ticket = this.listTickets({ ready: true, workstream, caller: assignee, meeting_seat: assignee, project, projects: scope?.projects, lane: lane ?? null, ids: allow, exclude_ids: deny, limit: 1 })[0];
       if (!ticket) return { admitted: false, launch_id: launchId, ...(scope ? { delivery_scope: scope } : {}) };
       const admissionId = this.admitLaunch(ticket.id, ticket.workflow_attempt_id, launchId);
       this.updateTicket(worker, { ticket_id: ticket.id, status: 'in_progress', note: `Claimed atomically for supervised launch ${launchId}.` });
-      const receipt = { admitted: true, claimed: true, ticket_id: ticket.id, workflow_attempt_id: ticket.workflow_attempt_id ?? null, admission_id: admissionId, launch_id: launchId, scope: exact };
+      const handoff = this.meetingHandoff(assignee, ticket);
+      const receipt = { admitted: true, claimed: true, ticket_id: ticket.id, ...(handoff ? { meeting_handoff: handoff } : {}), workflow_attempt_id: ticket.workflow_attempt_id ?? null, admission_id: admissionId, launch_id: launchId, scope: exact };
       this.db.prepare('INSERT INTO launch_claims (launch_id, ticket_id, claim, created_at) VALUES (?, ?, ?, ?)')
         .run(launchId, ticket.id, JSON.stringify(receipt), now());
       return receipt;
@@ -1766,7 +1866,9 @@ export class Store {
     const payload = { diffs: {}, note: `Resumed by supervised launch ${launchId}; generation ${held.generation} retired.` };
     const seq = this.append(ts, t.id, 'updated', worker, payload);
     this.applyUpdated(ts, t.id, payload, seq);
+    const handoff = this.meetingHandoff(assignee, t);
     const receipt = {
+      ...(handoff ? { meeting_handoff: handoff } : {}),
       admitted: true, claimed: true, resumed: true, ticket_id: t.id, workflow_attempt_id: t.workflow_attempt_id ?? null, admission_id: admissionId, launch_id: launchId,
       admission_launch_id: admission?.launch_id ?? null,
       scope: { workstream, assignee, launch_id: launchId, session: worker.session, project: project ?? null, ...(tickets ? { tickets } : {}), ...(exclude ? { exclude_tickets: exclude } : {}), ...(lane !== undefined ? { lane } : {}) },
@@ -1957,6 +2059,7 @@ export class Store {
     const { project, activeSince, lead, leadStream, leadLane } = input;
     const title = `Review the delivered outcome for ${project}`;
     return this.db.transaction(() => {
+      if (this.projectInMeeting(lead, project)) return null;
       // Match the check-in's continuation signal: blocked, gated and
       // human-held work still counts. A recurring template is not itself work.
       if (this.db.prepare(`
@@ -2977,11 +3080,13 @@ If work remains, leave the initiative Active and file one concrete ticket under 
         const unmet = shown.filter(d => !d.status || !['done', 'cancelled'].includes(d.status)).map(d => d.to_id);
         const conditions = this.startConditions(t, unmet, at);
         if (!depsComplete || (id === ticketId && prerequisiteCursor > 0)) conditions.push({ kind: 'unknown_dependencies', reason: 'Only a prerequisite page is shown. Follow next_prerequisite_cursor for later edges; earlier pages remain part of the readiness judgment.' });
-        const ready = this.selectTickets({ ...scope, projects, ready: true, caller: actor?.name, ids: scope.ids ? scope.ids.filter(x => x === id) : [id], limit: 1 }, at).length > 0;
+        const ready = this.selectTickets({ ...scope, projects, ready: true, caller: actor?.name, meeting_seat: revLoopIteration(actor) ? actor?.name : undefined, ids: scope.ids ? scope.ids.filter(x => x === id) : [id], limit: 1 }, at).length > 0;
         if (t.status === 'open') {
           if (t.assignee && t.assignee !== actor?.name) conditions.push({ kind: 'reservation', owner: t.assignee });
           if (actor && this.selfFiledUntouched(id, actor.name)) conditions.push({ kind: 'self_triage', reason: 'Needs another actor’s judgment.' });
           if (projects && (!t.project || !projects.includes(t.project))) conditions.push({ kind: 'delivery_scope', project: t.project, resume_when: 'Project enters the caller’s delivery scope.' });
+          const mark = actor && revLoopIteration(actor) && this.openMeetings(actor.name, at).find((m) => meetingMatches(m, t));
+          if (mark) conditions.push({ kind: 'meeting_scope', owner: mark.seat, resume_when: 'Meeting closes or expires at ' + mark.expires_at });
           if (!ready && !conditions.length) conditions.push({ kind: 'routing_scope', reason: 'Excluded by the explicit query context.', context });
         }
         const node: Node = { id, status: t.status, owner: t.assignee, prerequisites: shown.map(d => d.to_id), prerequisites_complete: depsComplete && !(id === ticketId && prerequisiteCursor > 0), prerequisite_cursor: id === ticketId ? prerequisiteCursor : 0, next_prerequisite_cursor: depsComplete ? null : (id === ticketId ? prerequisiteCursor : 0) + shown.length, conditions, queue_ready: ready };
@@ -3411,6 +3516,20 @@ If work remains, leave the initiative Active and file one concrete ticket under 
         params.push(filter.workstream, filter.caller);
       } else if (filter.caller) { clauses.push('(assignee IS NULL OR assignee = ?)'); params.push(filter.caller); }
       else clauses.push('assignee IS NULL');
+    }
+    // Exclude marks before LIMIT so a full page of marked tickets cannot
+    // starve unrelated work, even when the queue is read one ticket at a time.
+    if (filter.meeting_seat && (filter.ready || filter.status === 'open' || filter.status === 'in_progress' || filter.assignee)) {
+      const marks = this.openMeetings(filter.meeting_seat, at);
+      const ids = marks.flatMap((mark) => mark.tickets ?? []);
+      const projects = marks.flatMap((mark) => mark.projects ?? []);
+      const topics = marks.flatMap((mark) => mark.topic ? ['topic:' + mark.topic] : []);
+      if (ids.length) { clauses.push('id NOT IN (SELECT value FROM json_each(?))'); params.push(JSON.stringify(ids)); }
+      if (projects.length) { clauses.push("COALESCE(project, '') NOT IN (SELECT value FROM json_each(?))"); params.push(JSON.stringify(projects)); }
+      if (topics.length) {
+        clauses.push('NOT EXISTS (SELECT 1 FROM json_each(tickets.labels) WHERE value IN (SELECT value FROM json_each(?)))');
+        params.push(JSON.stringify(topics));
+      }
     }
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const limit = filter.limit ?? 20;
@@ -4166,7 +4285,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
    *  transaction holds one snapshot across all of them, and the ready set is
    *  read once and reused, so newly_ready can never name a ticket missing from
    *  ready_ids. */
-  wakeCheck(seq: number, workstream?: string, assignee?: string, lane?: string | null, initiativeReviewLead?: string): {
+  wakeCheck(seq: number, workstream?: string, assignee?: string, lane?: string | null, meetingSeat = assignee, initiativeReviewLead?: string): {
     initiative_review_ready?: boolean;
     max_seq: number;
     ready_count: number;
@@ -4175,11 +4294,13 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     newly_ready_ids: string[];
     retryable_claims?: { ticket_id: string; session: string }[];
     roadmap_dispatch_to?: string[];
+    meeting_ready?: boolean;
     held_count?: number;
     changed_since: boolean;
     delivery_scope?: DeliveryScope;
   } {
     return this.db.transaction(() => {
+      if (meetingSeat) this.expireMeetings(meetingSeat, now());
       const maxSeq = this.maxSeq();
       // A lane narrows the wake to what that worker's launch-claim could take;
       // null is the general pool worker. Undefined is every caller that does
@@ -4189,7 +4310,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
       // ready or held, must not buy a pass. Store-wide loops (no assignee)
       // still see it all.
       const scope = assignee ? this.deliveryScope() : null;
-      const ready = this.listTickets({ ready: true, workstream, caller: assignee, lane, projects: scope?.projects, limit: 1000 });
+      const ready = this.listTickets({ ready: true, workstream, caller: assignee, meeting_seat: meetingSeat, lane, projects: scope?.projects, limit: 1000 });
       const held = assignee ? this.executableHeld(assignee).filter((t) => !scope || (t.project !== null && scope.projects.includes(t.project))) : [];
       // Only executable ordinary claims with durable supervised ownership
       // qualify for a timer-based retry. A same-seat desk or sibling claim is
@@ -4199,16 +4320,24 @@ If work remains, leave the initiative Active and file one concrete ticket under 
         'SELECT ticket_id, session FROM execution_claims WHERE ticket_id IN (SELECT value FROM json_each(?))',
       ).all(JSON.stringify(ordinary)) as { ticket_id: string; session: string }[] : [];
       const offered = assignee ? [...ready, ...held] : ready;
-      const newlyReadyIds = assignee ? this.newlyReadyFrom(offered, seq, assignee, this.shipNextEnteredAt(scope)) : [];
-      const initiativeReviewReady = initiativeReviewLead && this.listTickets({
+      const releases = meetingSeat ? this.meetingReleases(meetingSeat, seq) : [];
+      const meetingOffer = releases.length && meetingSeat && !assignee
+        ? this.selectTickets({ ready: true, caller: meetingSeat, meeting_seat: meetingSeat, projects: this.deliveryScope()?.projects, limit: 1000 })
+        : ready;
+      const released = releases.length ? meetingOffer.filter((t) => releases.some((mark) => meetingMatches(mark, t))) : [];
+      const newlyReadyIds = [...new Set([
+        ...(assignee ? this.newlyReadyFrom(offered, seq, assignee, this.shipNextEnteredAt(scope)) : []),
+        ...(assignee ? released.map((t) => t.id) : []),
+      ])];
+      const initiativeReviewReady = initiativeReviewLead && this.selectTickets({
         ready: true, caller: initiativeReviewLead, assignee: initiativeReviewLead,
-        workstream, lane, projects: this.deliveryScope()?.projects, limit: 1000,
+        workstream, lane, meeting_seat: meetingSeat, projects: this.deliveryScope()?.projects, limit: 1000,
       }).some((ticket) => ticket.type === 'planning' && ticket.title === `Review the delivered outcome for ${ticket.project}`
         && Boolean(this.db.prepare(`SELECT 1 FROM events WHERE ticket_id = ? AND seq > ?
           AND event_type = 'created' AND json_extract(actor, '$.name') = 'runtime-watch'
           AND json_extract(actor, '$.kind') = 'orchestrator' AND json_extract(payload, '$.title') = ?`
         ).get(ticket.id, seq, ticket.title)));
-      // Only a new and still-executable Runtime composition assignment
+      // A newly executable Runtime Roadmap assignment or meeting release
       // can bypass a store-wide lead's generic (non-work) motion floor.
       const dispatchTo = assignee || workstream ? [] : this.roadmapDispatchSince(seq);
       return {
@@ -4220,6 +4349,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
         newly_ready_count: newlyReadyIds.length,
         newly_ready_ids: newlyReadyIds,
         ...(retryableClaims.length ? { retryable_claims: retryableClaims } : {}),
+        ...(released.length ? { meeting_ready: true } : {}),
         ...(dispatchTo.length ? { roadmap_dispatch_to: dispatchTo } : {}),
         // held_count only when the caller is identified: work already in hand.
         // With ready_count it lets a harness spot the probe case — nothing to
@@ -4246,7 +4376,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     const scope = this.deliveryScope();
     if (scope?.error) return [];
     return [...new Set(candidates.filter(({ id, assignee }) =>
-      this.selectTickets({ ready: true, launchable: true, caller: assignee, ids: [id], projects: scope?.projects, limit: 1 }).length
+      this.selectTickets({ ready: true, launchable: true, caller: assignee, meeting_seat: assignee, ids: [id], projects: scope?.projects, limit: 1 }).length
     ).map(({ assignee }) => assignee))];
   }
 
@@ -6399,6 +6529,22 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     // Every write path ends here, so an ended launch is fenced even on a
     // route that has no reason of its own to check.
     this.refuseRetiredGeneration(actor);
+    const marks = revLoopIteration(actor) && type !== 'spend' && /^H-\d+$/.test(ticketId) ? this.openMeetings(actor.name) : [];
+    if (marks.length) {
+      const subject = this.db.prepare('SELECT project, labels FROM tickets WHERE id = ?').get(ticketId) as
+        { project: string | null; labels: string } | undefined;
+      this.refuseMeetingWrite(marks, { id: ticketId, project: subject?.project, labels: subject ? JSON.parse(subject.labels) : undefined });
+      if ((type === 'linked' || type === 'unlinked') && typeof payload.to === 'string') {
+        const to = this.db.prepare('SELECT id, project, labels FROM tickets WHERE id = ?').get(payload.to) as
+          { id: string; project: string | null; labels: string } | undefined;
+        if (to) this.refuseMeetingWrite(marks, { ...to, labels: JSON.parse(to.labels) });
+      }
+      const diffs = payload.diffs as { project?: { to: string }; labels?: { to: string[] } } | undefined;
+      if (type === 'created' || diffs?.project || diffs?.labels) {
+        this.refuseMeetingWrite(marks, { id: ticketId, project: (payload.project as string | undefined) ?? diffs?.project?.to,
+          labels: (payload.labels as string[] | undefined) ?? diffs?.labels?.to });
+      }
+    }
     const result = this.db
       .prepare('INSERT INTO events (ts, ticket_id, event_type, actor, payload) VALUES (?, ?, ?, ?, ?)')
       .run(ts, ticketId, type, JSON.stringify(actor), JSON.stringify(payload));

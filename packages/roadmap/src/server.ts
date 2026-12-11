@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { prepareServer } from '@helmo/core';
 import { installationLine, requestedInstallation, requireInstallation } from './install.js';
@@ -11,7 +13,15 @@ import { loaded } from './build.js';
 // and the target is named on STDERR: stdout is the MCP protocol channel.
 const install = requireInstallation(process.env, undefined, requestedInstallation(process.argv.slice(2)));
 loaded();
-const store = prepareServer(install, () => new Store(install.db, install));
+// Standalone Roadmap has no Work dependency unless its service is paired.
+const paired = Boolean(process.env.HELMO_DB || process.env.HELMO_HOME || process.env.HELMO_BINDING);
+const meetingHeld = paired ? (seat: string, project: string): boolean => {
+  const cli = fileURLToPath(new URL('../../work/dist/cli.js', import.meta.url));
+  const reply = execFileSync(process.execPath, [cli, 'meeting-check', '--seat', seat, '--project', project],
+    { encoding: 'utf8', timeout: 5000 });
+  return (JSON.parse(reply) as { held: boolean }).held === true;
+} : undefined;
+const store = prepareServer(install, () => new Store(install.db, install, meetingHeld));
 console.error(`Roadmap MCP (stdio) — ${installationLine(install, store.installationIdentity())}`);
 
 // Falls back to HELMO_ACTOR so an estate that already provisions per-agent

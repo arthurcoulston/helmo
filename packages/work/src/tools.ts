@@ -116,6 +116,35 @@ export function buildServer(
    *  dropped, one naming another refuses (H-2502). */
   const local = (ref: string): string => localRecordRef(ref, install);
 
+  const meetingStart = server.registerTool(
+    'helmo_meeting_start',
+    {
+      description: 'In an attended meeting, mark exact initiative IDs (R-n), ticket IDs, or a topic slug matching topic:<slug> ticket labels. Only this seat’s unattended loop leaves the marked work alone. Unrelated work continues. The mark expires after at most four hours.',
+      inputSchema: strict({
+        projects: z.array(z.string()).max(50).optional(),
+        tickets: z.array(z.string()).max(50).optional(),
+        topic: z.string().optional(),
+        seconds: z.number().int().min(1).max(14_400).optional(),
+        actor: actorSchema,
+      }),
+    },
+    async ({ actor, tickets, seconds, ...scope }) => {
+      try { return ok(store.startMeeting(resolveActor(actor), { ...scope, tickets: tickets?.map(local) }, seconds)); }
+      catch (e) { return fail(e); }
+    },
+  );
+  const meetingClose = server.registerTool(
+    'helmo_meeting_close',
+    {
+      description: 'Close an attended meeting started by this session. Record what was decided and what the loop should do next. The handoff and release take effect together.',
+      inputSchema: strict({ meeting_id: z.string(), handoff: z.string(), actor: actorSchema }),
+    },
+    async ({ actor, meeting_id, handoff }) => {
+      try { return ok(store.closeMeeting(resolveActor(actor), meeting_id, handoff)); }
+      catch (e) { return fail(e); }
+    },
+  );
+
   server.registerTool(
     'helmo_create_ticket',
     {
@@ -189,7 +218,9 @@ export function buildServer(
         const id = local(ticket_id);
         const t = store.getTicket(id);
         const ws = store.getWorkstreamInfo(t.workstream);
+        const handoff = envActor?.name ? store.meetingHandoff(envActor.name, t) : undefined;
         const extras = {
+          ...(handoff ? { meeting_handoff: handoff } : {}),
           usage_disclosure: store.usageDisclosure(t.id),
           // The reference to quote elsewhere. `id` stays bare, so every caller
           // reading it is unaffected; `ref` is the spelling that survives being
@@ -296,7 +327,7 @@ export function buildServer(
         const caller = reader?.name;
         // A supervised reader's ready queue is what it may start (H-2070).
         const projects = filter.ready ? store.deliveryProjectsFor(reader) : undefined;
-        const tickets = store.listTickets({ ...filter, caller, projects });
+        const tickets = store.listTickets({ ...filter, caller, projects, meeting_seat: revLoopIteration(reader) ? caller : undefined });
         const blockers = store.blockersFor(tickets.map((t) => t.id));
         const workstreams = store.listWorkstreamInfo().map((w) => ({
           name: w.name,
@@ -1055,6 +1086,8 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
   // still served.
   if (revLoopIteration(envActor)) {
     const removable: Record<string, { remove: () => void }> = {
+      helmo_meeting_start: meetingStart,
+      helmo_meeting_close: meetingClose,
       helmo_answer_ticket: answerTool,
       helmo_set_workstream: steerTool,
       helmo_acknowledge_notice: acknowledgeTool,

@@ -113,6 +113,26 @@ release one runs:
 - [ISOLATION-CHECKS.md](ISOLATION-CHECKS.md) — an independent review of those
   guarantees, with a two-installation checklist and the public tests.
 
+## Keep a loop working during a meeting
+
+From the attended seat, use `helmo_meeting_start` with the initiative or
+tickets you are deciding. A topic slug matches tickets labeled
+`topic:<slug>`. Include explicit initiative IDs to protect their Roadmap
+entries. The loop can take unrelated work. The mark lasts four hours by
+default, or a shorter duration you specify. If you leave without closing,
+the marked work becomes available again when the mark expires.
+
+When you finish, call `helmo_meeting_close` with the returned meeting ID and
+a note saying what you decided and what the loop should do next. The matching
+work becomes available with the handoff. If the loop already holds a matching
+ticket, let that claim end or mark a different slice.
+
+The equivalent local commands are `helmo work meeting-start --projects R-12`
+and `helmo work meeting-close --meeting ID --handoff NOTE`, using the same
+attended actor and session for both. A standalone Roadmap MCP server uses the
+same marks when paired with the Work installation through the installation
+binding or its Work environment.
+
 ## Connect an agent (MCP, stdio)
 
 Each agent's MCP config launches the server with the agent's identity:

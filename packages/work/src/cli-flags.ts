@@ -5,6 +5,9 @@
 export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   'wake-check': ['since-seq', 'workstream', 'assignee', 'lane', 'no-lane', 'initiative-review-lead'],
   'wake-initiative-reviews': ['lead', 'lead-stream', 'lead-lane'],
+  'meeting-start': ['projects', 'tickets', 'topic', 'seconds'],
+  'meeting-close': ['meeting', 'handoff'],
+  'meeting-check': ['seat', 'project'],
   'seat-check': ['assignee'],
   leader: ['actor-name', 'off'],
   'self-triage': ['on', 'off'],

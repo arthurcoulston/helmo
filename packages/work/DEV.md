@@ -1659,6 +1659,21 @@ sees offered is now what a loop can actually use.
 Cases: `test/loop-capabilities.test.ts`. The catalog case asserts the withheld
 set is EXACTLY those two, so a change that took a third tool with it reds.
 
+## Scoped meeting marks
+
+Work records meeting starts, closes and expirations as append-only events.
+An attended seat marks exact project IDs, ticket IDs, or a `topic:<slug>`
+label. Marks apply only to that seat's unattended work. Direct writes and
+atomic claims use the same scope as the filtered ready query. Starting a mark
+does not take an existing claim away from the loop. Close requires a handoff
+and makes it available to the next matching launch and ticket read. The idle
+poll records expiration once and treats release as a readiness edge even if
+nothing else on the ticket changed.
+
+Roadmap guards its own writes through the Work callback in unified MCP, or
+through Work CLI when a standalone MCP server is explicitly paired. Neither
+Runtime nor Roadmap opens the Work database directly for this feature.
+
 ## Neighbors
 
 Rev (formerly Capstan), a sibling project, supervises the bash loops that draw

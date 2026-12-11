@@ -64,7 +64,7 @@ describe('a loop is not offered what it will only be refused (H-3933)', () => {
     // The declaration itself, so a tool added to it without a registration to
     // match is caught here and not by a surface claiming a withholding that
     // does not happen.
-    expect(withheld).toEqual(['helmo_answer_ticket', 'helmo_set_workstream', 'helmo_acknowledge_notice']);
+    expect(withheld).toEqual(['helmo_meeting_start', 'helmo_meeting_close', 'helmo_answer_ticket', 'helmo_set_workstream', 'helmo_acknowledge_notice']);
     const attended = await offered(relay);
     const unattended = await offered(loop);
     expect(attended).toEqual(expect.arrayContaining(withheld));
@@ -98,7 +98,7 @@ describe('the declaration the Team surface reads (H-3933 increment 11a)', () => 
   it('answers about the identity it was asked about, not about a seat name', () => {
     const live = loopCapabilities('rev:mason:60074:2:1793724211278');
     expect(live.unattended).toBe(true);
-    expect(live.withheld.map((w) => w.tool)).toEqual(['helmo_answer_ticket', 'helmo_set_workstream', 'helmo_acknowledge_notice']);
+    expect(live.withheld.map((w) => w.tool)).toEqual(['helmo_meeting_start', 'helmo_meeting_close', 'helmo_answer_ticket', 'helmo_set_workstream', 'helmo_acknowledge_notice']);
     // Every entry says why it is refused anyway: a surface that lists a
     // withheld tool without the reason reads as a capability someone removed.
     for (const w of live.withheld) expect(w.because.length).toBeGreaterThan(20);

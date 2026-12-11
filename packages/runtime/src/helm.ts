@@ -22,6 +22,7 @@ export interface WakeCheck {
   newly_ready_ids?: string[];
   ready_ids?: string[];
   roadmap_dispatch_to?: string[];
+  meeting_ready?: boolean;
   retryable_claims?: { ticket_id: string; session: string }[];
 }
 
@@ -478,6 +479,7 @@ export interface LaunchClaim {
   /** The worker already held this ticket from an earlier launch, and Helmo
    *  handed it forward to this one, retiring the earlier generation. */
   resumed?: boolean;
+  meetingHandoff?: string;
   /** For a resumed workflow claim, the earlier launch its admission belongs
    *  to, which Helmo names so this launch can revalidate it (H-687). */
   admissionLaunchId?: string;
@@ -496,7 +498,7 @@ export function launchClaim(g: GlobalConfig, l: LoopConfig, id: string): LaunchC
   try {
     const res = run(g, launchClaimArgs(l, id), loopActor(l, undefined, undefined, id), true) as {
       admitted?: boolean; claimed?: boolean; resumed?: boolean; ticket_id?: string; workflow_attempt_id?: string | null; admission_id?: string | null;
-      launch_id?: string; admission_launch_id?: string | null; scope?: { session?: string; assignee?: string; workstream?: string; project?: string | null; tickets?: string[]; exclude_tickets?: string[]; lane?: string };
+      meeting_handoff?: string; launch_id?: string; admission_launch_id?: string | null; scope?: { session?: string; assignee?: string; workstream?: string; project?: string | null; tickets?: string[]; exclude_tickets?: string[]; lane?: string };
     };
     if (res.admitted === false && res.claimed === undefined) return { act: 'idle', how: 'nothing_ready', reason: 'nothing ready to claim', ticketId: null };
     // The receipt must name THIS worker's exact scope: a replayed id answered
@@ -527,6 +529,7 @@ export function launchClaim(g: GlobalConfig, l: LoopConfig, id: string): LaunchC
       workflowAttemptId: res.workflow_attempt_id ?? undefined,
       admissionId: res.admission_id ?? undefined,
       resumed: res.resumed === true,
+      meetingHandoff: typeof res.meeting_handoff === 'string' ? res.meeting_handoff : undefined,
       // A store from before H-687 does not name it; the loop then trusts the
       // revalidation Helmo did at resume, as it did before.
       admissionLaunchId: res.resumed === true && typeof res.admission_launch_id === 'string' ? res.admission_launch_id : undefined,
@@ -643,7 +646,7 @@ export function wakeCheck(g: GlobalConfig, l: LoopConfig, sinceSeq: number): Wak
   // configured, so a roster without lanes runs against a store without them.
   const lane = l.lane ? ['--lane', l.lane] : l.lane_null ? ['--no-lane'] : [];
   const review = g.lead_seat === seatName(l) ? ['--initiative-review-lead', seatName(l)] : [];
-  return run(g, ['wake-check', ...scope, ...lane, ...review, '--since-seq', String(sinceSeq)]) as WakeCheck;
+  return run(g, ['wake-check', ...scope, ...lane, ...review, '--since-seq', String(sinceSeq)], loopActor(l)) as WakeCheck;
 }
 
 // Steering disclosure (helmo H-55): the remaining budget goes into every

@@ -6,3 +6,4 @@ export * from './api.js';
 export * from './ui.js';
 export * from './estate-tokens.generated.js';
 export * from './version.js';
+export * from './meeting.js';

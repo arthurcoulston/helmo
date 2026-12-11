@@ -136,6 +136,14 @@ export function writingActor(override: Actor | undefined, env: Actor | null): Ac
   if (override.session !== undefined && override.session !== env?.session) {
     throw new HelmoError(`session_identity_conflict: this server is bound to session ${JSON.stringify(env?.session ?? null)}; the caller stated ${JSON.stringify(override.session)}. Omit session to use the server-bound identity.`);
   }
+  // An unattended seat's marks belong to its bound seat, not a name
+  // supplied in a tool call. Keep attended relay identities unchanged.
+  if (env?.session?.trim().startsWith('rev:')) {
+    if (override.name !== undefined && override.name !== env.name) {
+      throw new HelmoError('supervised_identity_conflict: omit name to use the bound seat.');
+    }
+    return { ...override, name: env.name, session: env.session };
+  }
   return { ...override, session: env?.session };
 }
 
@@ -587,7 +595,7 @@ export interface Dep {
   type: DepType;
 }
 
-export type EventType = 'created' | 'updated' | 'returned' | 'return_withdrawn' | 'answered' | 'linked' | 'unlinked' | 'spend' | 'workstream_set' | 'workstream_renamed' | 'hygiene_disposed' | 'notice_set' | 'product_completed' | 'acceptance_verdict' | 'acceptance_judgment' | 'focused_fix_requested' | 'release_handoff_recorded' | 'test_result_recorded' | 'acted' | 'leader_set' | 'self_triage_set';
+export type EventType = 'meeting_started' | 'meeting_closed' | 'meeting_expired' | 'created' | 'updated' | 'returned' | 'return_withdrawn' | 'answered' | 'linked' | 'unlinked' | 'spend' | 'workstream_set' | 'workstream_renamed' | 'hygiene_disposed' | 'notice_set' | 'product_completed' | 'acceptance_verdict' | 'acceptance_judgment' | 'focused_fix_requested' | 'release_handoff_recorded' | 'test_result_recorded' | 'acted' | 'leader_set' | 'self_triage_set';
 
 /** The standing notice: a one-line current priority with its provenance,
  *  riding along on every ticket-queue response the way workstream steering

@@ -438,11 +438,19 @@ echo launched >> $REV_HOME/sessions
 workstream = "rev-test"
 cwd = "/tmp"
 runtime = "mock"
-mock_cmd = "touch $REV_HOME/model-started; sleep 2; echo launched >> $REV_HOME/sessions"
+mock_cmd = '''
+if [ ! -f "$REV_HOME/model-started" ]; then
+  touch "$REV_HOME/model-started"
+  while [ ! -f "$REV_HOME/sibling-held" ]; do sleep 0.05; done
+else
+  while [ ! -f "$REV_HOME/first-marker-checked" ]; do sleep 0.05; done
+fi
+echo launched >> "$REV_HOME/sessions"
+'''
 `);
     seedTicket(e, 'Work the surviving twin must still reach');
     const cwd = join(import.meta.dirname, '..');
-    const first = spawn('npx', ['tsx', REV_CLI, 'run', 'twin', '--count', '1'], { env: e.env, cwd, stdio: 'ignore' });
+    const first = spawn(process.execPath, ['--import', 'tsx', REV_CLI, 'run', 'twin', '--count', '1'], { env: e.env, cwd, stdio: 'ignore' });
     const eventsPath = join(e.home, 'state', 'twin', 'events.log');
     const runningPath = join(e.home, 'state', 'twin', 'RUNNING');
     const events = () => (existsSync(eventsPath) ? readFileSync(eventsPath, 'utf8') : '');
@@ -452,16 +460,20 @@ mock_cmd = "touch $REV_HOME/model-started; sleep 2; echo launched >> $REV_HOME/s
       // The incident: the second starter misread the first's marker as dead.
       // Model that by removing it, so the second starts beside a live loop.
       rmSync(runningPath);
-      second = spawn('npx', ['tsx', REV_CLI, 'run', 'twin', '--count', '1'], { env: e.env, cwd, stdio: 'ignore' });
+      second = spawn(process.execPath, ['--import', 'tsx', REV_CLI, 'run', 'twin', '--count', '1'], { env: e.env, cwd, stdio: 'ignore' });
       await waitUntil(() => events().includes('launch-session-running'), 'the second loop to hold behind the live launch');
       const secondPid = Number([...events().matchAll(/loop-start\s+pid=(\d+)/g)][1]![1]);
+      // Keep the first alive until the replacement has actually observed its hold.
+      writeFileSync(join(e.home, 'sibling-held'), '');
       // The first finishes its session, settles its own launch and exits.
       await waitUntil(() => /loop-stop\s+reason=count/.test(events()), 'the first loop to finish');
       expect(parseInt(readFileSync(runningPath, 'utf8'), 10)).toBe(secondPid);
+      writeFileSync(join(e.home, 'first-marker-checked'), '');
       // The second sees the hold has nothing left to wait for and launches.
       await waitUntil(() => (readFileSync(join(e.home, 'sessions'), 'utf8').match(/launched/g) ?? []).length === 2, 'the second loop to launch', 30_000);
       expect(events()).toMatch(/launch-hold-released/);
     } finally {
+      for (const marker of ['sibling-held', 'first-marker-checked']) writeFileSync(join(e.home, marker), '');
       await stop(first);
       if (second) await stop(second);
     }

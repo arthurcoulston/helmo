@@ -1,3 +1,4 @@
+import { FunctionLinks } from "./FunctionsView"
 import * as React from "react"
 import { CheckIcon, CopyIcon } from "lucide-react"
 import { type ExpandedState } from "@tanstack/react-table"
@@ -264,6 +265,7 @@ export function TicketDetails({ id, revision, drawn }: { id: string; revision?: 
         document the table was drawn from, and only its history is missing. */}
     {state.error ? <StatusAlert status="attention"><AlertTitle>Could not refresh the history</AlertTitle><AlertDescription>{state.error}</AlertDescription></StatusAlert> : null}
     {!data ? <p className="text-muted-foreground">Loading record…</p> : <>
+      <FunctionLinks kind="ticket" id={id} />
       {/* The brief first, whenever one exists: it is the authoritative current
           record, it is capped so it always arrives whole, and a reader who
           stops here has the truth rather than an excerpt (R-58). Drawn even

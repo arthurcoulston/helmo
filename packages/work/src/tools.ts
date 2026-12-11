@@ -6,6 +6,7 @@ import type { IncidentPatch } from './incidents.js';
 import type { RecordedValue } from './issues.js';
 import { BODY_PAGE_BYTES, EVENT_PAGE, RESPONSE_BYTES } from './presentation.js';
 import { localRecordRef, qualifiedRecordRef } from './reference.js';
+import { functionDefinition, functionId, functionReading } from './functions.js';
 import { UNATTENDED_WITHHELD } from './loop-capabilities.js';
 import { revLoopIteration, Store } from './store.js';
 import { SURVEY_LIMIT_DEFAULT, SURVEY_LIMIT_MAX, SURVEY_LINE_TEXT_MAX, SURVEY_MODES } from './survey.js';
@@ -115,6 +116,34 @@ export function buildServer(
    *  store: bare ids pass through, a qualifier naming this installation is
    *  dropped, one naming another refuses (H-2502). */
   const local = (ref: string): string => localRecordRef(ref, install);
+
+  server.registerTool('helmo_list_functions', {
+    description: 'List the organization’s ongoing functions. A function is a standing record, not a ranked initiative.',
+    inputSchema: strict({ initiative: z.string().regex(/^R-[0-9]+$/).optional(), ticket: z.string().optional() }),
+  }, async ({ initiative, ticket }) => {
+    try { return ok({ functions: store.listFunctions({ initiative, ticket: ticket ? local(ticket) : undefined }) }); } catch (e) { return fail(e); }
+  });
+
+  server.registerTool('helmo_get_function', {
+    description: 'Read the same function record as the dashboard: definition, linked work, latest status and measures, recent planned work, status history, and last calendar month’s recorded agent cost.',
+    inputSchema: strict({ function_id: functionId, status_offset: z.number().int().min(0).max(10000).optional() }),
+  }, async ({ function_id, status_offset }) => {
+    try { return ok(store.readFunction(function_id, status_offset)); } catch (e) { return fail(e); }
+  });
+
+  server.registerTool('helmo_configure_function', {
+    description: 'Record a new ongoing function only after the principal and lead have decided together, citing the decision. To update, the owner or a human supplies the complete new definition and omits the creation decision. Links do not change ticket state or scheduling.',
+    inputSchema: strict({ actor: actorSchema, definition: functionDefinition, creation_decision: z.string().optional() }),
+  }, async ({ actor, definition, creation_decision }) => {
+    try { return ok(store.configureFunction(resolveActor(actor as Actor | undefined), definition, creation_decision)); } catch (e) { return fail(e); }
+  });
+
+  server.registerTool('helmo_report_function', {
+    description: 'Record an observation from a named source with its original time. A manual judgment requires the function owner or a human, and a reason. Reports never run work or trigger outside actions.',
+    inputSchema: strict({ actor: actorSchema, function_id: functionId, reading: functionReading }),
+  }, async ({ actor, function_id, reading }) => {
+    try { return ok(store.reportFunction(resolveActor(actor as Actor | undefined), function_id, reading)); } catch (e) { return fail(e); }
+  });
 
   const meetingStart = server.registerTool(
     'helmo_meeting_start',

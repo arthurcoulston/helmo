@@ -6,6 +6,7 @@ import { authorReviewBasis, briefDigest, judgmentReason, reviewActivity } from '
 import type { ReviewActivityInput } from './types.js';
 import { namesInstallation, type Installation } from './install.js';
 import { actionFingerprint, eventBudget, eventPage, EVENT_PAGE_FLOOR_BYTES, questionFingerprint, RESPONSE_BYTES, ticketState, valueAtPath, type BodyPageRequest, type EventPageReading, type EventPageRequest, type StateReading } from './presentation.js';
+import { FUNCTION_SCHEMA, OperatingFunctions } from './functions.js';
 import { parseSchedule } from './schedule.js';
 import { parseSurveyCursor, presentSurvey, SURVEY_MODES, surveyLimit, surveySince, type RoadmapProject, type SurveyMode, type SurveyQuery, type SurveyRow } from './survey.js';
 import { issueKey, replayIssues, type IssueDisposition, type IssueEvent, type IssueSubjectKind, type IssuesSnapshot, type RecordedValue } from './issues.js';
@@ -863,6 +864,7 @@ export class Store {
   private db: Database.Database;
   private installation?: Installation;
   private workflowActor?: Actor;
+  private functions: OperatingFunctions;
 
   constructor(path: string, installation?: Installation, workflowActor?: Actor | null) {
     this.installation = installation;
@@ -889,6 +891,8 @@ export class Store {
     // safe and the timeout does its job. Removing an .immediate() reintroduces
     // immediate lock-upgrade failures under contention.
     this.db.exec(SCHEMA);
+    this.db.exec(FUNCTION_SCHEMA);
+    this.functions = new OperatingFunctions(this.db);
     // Additive migration for stores created before recurring templates.
     try {
       this.db.exec('ALTER TABLE tickets ADD COLUMN schedule TEXT');
@@ -2497,6 +2501,28 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     const row = this.db.prepare("SELECT value FROM meta WHERE key = 'installation_name'").get() as { value: string } | undefined;
     const processName = this.installation?.label ?? null;
     return { process: processName, stored: row?.value ?? null, clear: !processName || !row || namesInstallation(this.installation as Installation, row.value) };
+  }
+
+  listFunctions(ref?: Parameters<OperatingFunctions['list']>[0]) { return this.functions.list(ref); }
+
+  readFunction(id: string, offset = 0, now = new Date()) {
+    return this.functions.read(id, now, offset);
+  }
+
+  configureFunction(actor: Actor, definition: Parameters<OperatingFunctions['configure']>[1], decision?: string) {
+    validateActor(actor);
+    return this.db.transaction(() => {
+      this.refuseRetiredGeneration(actor);
+      return this.functions.configure(actor, definition, decision);
+    }).immediate();
+  }
+
+  reportFunction(actor: Actor, id: string, reading: Parameters<OperatingFunctions['report']>[2]) {
+    validateActor(actor);
+    return this.db.transaction(() => {
+      this.refuseRetiredGeneration(actor);
+      return this.functions.report(actor, id, reading);
+    }).immediate();
   }
 
   // ---------- reads ----------

@@ -233,3 +233,32 @@ the work actually cost. Same genus, different optimization.
 ## License
 
 [MIT](../../LICENSE)
+
+## Ongoing functions
+
+Use **Functions** in the dashboard (or open `/functions`) for standing
+responsibilities that do not end when an initiative ships. After the principal
+and lead agree to a new function, use `helmo_configure_function` and cite that
+decision. The owner can update the full definition without replacing the
+creation decision. Link roadmap initiatives that changed the function, Work
+tickets or recurring templates that implement planned work, and exception
+tickets. A one-off action needs a due instant or a ticket with a scheduled date.
+Linking does not edit the tickets, reroute their owners, or admit unattended work.
+
+`helmo_list_functions` can filter by initiative or ticket. Use
+`helmo_get_function` for the dashboard record and older reported statuses.
+`helmo_report_function` accepts dated observations and a source. An owner
+judgment also carries a reason. A planned function uses its latest due action
+for status, regardless of any separately reported status. Completion means the
+Work ticket is done, including a completed pass that found nothing to change.
+An unsuccessful pass must not be closed as done. Uptime is completed actions
+out of up to the ten latest due actions, including scheduled slots with no
+instance. For an outside function, choose reported status and a freshness
+threshold. Missing and stale status observations read unknown. Stale measure
+values remain visible with their source and observation time.
+
+Cost uses Work events dated in the preceding UTC calendar month for linked
+tickets and instances of linked templates. Amounts retain their reported basis,
+including estimates, and exclude outside bills and work without recorded cost.
+A measured zero is different from no cost observations. The page is read-only.
+A report does not dispatch a ticket or trigger an outside action.

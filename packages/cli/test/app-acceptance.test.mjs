@@ -9,6 +9,8 @@
 // the retired set, which this fixture rebases onto ephemeral ports — a test
 // that bound 4410 would be fighting the installation it is meant to be
 // proving, and would pass or fail on whether a dashboard happened to be up.
+import { Client } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { test } from 'node:test';
 import { legacyHoldUpdate } from '../../../scripts/test-legacy-hold.mjs';
 import assert from 'node:assert/strict';
@@ -807,4 +809,46 @@ test('the roadmap list says what remains and what shipped, with every denominato
   assert.equal(detail.project.id, worked);
   assert.equal(detail.project.remaining_work, undefined);
   assert.equal((await fetch(origin + '/api/v1/roadmap/projects/R-9999')).status, 404);
+});
+
+test('the served Functions board and shipped agent tool read the same function', async (t) => {
+  const homes = installation(t);
+  const { origin } = await startApp(t, homes);
+  const client = new Client({ name: 'functions-fixture', version: '1' });
+  const actor = { kind: 'human', name: 'Fixture owner' };
+  await client.connect(new StdioClientTransport({
+    command: process.execPath, args: [join(BIN, 'helmo'), 'mcp'],
+    env: env({ ...homes, HELMO_ACTOR: JSON.stringify(actor) }),
+  }));
+  t.after(() => client.close());
+  async function call(name, args) {
+    const result = await client.callTool({ name, arguments: args });
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    return JSON.parse(result.content[0].text).result;
+  }
+  const id = 'F-test-desk';
+  const planned = seedTicket(homes, 'Synthetic planned action');
+  const date = new Date(Date.now() - 60000).toISOString();
+  closeTicket(homes, planned, 'Pass complete. No change needed.');
+  await call('helmo_configure_function', {
+    definition: {
+      id, name: 'Synthetic desk', description: 'Contract fixture', scope: 'Synthetic checks only',
+      owner: actor.name, version: '0.1', status_mode: 'planned', status_definition: 'Latest action done',
+      stale_after_hours: 24, initiatives: ['R-1'], planned_work: [{ ticket_id: planned, due_at: date }],
+      exceptions: [], measures: [{ id: 'items', name: 'Items', unit: 'count', goal: null, stale_after_hours: 24 }],
+    },
+    creation_decision: 'Fixture decision',
+  });
+  await call('helmo_report_function', {
+    function_id: id, reading: { target: 'measure', measure_id: 'items', value: 0, observed_at: date, source: 'Fixture counter', kind: 'report' },
+  });
+  assert.equal((await fetch(origin + '/functions')).status, 200);
+  const dashboard = (await (await fetch(origin + '/api/v1/functions')).json()).data.functions[0];
+  assert.deepEqual(dashboard, await call('helmo_get_function', { function_id: id }));
+  assert.equal(dashboard.status.value, 'up');
+  assert.equal(dashboard.measures[0].reading.source, 'Fixture counter');
+  for (const [query, args] of [['initiative=R-1', { initiative: 'R-1' }], [`ticket=${planned}`, { ticket: planned }]]) {
+    assert.deepEqual((await (await fetch(`${origin}/api/v1/functions?${query}`)).json()).data,
+      await call('helmo_list_functions', args));
+  }
 });

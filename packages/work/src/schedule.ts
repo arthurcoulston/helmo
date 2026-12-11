@@ -35,10 +35,16 @@ function parseCronField(spec: string, min: number, max: number, label: string): 
 export interface Schedule {
   /** First occurrence strictly after `after`. */
   next(after: Date): Date;
+  /** Most recent occurrence through at, strictly after the schedule anchor. */
+  atOrBefore(at: Date, anchor: Date): Date | null;
 }
 
 class Interval implements Schedule {
   constructor(private ms: number) {}
+  atOrBefore(at: Date, anchor: Date): Date | null {
+    const slots = Math.floor((at.getTime() - anchor.getTime()) / this.ms);
+    return slots >= 1 ? new Date(anchor.getTime() + slots * this.ms) : null;
+  }
   next(after: Date): Date {
     return new Date(after.getTime() + this.ms);
   }
@@ -49,6 +55,34 @@ class Cron implements Schedule {
     private minute: CronField, private hour: CronField, private dom: CronField,
     private month: CronField, private dow: CronField,
   ) {}
+  private matches(t: Date): boolean {
+    return this.minute.matches(t.getUTCMinutes()) && this.hour.matches(t.getUTCHours()) &&
+      this.dom.matches(t.getUTCDate()) && this.month.matches(t.getUTCMonth() + 1) &&
+      this.dow.matches(t.getUTCDay());
+  }
+
+  atOrBefore(at: Date, anchor: Date): Date | null {
+    const t = new Date(at);
+    t.setUTCSeconds(0, 0);
+    // Search by UTC day first so sparse schedules don't scan unused minutes.
+    for (let days = 0; days <= 400 && t > anchor; days++) {
+      if (this.dom.matches(t.getUTCDate()) && this.month.matches(t.getUTCMonth() + 1) && this.dow.matches(t.getUTCDay())) {
+        const minute = t.getUTCMinutes();
+        const hour = t.getUTCHours();
+        for (let h = hour; h >= 0; h--) {
+          if (!this.hour.matches(h)) continue;
+          for (let m = h === hour ? minute : 59; m >= 0; m--) {
+            if (!this.minute.matches(m)) continue;
+            t.setUTCHours(h, m);
+            return t > anchor ? t : null;
+          }
+        }
+      }
+      t.setUTCHours(-1, 59);
+    }
+    return null;
+  }
+
   // Minute-scan is plenty: schedules that match nothing within 400 days are a
   // configuration error, not a use case.
   next(after: Date): Date {
@@ -56,11 +90,7 @@ class Cron implements Schedule {
     t.setUTCSeconds(0, 0);
     for (let i = 0; i < 400 * 24 * 60; i++) {
       t.setUTCMinutes(t.getUTCMinutes() + 1);
-      if (
-        this.minute.matches(t.getUTCMinutes()) && this.hour.matches(t.getUTCHours()) &&
-        this.dom.matches(t.getUTCDate()) && this.month.matches(t.getUTCMonth() + 1) &&
-        this.dow.matches(t.getUTCDay())
-      ) return new Date(t.getTime());
+      if (this.matches(t)) return new Date(t.getTime());
     }
     throw new HelmoError('Schedule never matches within 400 days — check the cron expression.');
   }

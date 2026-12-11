@@ -476,6 +476,15 @@ export function archiveCursor(params: URLSearchParams): number {
 
 export function workRequest(req: IncomingMessage, res: ServerResponse) {
   const apiUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+  if (req.method === 'GET' && apiUrl.pathname === '/api/v1/functions') {
+    const initiative = apiUrl.searchParams.get('initiative');
+    const ticket = apiUrl.searchParams.get('ticket');
+    const ids = store.listFunctions({ initiative: initiative ?? undefined, ticket: ticket ?? undefined });
+    const functions = initiative !== null || ticket !== null ? ids : ids.map(({ id }) => store.readFunction(id));
+    res.writeHead(200, JSON_HEADERS);
+    res.end(apiJson('functions', { functions }));
+    return;
+  }
   if (apiUrl.pathname === '/api/v1/work') {
     res.writeHead(200, JSON_HEADERS);
     res.end(apiJson('work', workSnapshot({
@@ -530,7 +539,7 @@ export function workRequest(req: IncomingMessage, res: ServerResponse) {
     });
     return;
   }
-  if (uiRequest(req, res, { areas: ['work'], defaultArea: 'work' })) return;
+  if (uiRequest(req, res, { areas: ['work', 'functions'], defaultArea: 'work' })) return;
   res.writeHead(404, { 'content-type': 'text/plain' });
   res.end('Unknown Work route.');
 }

@@ -1,3 +1,4 @@
+import { FunctionsView, type FunctionsData } from "./FunctionsView"
 import { TeamView, type TeamData } from "./TeamView"
 import { RuntimeView, type RuntimeData } from "./RuntimeView"
 import * as React from "react"
@@ -20,6 +21,7 @@ import {
   ChartNoAxesCombinedIcon,
   SirenIcon,
   MapIcon,
+  RepeatIcon,
   MoonIcon,
   SquareArrowOutUpRightIcon,
   SunIcon,
@@ -110,6 +112,7 @@ const DESTINATIONS: Destination[] = [
     icon: ClipboardListIcon,
     rendered: true,
   },
+  { id: "functions", label: "Functions", href: "/functions", icon: RepeatIcon, rendered: true },
   { id: "incidents", label: "Incidents", href: "/incidents", icon: SirenIcon, rendered: true },
   { id: "history", label: "History", href: "/history", icon: ChartNoAxesCombinedIcon, rendered: true },
   {
@@ -953,6 +956,8 @@ function AreaContent({ area, state, selected, areas, period, onPeriodChange }: {
   if (area.id === "runtime") return <RuntimeView data={state.data as RuntimeData} workAvailable={areas.includes("work")} />
 
   if (area.id === "roadmap") return <RoadmapView data={state.data as RoadmapData} selected={selected} />
+
+  if (area.id === "functions") return <FunctionsView data={state.data as FunctionsData} roadmapAvailable={areas.includes("roadmap")} />
 
   if (area.id === "incidents") return <IncidentsView data={state.data as IncidentsData} />
 

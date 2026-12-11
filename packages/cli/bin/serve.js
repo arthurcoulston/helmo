@@ -266,6 +266,7 @@ const running = await startAppServer(appConfig(), (request, response) => {
       }
       return workRequest(request, response);
     }
+    if (/^\/api\/v1\/functions(?:\?|$)/.test(request.url ?? '')) return workRequest(request, response);
     if (request.url === '/api/v1/issues') {
       response.writeHead(200, JSON_HEADERS); response.end(apiJson('issues', issuesSnapshot())); return;
     }

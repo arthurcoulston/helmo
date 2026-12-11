@@ -1,3 +1,4 @@
+import { FunctionLinks } from "./FunctionsView"
 import * as React from "react"
 import { type ExpandedState } from "@tanstack/react-table"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -370,7 +371,7 @@ export function RoadmapView({ data, selected }: { data: RoadmapData; selected: s
         className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         onCloseAutoFocus={(event) => { if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus() } }}
       >
-        {open ? <ProjectRecord row={open} detail={detail.detail} error={detail.error} />
+        {open ? <><ProjectRecord row={open} detail={detail.detail} error={detail.error} /><FunctionLinks kind="initiative" id={openId} /></>
           : <SheetHeader><SheetTitle>No project</SheetTitle></SheetHeader>}
       </SheetContent>
     </Sheet>

@@ -192,7 +192,10 @@ A roster seat's memory lives at `$REV_HOME/memory/<seat>/MEMORY.md` by
 default. Workers of the same seat share it. An existing `memory_dir` setting
 still takes precedence. At loop launch and in roster meeting sessions, Runtime
 adds the index (up to 16 KiB) and its location to the prompt. Seats create the
-index when they have a lesson to keep and can link to longer notes on disk.
+index when they first record a useful correction. They keep the action and
+when it applies in the index, with links for longer examples or rationale.
+The ordinary loop prompt asks the seat to check for applicable corrections
+before making work choices, even when the ticket does not mention memory.
 The default lives outside the release, so upgrades need no roster edit or
 copy of the index. Keep different seats' directories separate.
 

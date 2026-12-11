@@ -14,6 +14,7 @@ import { raiseWedgeAlarm, recordInactivity, wedgeDecide, type InactivityClaim } 
 import { breakerDecide, declineDecide, ladderDecide, routedDeclines, limitDecide, probeDecide, rollingMean, foreignHolds, foreignHoldsReason, velocityToPause, wakeDecide, type ForeignHold } from './ladder.js';
 import { logEvent, occupiedPid, paceAutoRelease, pidAlive, runningStamp, sClear, sGet, sHas, sOwner, sReleaseOwned, sSet, sSetOwned, sValue, streak, streakMap, streakMapSet, streakReset } from './sentinels.js';
 import { ancestryBroken, ancestryStamp } from './ancestry.js';
+import { SEAT_MEMORY_WORK_PROMPT } from './seat-memory.js';
 import { TICKET_WORKSPACE_PROMPT } from './ticket-workspace.js';
 import { runSession } from './shim.js';
 import { GlobalConfig, LoopConfig, RunChoice } from './types.js';
@@ -891,6 +892,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         ? `Another live session in your name — an attended sitting or a subagent — holds ${shared.map((h) => h.ticketId).join(', ')}. That work is theirs, not yours: do not claim, change or complete it, and Helmo refuses if you try; a note is the most you may add. `
         : '') +
       draw +
+      (l.memory_dir ? SEAT_MEMORY_WORK_PROMPT : '') +
       split +
       (claimedTicket ? '' : disposition) +
       `record progress honestly, then end the session. ` +

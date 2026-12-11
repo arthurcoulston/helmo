@@ -725,7 +725,10 @@ mock_cmd = "touch $REV_HOME/session-launched"
       .toBe('the seat itself, as this loop composes it\n');
     // The iteration prompt the loop actually built, not a reconstruction.
     expect(receipt.iteration_prompt.retention).toBe('retained');
-    expect(receipt.iteration_prompt.bytes).toBeGreaterThan(0);
+    const promptDigest = receipt.iteration_prompt.sha256;
+    const prompt = readFileSync(join(e.home, 'state', 'context-blobs', promptDigest.slice(0, 2), promptDigest), 'utf8');
+    expect(prompt).toContain('check your seat memory index for applicable corrections, even if the ticket does not mention memory');
+    expect(prompt).toContain('Read the linked lesson if a relevant entry needs details');
     // Written BEFORE the session, which is the whole claim: a receipt taken
     // afterwards would be an account of the files, not of the launch. The
     // journal's own `session.started_at` is the boundary, and it is not a

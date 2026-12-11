@@ -12,12 +12,17 @@ export function defaultMemoryDir(home: string, seat: string): string {
 
 const INDEX_LIMIT = 16 * 1024;
 
+const CAPTURE_GUIDANCE =
+  'When the principal or a review corrects your work, save the reusable rule and when it applies in this seat’s MEMORY.md before ending the session. Keep the action to take in the index itself. Link longer examples or rationale instead of moving the rule out of the index. Update a superseded rule rather than keeping conflicting directions.\n';
+
+export const SEAT_MEMORY_WORK_PROMPT =
+  'After reading your assignment and before making work choices, check your seat memory index for applicable corrections, even if the ticket does not mention memory. Read the linked lesson if a relevant entry needs details, and apply the correction unless current instructions supersede it. Skip unrelated entries. ';
+
 export function seatMemoryContext(dir: string | undefined, home: string, seat: string):
 { path: string; framing: string; index: string | null } | undefined {
   if (!dir) return;
   const path = join(dir, 'MEMORY.md');
   const heading = `\n\n--- Seat memory ---\n\nYour seat's memory index is ${JSON.stringify(path)}.\n`;
-  const guidance = 'Store reusable lessons in this directory. Link longer lessons from the index and look up relevant lessons before repeating similar work.\n';
   let fd: number | undefined;
   try {
     if (dir === defaultMemoryDir(home, seat) &&
@@ -35,12 +40,12 @@ export function seatMemoryContext(dir: string | undefined, home: string, seat: s
       bytes += n;
     }
     if (bytes > INDEX_LIMIT) throw new Error('oversize memory index');
-    return { path, framing: heading + guidance + '\n', index: buf.toString('utf8', 0, bytes) };
+    return { path, framing: heading + CAPTURE_GUIDANCE + '\n', index: buf.toString('utf8', 0, bytes) };
   } catch (e) {
     const missing = (e as NodeJS.ErrnoException).code === 'ENOENT';
     return { path, framing: heading + (missing
-      ? 'No index has been written here yet. Create it and the directory when you first have a lesson to keep.\n' + guidance
-      : 'The index could not be included at startup. Check that it is a readable file no larger than 16 KiB in this seat’s directory.\n'), index: null };
+      ? 'No index has been written here yet. Create it and the directory when you first have a lesson to keep.\n' + CAPTURE_GUIDANCE
+      : 'The index could not be included at startup. Check that it is a readable file no larger than 16 KiB in this seat’s directory.\n' + CAPTURE_GUIDANCE), index: null };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }

@@ -39,7 +39,10 @@ it('loads only the bounded index of the accountable seat, rereads it, and retain
   const shared = join(home, 'memory', 'shared');
   expect(loops.one!.memory_dir).toBe(shared);
   expect(loops.two!.memory_dir).toBe(shared);
-  expect(systemPrompt(loops.one!)).toContain('No index has been written');
+  const firstMeeting = systemPrompt(loops.one!);
+  expect(firstMeeting).toContain('No index has been written');
+  expect(firstMeeting).toContain('save the reusable rule and when it applies in this seat’s MEMORY.md before ending the session');
+  expect(firstMeeting).toContain('Keep the action to take in the index itself');
   mkdirSync(shared, { recursive: true });
   writeFileSync(join(shared, 'MEMORY.md'), 'FIRST LESSON');
   writeFileSync(join(shared, 'long.md'), 'NOT A STARTUP FILE');

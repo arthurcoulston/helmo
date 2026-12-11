@@ -608,10 +608,13 @@ mock_cmd = "true"
     try {
       await waitFor(() => loopPid(e, 'worker') !== null, 'peer-released loop running');
       await waitFor(() => (helm(e, ['get', ticket]) as { status: string }).status === 'done', 'investigation closed after healthy restart');
+      const events = () => readFileSync(join(dir, 'events.log'), 'utf8');
+      // Work records the close before the supervisor removes its local markers.
+      await waitFor(() => events().includes(`resume-complete ticket=${ticket}`), 'supervisor finished release cleanup');
       expect(existsSync(join(dir, 'BLOCKED'))).toBe(false);
       expect(existsSync(join(dir, 'BLOCKED.json'))).toBe(false);
       expect(existsSync(join(dir, '.auto_release.json'))).toBe(false);
-      expect(readFileSync(join(dir, 'events.log'), 'utf8')).toMatch(/agent-resume.*BLOCKED cleared/);
+      expect(events()).toMatch(/agent-resume.*BLOCKED cleared/);
       expect((helm(e, ['list', '--status', 'awaiting_human']) as { tickets: unknown[] }).tickets).toHaveLength(0);
     } finally {
       proc.kill('SIGKILL');

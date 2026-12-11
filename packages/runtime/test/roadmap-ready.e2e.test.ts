@@ -177,3 +177,118 @@ mock_cmd = "true"
     rmSync(temp, { recursive: true, force: true });
   }
 });
+
+it('dispatches from an idle lane while the same seat holds a sibling lane claim', { timeout: 30_000 }, async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'roadmap-sibling-'));
+  const roadmapDb = join(temp, 'roadmap.db');
+  const workDb = join(temp, 'work.db');
+  const roadmap = new Roadmap(roadmapDb);
+  const work = new Work(workDb);
+  const env = { ...process.env, REV_HOME: temp, HELMO_DB: workDb, ROADMAP_DB: roadmapDb };
+  let child: ChildProcess | undefined;
+  let log = '';
+  try {
+    const queue = (title: string, lane?: string) => {
+      const project = roadmap.createProject(lead, { title }).id;
+      roadmap.recordReadinessVerdict(operator, {
+        project_id: project, verdict: 'pass', note: 'Ready.', reviewed_revision: roadmap.readinessRevision(project),
+      });
+      roadmap.setShipNext(operator, { project_id: project, decided_by: operator.name, reason: 'Go.', lane });
+      return project;
+    };
+    const current = queue('Current initiative');
+    roadmap.updateProject(operator, { project_id: current, status: 'Active', note: 'Started.' });
+    work.setDeliveryScope(operator, roadmapDb);
+    const next = queue('Next initiative', 'build');
+    const ticket = (lane: string) => work.createTicket(operator, {
+      title: 'Work in ' + lane, body: 'Fixture.', type: 'build', workstream: 'team', project: current, lane,
+    }).id;
+    const builder = { ...lead, name: 'builder', session: 'rev:sibling', generation: 'rev:sibling:fixture' };
+    const sibling = ticket('another');
+    expect(work.launchClaim(builder, 'team', 'builder', builder.generation, undefined, undefined, undefined, 'another').ticket_id).toBe(sibling);
+    expect(work.wakeCheck(work.maxSeq(), 'team', 'builder', 'build')).toMatchObject({ ready_count: 0, held_count: 1 });
+    const claimBefore = work.seatHolds('builder').find(({ ticket_id }) => ticket_id === sibling);
+
+    // Exercise the installed Work/Roadmap gates before starting Runtime. An
+    // occupied target lane or a project meeting still vetoes no-slot dispatch.
+    const occupied = ticket('build');
+    const other = { ...builder, session: 'rev:other', generation: 'rev:other:fixture' };
+    expect(work.launchClaim(other, 'team', 'builder', other.generation, undefined, undefined, undefined, 'build').ticket_id).toBe(occupied);
+    const dispatch = () => JSON.parse(execFileSync(process.execPath, [workCli, 'dispatch-roadmap-ready',
+      '--lane', 'build', '--worker', 'rev:builder', '--seat', 'builder', '--workstream', 'team',
+      '--lead', 'lead', '--lead-stream', 'team'], {
+      encoding: 'utf8', env: { ...env, HELMO_ACTOR: JSON.stringify({ name: 'runtime-watch', kind: 'orchestrator' }) },
+    })).dispatched;
+    expect(dispatch()).toBeNull();
+    expect(roadmap.getProject(next).status).toBe('Ready');
+    work.updateTicket(other, { ticket_id: occupied, status: 'done', note: 'Finished.',
+      completion_account: { category: 'maintenance', summary: 'Finished fixture.' },
+      evidence: [{ kind: 'other', ref: 'fixture', note: 'Finished.' }],
+    });
+    const meeting = work.startMeeting(lead, { projects: [next] });
+    expect(dispatch()).toBeNull();
+    expect(roadmap.getProject(next).status).toBe('Ready');
+    expect(work.listTickets({ project: next })).toHaveLength(0);
+    work.closeMeeting(lead, meeting.id, 'Resume the queued go.');
+
+    for (const worker of ['builder', 'sibling']) {
+      mkdirSync(join(temp, worker));
+      execFileSync('git', ['init', '--quiet', join(temp, worker)]);
+    }
+    writeFileSync(join(temp, 'roster.toml'), `[global]
+helmo_cli = "${workCli}"
+helmo_mcp_server = "${join(workspace, 'packages/work/dist/server.js')}"
+helmo_db = "${workDb}"
+lead_seat = "lead"
+poll_seconds = 0.1
+usage_poll_seconds = 0
+[loops.lead]
+workstream = "*"
+cwd = "${temp}"
+runtime = "mock"
+mock_cmd = "true"
+[loops.builder]
+workstream = "team"
+seat = "builder"
+lane = "build"
+cwd = "${join(temp, 'builder')}"
+runtime = "mock"
+mock_cmd = "true"
+[loops.sibling]
+workstream = "team"
+seat = "builder"
+lane = "another"
+cwd = "${join(temp, 'sibling')}"
+runtime = "mock"
+mock_cmd = "true"
+`);
+    mkdirSync(join(temp, 'state', 'builder'), { recursive: true });
+    writeFileSync(join(temp, 'state', 'builder', 'IDLE'), `${work.maxSeq()}\nwaiting\n`);
+    child = spawn(process.execPath, [revCli, 'run', 'builder'], { cwd: temp, env });
+    child.stdout?.on('data', (data) => { log += String(data); });
+    child.stderr?.on('data', (data) => { log += String(data); });
+    const deadline = Date.now() + 10_000;
+    while (roadmap.getProject(next).status === 'Ready' && Date.now() < deadline && child.exitCode === null) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(roadmap.getProject(next).status, log).toBe('Planned');
+    const [assignment] = work.listTickets({ project: next });
+    expect(work.listTickets({ project: next })).toHaveLength(1);
+    expect(assignment).toMatchObject({ assignee: 'lead', status: 'open', type: 'planning' });
+    expect(roadmap.getEvents(next).filter((event) => event.event_type === 'ready_dispatched')).toHaveLength(1);
+    expect(dispatch()).toBeNull();
+    expect(work.getTicket(sibling).status).toBe('in_progress');
+    expect(work.seatHolds('builder').find(({ ticket_id }) => ticket_id === sibling)).toEqual(claimBefore);
+  } finally {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      await new Promise<void>((resolve) => {
+        const stop = setTimeout(() => child!.kill('SIGKILL'), 3_000);
+        child!.once('exit', () => { clearTimeout(stop); resolve(); });
+        child!.kill('SIGTERM');
+      });
+    }
+    work.close();
+    roadmap.close();
+    rmSync(temp, { recursive: true, force: true });
+  }
+});

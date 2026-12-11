@@ -426,7 +426,9 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       }
       if (sharedWith !== '') refreshShared(); // holds can end while the loop idles
       const w = ownHeldWork(g, l, polled, firstPoll && poolWorker(l));
-      if (!w.ready_count && !w.held_count) tryDispatch();
+      // held_count is seat-wide; a sibling can be working while this lane
+      // has room. Work rechecks lane occupancy and meetings in its transaction.
+      if (!w.ready_count) tryDispatch();
       // All loops wake on motion only (H-426; store-wide since H-92): ready_count
       // is a standing property, not motion, so a loop that declines a ticket and
       // idles would be re-woken by that same ticket every poll, forever. The one
@@ -773,7 +775,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       }
       claimUnanswered = false;
       if (!claimedTicket) {
-        if (claim.how === 'nothing_ready' && !before.held_count) tryDispatch();
+        if (claim.how === 'nothing_ready') tryDispatch();
         logEvent(l.name, claim.act === 'idle' ? 'launch-idle' : 'launch-denied', claim.reason);
         if (claim.act !== 'idle') console.log(`rev: pool worker '${l.name}' was not admitted to launch — ${claim.reason}`);
         sSet(l.name, 'IDLE', `${before.max_seq}\n${claim.reason}\n`);
@@ -1390,7 +1392,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         // motion silently.
         const polledAfter = tryWakeCheck(g, l, 0);
         const after = polledAfter && ownHeldWork(g, l, polledAfter, false);
-        if (after && !after.ready_count && !after.held_count) tryDispatch();
+        if (after && !after.ready_count) tryDispatch();
         // A store-wide session may make its final queue read before it exits.
         // Advancing to a snapshot taken after that exit would acknowledge any
         // event in between without ever showing it to the session. Retain the

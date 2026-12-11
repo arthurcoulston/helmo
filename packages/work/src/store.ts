@@ -2118,6 +2118,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     }
     const title = `Compose the build tickets for ${project} [go ${go}]`;
     return this.db.transaction(() => {
+      if ([seat, lead].some((name) => this.projectInMeeting(name, project))) return null;
       const receipt = this.db.prepare(`
         SELECT ticket_id AS id FROM events
         WHERE event_type = 'created' AND json_extract(actor, '$.name') = 'runtime-watch'
@@ -2129,7 +2130,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
       const scope = this.deliveryScope();
       if (scope?.error) return null;
       const ready = this.listTickets({
-        ready: true, launchable: true, workstream, caller: seat, lane, projects: scope?.projects, limit: 2,
+        ready: true, launchable: true, workstream, caller: seat, meeting_seat: seat, lane, projects: scope?.projects, limit: 2,
       });
       if (generation || !slot ? ready.length !== 0 : ready.length !== 1 || ready[0]?.id !== slot) return null;
       const holds = this.db.prepare(`

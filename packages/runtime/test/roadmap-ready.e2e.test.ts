@@ -225,11 +225,13 @@ it('dispatches from an idle lane while the same seat holds a sibling lane claim'
       completion_account: { category: 'maintenance', summary: 'Finished fixture.' },
       evidence: [{ kind: 'other', ref: 'fixture', note: 'Finished.' }],
     });
-    const meeting = work.startMeeting(lead, { projects: [next] });
-    expect(dispatch()).toBeNull();
-    expect(roadmap.getProject(next).status).toBe('Ready');
-    expect(work.listTickets({ project: next })).toHaveLength(0);
-    work.closeMeeting(lead, meeting.id, 'Resume the queued go.');
+    for (const attending of [lead, { ...lead, name: 'builder', session: 'meeting:fixture' }]) {
+      const meeting = work.startMeeting(attending, { projects: [next] });
+      expect(dispatch()).toBeNull();
+      expect(roadmap.getProject(next).status).toBe('Ready');
+      expect(work.listTickets({ project: next })).toHaveLength(0);
+      work.closeMeeting(attending, meeting.id, 'Resume the queued go.');
+    }
 
     for (const worker of ['builder', 'sibling']) {
       mkdirSync(join(temp, worker));

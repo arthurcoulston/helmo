@@ -579,7 +579,8 @@ try {
       try {
         out({ dispatched: roadmap.dispatchReady(lane, lead, slot ?? null, (project, go) =>
           store.composeReadyProject(controller, { project, go, lane, worker, seat, workstream,
-            lead, leadStream, leadLane, slot, generation })) });
+            lead, leadStream, leadLane, slot, generation }),
+          (project) => [seat, lead].some((name) => store.projectInMeeting(name, project))) });
       } finally { roadmap.close(); }
       break;
     }

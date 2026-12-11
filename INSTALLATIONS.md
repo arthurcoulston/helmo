@@ -640,6 +640,13 @@ retained release, restore the entry-point pins and activate it; preserve the
 post-upgrade stores either way, because a rollback is not a reason to discard
 what the new version wrote.
 
+## Upgrade to v5.10.1
+
+Stop the old writers, back up both stores and Runtime state together, and
+select the verified release set as described below. Work and Roadmap schemas
+and the Runtime migration declaration are unchanged from v5.10.0. Keep the
+existing Runtime home, role composition, and local overlay.
+
 ## Upgrade to v5.10.0
 
 Stop the old writers, back up both stores and Runtime state together, and

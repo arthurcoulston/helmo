@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.10.1 — 2026-12-10
+
+- Approved initiatives can start in an idle lane even when the same seat is
+  working in another lane. An occupied or meeting-held target lane still waits.
+
+Follow the [upgrade instructions](INSTALLATIONS.md#upgrade-to-v5101).
+
 ## v5.10.0 — 2026-12-10
 
 - Start and wrap a principal meeting with the [shipped procedures](agents/meeting/README.md). The seat’s loop keeps taking unrelated work. Close records the attributed handoff and releases the marked work for pickup. An abandoned mark expires.

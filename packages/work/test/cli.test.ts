@@ -372,10 +372,10 @@ describe('a flag the command has no field for (R-39 Q9)', () => {
   });
 
   it('refuses an unknown flag on a read command as well, so a filter that does not exist cannot look like no filter', () => {
-    const r = cli('list', '--project', 'R-123');
+    const r = cli('list', '--unknown-filter', 'example');
 
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain('--project');
+    expect(r.stderr).toContain('--unknown-filter');
   });
 
   // One tsx spawn per command, so this one is slow on purpose: the table is

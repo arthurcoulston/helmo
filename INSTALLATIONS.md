@@ -640,6 +640,21 @@ retained release, restore the entry-point pins and activate it; preserve the
 post-upgrade stores either way, because a rollback is not a reason to discard
 what the new version wrote.
 
+## Upgrade to v5.10.0
+
+Stop the old writers, back up both stores and Runtime state together, and
+select the verified release set as described below. Work adds two indexes
+when it opens the existing store. There is no record backfill. Run Work,
+Roadmap and Runtime from the same release before starting a meeting. Older
+writers do not honor meeting marks, so recover with the coherent stopped
+backup rather than switching code over an active mark.
+
+Refresh the installed role composition without replacing the local overlay.
+Read [Meetings with the principal](agents/meeting/README.md) to bind Start and
+Close to your chat, or ask the seat to follow those shipped files by path.
+Keep the Runtime home and any seat-memory directory overrides so the
+existing corrections carry forward.
+
 ## Which versions go together, and what a migration cannot undo
 
 **A version here is one commit, not an npm version.** Package manifests carry

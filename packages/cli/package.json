@@ -1,6 +1,6 @@
 {
   "name": "@helmo/cli",
-  "version": "5.9.0",
+  "version": "5.10.0",
   "description": "The one `helmo` command: the front door to the work record, the roadmap and the runtime.",
   "private": true,
   "type": "module",

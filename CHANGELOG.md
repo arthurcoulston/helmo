@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.10.0 — 2026-12-10
+
+- Start and wrap a principal meeting with the [shipped procedures](agents/meeting/README.md). The seat’s loop keeps taking unrelated work. Close records the attributed handoff and releases the marked work for pickup. An abandoned mark expires.
+- Ordinary loop work checks relevant corrections in the seat’s own saved notes, without a reminder on the ticket.
+
+Follow the [upgrade instructions](INSTALLATIONS.md#upgrade-to-v5100).
+
 ## v5.9.0 — 2026-12-10
 
 - Configure a lead to receive local Work tickets when a worker fails or

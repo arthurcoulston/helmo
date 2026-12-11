@@ -1,3 +1,4 @@
+import { BRIEF_SHA256, REVIEW_ACTION_MAX, REVIEW_REF_MAX } from './review-context.js';
 import type { CapacityHold } from './types.js';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -730,7 +731,13 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
         `Record that a product build is ready for independent acceptance. This is separate from ticket status: closing a generic review remains legitimate, while a product ship gate reads only this explicit record. Name every reviewed source snapshot as repo@ plus the full 40-character commit hash and name that commit's author. A later completion supersedes every earlier verdict and returns acceptance to pending, which is the remediation handback. This write is append-only and is allowed on terminal tickets.\n\nUse owner_assurance ONLY where the independent review this offer would wait on has been retired and no reviewer exists to record a verdict — never as a shortcut past one who does. It is your own statement, and it reads as its own state, owner_assured: every reader that means "somebody other than the author judged this" still refuses it, so it unblocks nothing silently. Say which substantive checks you actually ran on exactly these refs, each with the evidence a reader would go and look at, and name who retired the review, where that decision is recorded, and their own words. Any missing field refuses the whole write: an assurance without its authority is a seat asserting its own. A verdict recorded against this completion — any verdict — takes the decision back off you.`,
       inputSchema: strict({
         ticket_id: z.string(),
-        artifacts: z.array(z.object({ ref: z.string(), author: z.string() })).min(1),
+        artifacts: z.array(z.object({
+          ref: z.string(), author: z.string(),
+          author_context: z.object({ model: z.string(), brief_sha256: z.string().regex(BRIEF_SHA256) }).strict().optional()
+            .describe("The artifact author's actual model and exact brief digest when different from the offer writer's context and known."),
+        })).min(1),
+        brief_sha256: z.string().regex(BRIEF_SHA256).optional()
+          .describe('Lowercase SHA-256 of the exact shared work brief used by the offer writer, excluding private session instructions. Omit if unknown. Do not send the brief itself.'),
         note: z.string(),
         owner_assurance: z.object({
           checks: z.array(z.string()).min(1).describe('The substantive checks you actually ran on exactly these refs, one statement each, with their evidence'),
@@ -892,15 +899,45 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
   );
 
   server.registerTool(
+    'helmo_request_focused_fix',
+    {
+      description:
+        'Request a focused fix on the current product completion. Helmo saves the exact last independently accepted refs and the requested changes. Read them under focused_fix in product acceptance, alongside the current offer. This request does not itself record a verdict. For a focused fix, start from the last accepted version and name what needs to change. When the revision comes back, read the difference and check the whole result. Do not pass a fix that loses work we already accepted.',
+      inputSchema: strict({
+        ticket_id: z.string(),
+        completion_seq: z.number().int().positive().describe('The current completion.seq from helmo_check_product_acceptance.'),
+        changes: z.string().trim().min(1).max(4000).describe('Name the passages or behaviors to change and what they should do.'),
+        actor: actorSchema,
+      }),
+    },
+    async ({ actor, ...input }) => {
+      try {
+        return ok(store.requestFocusedFix(resolveActor(actor as Actor | undefined), { ...input, ticket_id: local(input.ticket_id) }));
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
     'helmo_record_acceptance_verdict',
     {
       description:
-        `Record PASS or FAIL from a non-author reviewer against the latest product completion's exact immutable refs. The store rejects a missing completion, a ref mismatch, or a reviewer who authored any reviewed commit. FAIL is a first-class acceptance state; after remediation, the builder records a new completion and the gate returns to pending until another non-author verdict. Prose saying PASS and ticket status done never count as acceptance. This write is append-only and is allowed on terminal tickets.`,
+        `Record PASS or FAIL from a non-author reviewer against the latest product completion's exact immutable refs. The store rejects a missing completion, a ref mismatch, or a reviewer who authored any reviewed commit. A reviewer using the same recorded model and work brief records a judgment, not independent acceptance. When the offer records a brief for the same model, give the actual brief digest or the review remains a judgment. Independent FAIL holds the completion until remediation and a new offer. If product acceptance shows an unresolved focused_fix, compare its baseline refs with the offered refs and review the complete result. For a focused fix, start from the last accepted version and name what needs to change. When the revision comes back, read the difference and check the whole result. Do not pass a fix that loses work we already accepted. Prose saying PASS and ticket status done never count as acceptance. This write is append-only and is allowed on terminal tickets.`,
       inputSchema: strict({
         ticket_id: z.string(),
         refs: z.array(z.string()).min(1),
         verdict: z.enum(['pass', 'fail']),
         note: z.string(),
+        brief_sha256: z.string().regex(BRIEF_SHA256).optional()
+          .describe('Lowercase SHA-256 of the exact work brief you used, excluding private session instructions. Omit if unknown.'),
+        review_activity: z.object({
+          elapsed_ms: z.number().int().nonnegative().optional()
+            .describe('Measure from the start of the review to the verdict. Omit when not measured. Do not use time since the offer.'),
+          actions: z.array(z.object({ kind: z.enum(['opened', 'ran']), ref: z.string().max(REVIEW_REF_MAX) }).strict())
+            .max(REVIEW_ACTION_MAX).optional()
+            .describe('Only what you actually opened or ran, by commit/path, Work event or safe web URL. Omit when not recorded. Never send tool arguments, commands, outputs or transcripts.'),
+        }).strict().optional().describe('Reviewer-reported activity, not a quality score or a verified tool trace.'),
         actor: actorSchema,
       }),
     },
@@ -940,7 +977,7 @@ Workstream-level findings have no ticket_id and cannot be disposed.`,
     'helmo_check_product_acceptance',
     {
       description:
-        `Read the explicit product acceptance gate for one ticket. Only state "accepted" is independent acceptance and may ship on that basis. No completion is not_requested; a missing, stale, or self-authored verdict is pending; FAIL is failed; "owner_assured" is a completion nobody independent judged, carrying the owner's own recorded assurance instead — a fourth answer, never a flavour of accepted, and whether it suffices is the reading gate's policy. Generic ticket type and status do not affect this gate. For a process exit suitable for release scripts, use helmo-cli acceptance-check.`,
+        `Read the explicit product acceptance gate for one ticket. Only state "accepted" is independent acceptance and may ship on that basis. No completion is not_requested; a missing, stale, or self-authored verdict is pending. Non-independent judgments appear separately and do not count toward acceptance; FAIL is failed; "owner_assured" is a completion nobody independent judged, carrying the owner's own recorded assurance instead — a fourth answer, never a flavour of accepted, and whether it suffices is the reading gate's policy. The focused_fix field, when present, gives the accepted baseline refs and requested changes alongside the current offer. An unresolved request has no resolved_by. Generic ticket type and status do not affect this gate. For a process exit suitable for release scripts, use helmo-cli acceptance-check.`,
       inputSchema: strict({
         ticket_id: z.string(),
         refs: z.array(z.string()).optional().describe('Optional exact release manifest; when supplied, acceptance of any other refs remains pending/stale'),

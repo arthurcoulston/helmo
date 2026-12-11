@@ -586,3 +586,135 @@ describe("the owner's own assurance, where the independent review was retired", 
       .toMatchObject({ state: 'accepted', reason: 'independently_accepted' });
   });
 });
+
+describe('recorded review activity and shared context', () => {
+  const brief = 'd'.repeat(64);
+  const sameModel: Actor = { ...proof, model: builder.model! };
+  const ref = sha('a');
+
+  it('keeps a shared judgment visible apart from independent verdicts', () => {
+    const s = new Store(':memory:');
+    const { id } = ticket(s);
+    s.recordProductCompletion(builder, {
+      ticket_id: id, artifacts: [{ ref, author: builder.name }], note: 'Ready.', brief_sha256: brief,
+    });
+    const review_activity = { elapsed_ms: 73, actions: [{ kind: 'ran' as const, ref: ref + ':test/review.mjs' }] };
+    const result = s.recordAcceptanceVerdict(sameModel, {
+      ticket_id: id, refs: [ref], verdict: 'pass', note: 'I ran the acceptance test.', brief_sha256: brief, review_activity,
+    });
+    const activity = { ...review_activity, source: 'reviewer_reported' };
+    expect(result).toMatchObject({
+      state: 'pending', reason: 'shared_review_context', verdict: null, verdicts: [],
+      judgments: [{ actor: sameModel, verdict: 'pass', brief_sha256: brief, review_activity: activity }],
+    });
+    expect(s.getEvents(id).at(-1)).toMatchObject({ event_type: 'acceptance_judgment' });
+    expect(s.verdictsSince(0).at(-1)).toMatchObject({ judgment_reason: 'shared_review_context', review_activity: activity });
+    expect(s.acceptanceCoverage([ref])[0]?.completions[0]).toMatchObject({
+      reviewers: [], judgments: [{ name: sameModel.name, reason: 'shared_review_context' }],
+    });
+    expect(s.unresolvedCompletions({ refs: [ref] })[0]).toMatchObject({ state: 'pending' });
+
+    const fail = s.recordAcceptanceVerdict(proof, {
+      ticket_id: id, refs: [ref], verdict: 'fail', note: 'The independent check fails.', brief_sha256: brief,
+    });
+    expect(fail).toMatchObject({ state: 'failed', verdict: { actor: proof }, judgments: [{ actor: sameModel }] });
+    const pending = s.recordProductCompletion(builder, {
+      ticket_id: id, artifacts: [{ ref, author: builder.name }], note: 'New review round.', brief_sha256: brief,
+    });
+    expect(pending).toMatchObject({ state: 'pending', reason: 'stale_verdict' });
+    expect(pending).not.toHaveProperty('judgments');
+  });
+
+  it('uses the artifact author’s context and does not invent a missing brief or activity', () => {
+    const s = new Store(':memory:');
+    const { id } = ticket(s);
+    s.recordProductCompletion(builder, {
+      ticket_id: id, note: 'Ready.',
+      artifacts: [{ ref, author: 'colleague', author_context: { model: proof.model!, brief_sha256: brief } }],
+    });
+    const verdict = { ticket_id: id, refs: [ref], verdict: 'pass' as const, note: 'Fixture passed.' };
+    const shared = s.recordAcceptanceVerdict(proof, { ...verdict, brief_sha256: brief });
+    expect(shared).toMatchObject({ state: 'pending', reason: 'shared_review_context' });
+    expect(shared.judgments![0]).not.toHaveProperty('review_activity');
+    const unknown = s.recordAcceptanceVerdict(proof, verdict);
+    expect(unknown).toMatchObject({ state: 'pending', reason: 'review_brief_unrecorded' });
+    expect(unknown.judgments!.at(-1)).not.toHaveProperty('brief_sha256');
+    const different = s.recordAcceptanceVerdict(proof, { ...verdict, brief_sha256: 'e'.repeat(64) });
+    expect(different).toMatchObject({ state: 'accepted', verdict: { actor: proof } });
+    expect(different.judgments?.map((v) => v.reason)).toEqual(['shared_review_context', 'review_brief_unrecorded']);
+  });
+
+  it('refuses raw payloads, sensitive URL components, and malformed time without a write', () => {
+    const s = new Store(':memory:');
+    const { id } = ticket(s);
+    complete(s, id);
+    const verdict = { ticket_id: id, refs: [ref], verdict: 'pass' as const, note: 'Fixture passed.' };
+    const before = s.maxSeq();
+    for (const review_activity of [
+      { elapsed_ms: -1 },
+      { elapsed_ms: 2, command: 'raw tool input' },
+      { actions: [{ kind: 'opened', ref: 'https://example.com/path?key=fixture' }] },
+      { actions: [{ kind: 'opened', ref: 'https://user:fixture@example.com/path' }] },
+      { actions: [{ kind: 'ran', ref, output: 'raw tool output' }] },
+    ]) expect(() => s.recordAcceptanceVerdict(proof, { ...verdict, review_activity: review_activity as never })).toThrow();
+    expect(s.maxSeq()).toBe(before);
+  });
+});
+
+describe('focused fixes', () => {
+  const changes = 'Rename the pickup step. Keep the lost-key procedure.';
+  const review = (s: Store, id: string, ref: string, verdict: 'pass' | 'fail' = 'pass') =>
+    s.recordAcceptanceVerdict(proof, { ticket_id: id, refs: [ref], verdict, note: 'Reviewed the whole offer.' });
+
+  it('keeps the last accepted refs through rejected offers and replay', () => {
+    const s = new Store(':memory:');
+    const { id } = ticket(s);
+    const baseline = complete(s, id).completion!;
+    const pass = review(s, id, sha('a')).verdict!;
+    const rejected = complete(s, id, sha('b')).completion!;
+    review(s, id, sha('b'), 'fail');
+    const requested = s.requestFocusedFix(proof, { ticket_id: id, completion_seq: rejected.seq, changes });
+    expect(requested.state).toBe('failed');
+    const fix = requested.focused_fix!;
+    expect(fix).toMatchObject({
+      requested_on_completion_seq: rejected.seq, changes, actor: proof,
+      baseline: { completion_seq: baseline.seq, verdict_seq: pass.seq, refs: [sha('a')] },
+    });
+    expect(fix.resolved_by).toBeUndefined();
+
+    expect(complete(s, id, sha('c')).focused_fix).toEqual(fix);
+    expect(review(s, id, sha('c'), 'fail').focused_fix).toEqual(fix);
+    expect(complete(s, id, sha('d')).focused_fix).toEqual(fix);
+    const corrected = review(s, id, sha('d'));
+    const resolution = { completion_seq: corrected.completion!.seq, verdict_seq: corrected.verdict!.seq };
+    expect(corrected.state).toBe('accepted');
+    expect(corrected.focused_fix).toEqual({ ...fix, resolved_by: resolution });
+    expect(s.productAcceptance(id, [sha('a')])).toMatchObject({ state: 'pending', focused_fix: corrected.focused_fix });
+
+    complete(s, id, sha('e'));
+    expect(review(s, id, sha('e')).focused_fix).toEqual(corrected.focused_fix);
+    s.rebuild();
+    expect(s.productAcceptance(id).focused_fix).toEqual(corrected.focused_fix);
+    s.close();
+  });
+
+  it('binds a request to the current offer without changing its acceptance', () => {
+    const s = new Store(':memory:');
+    const { id } = ticket(s);
+    const first = complete(s, id).completion!;
+    const request = { ticket_id: id, completion_seq: first.seq, changes };
+    expect(() => s.requestFocusedFix(proof, request)).toThrow(/No independently accepted version/);
+    review(s, id, sha('a'));
+    expect(() => s.requestFocusedFix(builder, request)).toThrow(/own offer/);
+    expect(() => s.requestFocusedFix(proof, { ...request, changes: ' ' })).toThrow(/passages or behaviors/);
+    const requested = s.requestFocusedFix(proof, request);
+    expect(requested.state).toBe('accepted');
+    expect(requested.focused_fix?.resolved_by).toBeUndefined();
+    const next = complete(s, id).completion!; // Same refs, different offer.
+    expect(() => s.requestFocusedFix(proof, request)).toThrow(/current completion sequence/);
+    const revised = s.requestFocusedFix(proof, { ...request, completion_seq: next.seq, changes: 'Only rename pickup.' });
+    expect(revised.focused_fix?.baseline).toEqual(requested.focused_fix?.baseline);
+    expect(revised.focused_fix?.changes).toBe('Only rename pickup.');
+    s.close();
+  });
+});

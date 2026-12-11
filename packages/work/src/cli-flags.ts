@@ -3,7 +3,8 @@
 // runs on import. The MCP surface validates its input schema separately.
 // --actor is global, but on verdicts it names the reviewer to filter on.
 export const COMMAND_FLAGS: Record<string, readonly string[]> = {
-  'wake-check': ['since-seq', 'workstream', 'assignee', 'lane', 'no-lane'],
+  'wake-check': ['since-seq', 'workstream', 'assignee', 'lane', 'no-lane', 'initiative-review-lead'],
+  'wake-initiative-reviews': ['lead', 'lead-stream', 'lead-lane'],
   'seat-check': ['assignee'],
   leader: ['actor-name', 'off'],
   'self-triage': ['on', 'off'],
@@ -47,8 +48,9 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   explain: ['ticket', 'prerequisite-cursor', 'limit', 'workstream', 'lane', 'no-lane', 'project', 'tickets', 'exclude-tickets'],
   link: ['from', 'to', 'type', 'remove'],
   get: ['ticket', 'history', 'trace', 'cursor', 'limit', 'event', 'field', 'body', 'body-cursor', 'body-limit', 'state-field'],
-  'product-complete': ['ticket', 'artifacts', 'note', 'owner-assurance'],
-  'acceptance-verdict': ['ticket', 'refs', 'verdict', 'note'],
+  'product-complete': ['ticket', 'artifacts', 'note', 'owner-assurance', 'brief-sha256'],
+  'acceptance-verdict': ['ticket', 'refs', 'verdict', 'note', 'brief-sha256', 'review-activity'],
+  'request-focused-fix': ['ticket', 'completion-seq', 'changes'],
   'acceptance-check': ['ticket', 'refs'],
   'acceptance-holds': ['repo', 'refs'],
   'acceptance-coverage': ['refs'],

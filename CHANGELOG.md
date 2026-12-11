@@ -1,5 +1,18 @@
 # Changelog
 
+## v5.8.0 — 2026-12-10
+
+- Record and revise the lead’s understanding of the principal’s direction on
+  a Roadmap initiative. With a lead configured, Runtime starts one review
+  when the last open item on an Active initiative closes. It does not gate
+  status changes.
+- Verdicts can record review time and actions. A different seat sharing both
+  the author’s brief and model records a judgment, not independent acceptance.
+- A focused fix keeps the previously accepted refs and requested changes
+  visible for a whole-result review.
+
+Follow the [upgrade instructions](INSTALLATIONS.md#upgrading-to-v580).
+
 ## v5.7.0 — 2026-12-10
 
 New and upgrading installations receive updated team, Prime, and Builder

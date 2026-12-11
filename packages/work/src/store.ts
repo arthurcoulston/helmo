@@ -1,7 +1,9 @@
 import Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import { boundNote } from '@helmo/core';
-import { projectAcceptance, standingVerdicts } from './acceptance.js';
+import { acceptedRound, projectAcceptance, standingVerdicts } from './acceptance.js';
+import { authorReviewBasis, briefDigest, judgmentReason, reviewActivity } from './review-context.js';
+import type { ReviewActivityInput } from './types.js';
 import { namesInstallation, type Installation } from './install.js';
 import { actionFingerprint, eventBudget, eventPage, EVENT_PAGE_FLOOR_BYTES, questionFingerprint, RESPONSE_BYTES, ticketState, valueAtPath, type BodyPageRequest, type EventPageReading, type EventPageRequest, type StateReading } from './presentation.js';
 import { parseSchedule } from './schedule.js';
@@ -768,7 +770,10 @@ const IMMUTABLE_COMMIT_REF = /^[^\s@]+@[0-9a-f]{40}$/;
 
 function normalizeArtifacts(input: ProductArtifact[] | undefined): ProductArtifact[] {
   if (!input?.length) throw new HelmoError('Product completion requires at least one artifact: {ref: "repo@<full 40-character commit>", author: "name"}.');
-  const artifacts = input.map((a) => ({ ref: a.ref?.trim(), author: a.author?.trim() }));
+  const artifacts = input.map((a) => {
+    const author_context = authorReviewBasis(a.author_context);
+    return { ref: a.ref?.trim(), author: a.author?.trim(), ...(author_context ? { author_context } : {}) };
+  });
   for (const a of artifacts) {
     if (!IMMUTABLE_COMMIT_REF.test(a.ref)) {
       throw new HelmoError(`Artifact ref "${a.ref}" is not immutable. Use repo@ followed by the full 40-character lowercase commit hash.`);
@@ -1921,6 +1926,63 @@ export class Store {
     }
   }
 
+  /** Pair the quiet-work check with its durable assignment. The assignment's
+   * created event is the receipt, so racing ticks, restarts and rebuilds
+   * cannot mint another review of the same closing edge. */
+  wakeInitiativeReview(actor: Actor, input: {
+    project: string; activeSince: string; lead: string; leadStream: string; leadLane?: string;
+  }): string | null {
+    if (actor.kind !== 'orchestrator' || actor.name !== 'runtime-watch' || actor.session || actor.generation) {
+      throw new HelmoError('Only the local Runtime controller can wake an initiative review.');
+    }
+    const { project, activeSince, lead, leadStream, leadLane } = input;
+    const title = `Review the delivered outcome for ${project}`;
+    return this.db.transaction(() => {
+      // Match the check-in's continuation signal: blocked, gated and
+      // human-held work still counts. A recurring template is not itself work.
+      if (this.db.prepare(`
+        SELECT 1 FROM tickets WHERE project = ? AND schedule IS NULL
+          AND status NOT IN ('done', 'cancelled') LIMIT 1
+      `).get(project)) return null;
+      const receipt = this.db.prepare(`
+        SELECT COALESCE(MAX(seq), 0) AS seq FROM events WHERE event_type = 'created'
+          AND json_extract(actor, '$.name') = 'runtime-watch'
+          AND json_extract(actor, '$.kind') = 'orchestrator'
+          AND json_extract(payload, '$.title') = ? AND json_extract(payload, '$.project') = ?
+      `).get(title, project) as { seq: number };
+      const closing = this.db.prepare(`
+        SELECT e.ticket_id AS id FROM tickets t JOIN events e ON e.ticket_id = t.id
+        WHERE t.project = ? AND t.schedule IS NULL AND t.status IN ('done', 'cancelled')
+          AND e.seq > ? AND e.ts >= ? AND (
+            (e.event_type = 'updated' AND json_extract(e.payload, '$.diffs.status.from') NOT IN ('done', 'cancelled')
+              AND json_extract(e.payload, '$.diffs.status.to') IN ('done', 'cancelled'))
+            OR (e.event_type = 'answered' AND json_extract(e.payload, '$.resolution') IN ('done', 'cancelled'))
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM events moved WHERE moved.ticket_id = t.id AND moved.seq > e.seq
+              AND json_extract(moved.payload, '$.diffs.project') IS NOT NULL
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM events created WHERE created.ticket_id = t.id AND created.event_type = 'created'
+              AND json_extract(created.actor, '$.name') = 'runtime-watch'
+              AND json_extract(created.actor, '$.kind') = 'orchestrator'
+              AND json_extract(created.payload, '$.title') = ?
+          )
+        ORDER BY e.seq DESC LIMIT 1
+      `).get(project, receipt.seq, activeSince, title) as { id: string } | undefined;
+      if (!closing) return null;
+      return this.createTicket(actor, {
+        title, project, assignee: lead, workstream: leadStream, lane: leadLane,
+        type: 'planning', priority: 0,
+        body: `${closing.id} closed and ${project} has no other open Work. Start by reading roadmap_get_project for ${project}, especially the lead's current direction_understanding. If it is missing, establish what you understand from the initiative and its recorded decisions, write it with roadmap_record_direction, and say what is uncertain. Recheck that the initiative is Active and has no other open work before judging. If that no longer holds, record why and close this review without moving it.
+
+Use the delivered result as the person it serves would. Test what matters against that direction, using checks that could fail. Record what you tried, what it did for that person, and what remains unproved. The ticket checklists alone are not the outcome.
+
+If work remains, leave the initiative Active and file one concrete ticket under ${project} for what is still needed. Record its ID here. If delivered, use roadmap_update_project to record what you checked and move to Monitoring. Use Completed only if the principal's standing maintenance decision is already on the record. Before changing status, recheck that the initiative is still Active and that no other work has opened. Pass the current Roadmap revision. Close this review with the observed result and evidence.`,
+      }).id;
+    }).immediate();
+  }
+
   private refuseOutsideDelivery(actor: Actor, ticketId: string | null, project: string | null | undefined): void {
     const scope = supervised(actor) ? this.deliveryScope() : null;
     if (!scope || (project && scope.projects.includes(project))) return;
@@ -2488,12 +2550,16 @@ export class Store {
    *  against a live store runs the same code rather than a copy of it. */
   productAcceptance(ticketId: string, expectedRefs?: string[]): ProductAcceptance {
     this.getTicket(ticketId);
-    const rows = this.db
-      .prepare("SELECT * FROM events WHERE ticket_id = ? AND event_type IN ('product_completed','acceptance_verdict') ORDER BY seq")
-      .all(ticketId) as Record<string, unknown>[];
     // normalizeRefs here, not in the projection: rejecting a caller's
     // unusable ref is validation of the question, and the replay asks none.
-    return projectAcceptance(rows.map(rowToEvent), expectedRefs ? normalizeRefs(expectedRefs) : undefined);
+    return projectAcceptance(this.acceptanceEvents(ticketId), expectedRefs ? normalizeRefs(expectedRefs) : undefined);
+  }
+
+  private acceptanceEvents(ticketId: string): HelmoEvent[] {
+    const rows = this.db
+      .prepare("SELECT * FROM events WHERE ticket_id = ? AND event_type IN ('product_completed','acceptance_verdict','acceptance_judgment','focused_fix_requested') ORDER BY seq")
+      .all(ticketId) as Record<string, unknown>[];
+    return rows.map(rowToEvent);
   }
 
   /** Which completions are still holding a verdict on commits the caller
@@ -2614,6 +2680,11 @@ export class Store {
           reason: acceptance.reason,
           completion_seq: acceptance.completion!.seq,
           reviewers: standingVerdicts(acceptance.verdicts).map((v) => ({ name: v.actor.name, verdict: v.verdict, seq: v.seq })),
+          ...(acceptance.judgments ? {
+            judgments: standingVerdicts(acceptance.judgments).map((v) => ({
+              name: v.actor.name, verdict: v.verdict, seq: v.seq, reason: v.reason,
+            })),
+          } : {}),
         };
         covering.set(row.ticket_id, judged);
       }
@@ -4033,7 +4104,8 @@ export class Store {
    *  transaction holds one snapshot across all of them, and the ready set is
    *  read once and reused, so newly_ready can never name a ticket missing from
    *  ready_ids. */
-  wakeCheck(seq: number, workstream?: string, assignee?: string, lane?: string | null): {
+  wakeCheck(seq: number, workstream?: string, assignee?: string, lane?: string | null, initiativeReviewLead?: string): {
+    initiative_review_ready?: boolean;
     max_seq: number;
     ready_count: number;
     ready_ids: string[];
@@ -4057,7 +4129,16 @@ export class Store {
       const held = assignee ? this.executableHeld(assignee).filter((t) => !scope || (t.project !== null && scope.projects.includes(t.project))) : [];
       const offered = assignee ? [...ready, ...held] : ready;
       const newlyReadyIds = assignee ? this.newlyReadyFrom(offered, seq, assignee, this.shipNextEnteredAt(scope)) : [];
+      const initiativeReviewReady = initiativeReviewLead && this.listTickets({
+        ready: true, caller: initiativeReviewLead, assignee: initiativeReviewLead,
+        workstream, lane, projects: this.deliveryScope()?.projects, limit: 1000,
+      }).some((ticket) => ticket.type === 'planning' && ticket.title === `Review the delivered outcome for ${ticket.project}`
+        && Boolean(this.db.prepare(`SELECT 1 FROM events WHERE ticket_id = ? AND seq > ?
+          AND event_type = 'created' AND json_extract(actor, '$.name') = 'runtime-watch'
+          AND json_extract(actor, '$.kind') = 'orchestrator' AND json_extract(payload, '$.title') = ?`
+        ).get(ticket.id, seq, ticket.title)));
       return {
+        ...(initiativeReviewReady ? { initiative_review_ready: true } : {}),
         ...(scope ? { delivery_scope: scope } : {}),
         max_seq: maxSeq,
         ready_count: ready.length,
@@ -4157,7 +4238,7 @@ export class Store {
         .prepare(
           `SELECT DISTINCT ticket_id AS id FROM events
            WHERE seq > ? AND ticket_id IN (SELECT value FROM json_each(?))
-             AND event_type IN ('updated','acceptance_verdict','answered','acted')
+             AND event_type IN ('updated','acceptance_verdict','acceptance_judgment','answered','acted')
              AND COALESCE(json_extract(actor, '$.name'), '') NOT IN (?, 'helmo-scheduler')`,
         )
         .all(seq, JSON.stringify(heldIds), caller) as { id: string }[]) candidates.add(r.id);
@@ -4367,7 +4448,7 @@ export class Store {
       .prepare(
         `SELECT e.seq, e.ts, e.ticket_id, e.actor, e.payload, t.workstream FROM events e
          LEFT JOIN tickets t ON t.id = e.ticket_id
-         WHERE e.seq > ? AND e.event_type = 'acceptance_verdict' ${filter} ORDER BY e.seq`,
+         WHERE e.seq > ? AND e.event_type IN ('acceptance_verdict','acceptance_judgment') ${filter} ORDER BY e.seq`,
       )
       .all(...params) as {
       seq: number;
@@ -4379,7 +4460,7 @@ export class Store {
     }[];
     return rows.map((r) => {
       const a = JSON.parse(r.actor) as Actor;
-      const p = JSON.parse(r.payload) as { refs?: string[]; verdict: 'pass' | 'fail'; note?: string };
+      const p = JSON.parse(r.payload) as Partial<VerdictEvent>;
       return {
         seq: r.seq,
         ts: r.ts,
@@ -4387,8 +4468,11 @@ export class Store {
         workstream: r.workstream ?? '',
         actor: { name: a.name, kind: a.kind, ...(a.session ? { session: a.session } : {}) },
         refs: p.refs ?? [],
-        verdict: p.verdict,
+        verdict: p.verdict!,
         note: Array.from(p.note ?? '').slice(0, 200).join(''),
+        ...(p.brief_sha256 ? { brief_sha256: p.brief_sha256 } : {}),
+        ...(p.review_activity ? { review_activity: p.review_activity } : {}),
+        ...(p.judgment_reason ? { judgment_reason: p.judgment_reason } : {}),
       };
     });
   }
@@ -4591,43 +4675,80 @@ export class Store {
    *  on the completion rather than arriving as a second event, so it can never
    *  drift from the refs it assures: a different manifest is a new offer, and
    *  a new offer needs its own assurance. */
-  recordProductCompletion(actor: Actor, input: { ticket_id: string; artifacts: ProductArtifact[]; note: string; owner_assurance?: OwnerAssurance }): ProductAcceptance {
+  recordProductCompletion(actor: Actor, input: { ticket_id: string; artifacts: ProductArtifact[]; note: string; owner_assurance?: OwnerAssurance; brief_sha256?: string }): ProductAcceptance {
     validateActor(actor);
     this.getTicket(input.ticket_id); // terminal tickets remain writable through this append-only record
     if (!input.note?.trim()) throw new HelmoError('note is required on product completion: say what is ready for independent review.');
     rejectSwallowedMarkup({ note: input.note });
     const artifacts = normalizeArtifacts(input.artifacts);
     const owner_assurance = normalizeOwnerAssurance(input.owner_assurance);
+    const brief_sha256 = briefDigest(input.brief_sha256);
     this.refuseForeignExecution(actor, input.ticket_id, 'Recording completion');
     return this.db.transaction(() => {
-      const seq = this.append(now(), input.ticket_id, 'product_completed', actor, { artifacts, note: input.note, ...(owner_assurance ? { owner_assurance } : {}) });
+      const seq = this.append(now(), input.ticket_id, 'product_completed', actor, { artifacts, note: input.note, ...(brief_sha256 ? { brief_sha256 } : {}), ...(owner_assurance ? { owner_assurance } : {}) });
       this.invalidateReleaseHandoffs(input.ticket_id, `product completion moved at event ${seq}`);
       return this.productAcceptance(input.ticket_id);
     }).immediate();
   }
 
-  /** Record an independent verdict against the latest completion's exact
+  /** Request a narrow change without rewriting or revoking its baseline. */
+  requestFocusedFix(actor: Actor, input: { ticket_id: string; completion_seq: number; changes: string }): ProductAcceptance {
+    validateActor(actor);
+    this.getTicket(input.ticket_id);
+    this.refuseRetiredGeneration(actor);
+    const changes = input.changes?.trim();
+    if (!changes || changes.length > 4000) throw new HelmoError('Describe the passages or behaviors to change (1 to 4000 characters).');
+    rejectSwallowedMarkup({ changes });
+    return this.db.transaction(() => {
+      const events = this.acceptanceEvents(input.ticket_id);
+      const current = projectAcceptance(events);
+      const offer = current.completion;
+      if (!offer || offer.seq !== input.completion_seq) {
+        throw new HelmoError('Focused fix must name the current completion sequence. Read product acceptance and review the current offer first.');
+      }
+      if (offer.actor.name === actor.name || offer.artifacts.some((a) => a.author === actor.name)) {
+        throw new HelmoError('An author cannot record a reviewer’s focused fix on their own offer.');
+      }
+      const pending = current.focused_fix;
+      const baseline = pending && !pending.resolved_by ? pending.baseline : acceptedRound(events);
+      if (!baseline) throw new HelmoError('No independently accepted version exists to use as a focused fix baseline. Record an ordinary verdict instead.');
+      this.append(now(), input.ticket_id, 'focused_fix_requested', actor, {
+        requested_on_completion_seq: offer.seq, changes, baseline,
+      });
+      return this.productAcceptance(input.ticket_id);
+    }).immediate();
+  }
+
+  /** Record a review against the latest completion's exact
    *  refs. Ref mismatch and authors reviewing their own commits are rejected;
    *  no prose PASS or generic done status can reach accepted state. */
-  recordAcceptanceVerdict(actor: Actor, input: { ticket_id: string; refs: string[]; verdict: 'pass' | 'fail'; note: string }): ProductAcceptance {
+  recordAcceptanceVerdict(actor: Actor, input: { ticket_id: string; refs: string[]; verdict: 'pass' | 'fail'; note: string; brief_sha256?: string; review_activity?: ReviewActivityInput }): ProductAcceptance {
     validateActor(actor);
     this.getTicket(input.ticket_id);
     if (!input.note?.trim()) throw new HelmoError('note is required on an acceptance verdict: say what the review established.');
     if (input.verdict !== 'pass' && input.verdict !== 'fail') throw new HelmoError('verdict must be "pass" or "fail".');
     this.refuseRetiredGeneration(actor);
     rejectSwallowedMarkup({ note: input.note });
-    const current = this.productAcceptance(input.ticket_id);
-    if (!current.completion) throw new HelmoError(`${input.ticket_id} has no product completion to review. Record immutable refs and authors first.`);
-    const refs = normalizeRefs(input.refs);
-    const expected = current.completion.artifacts.map((a) => a.ref).sort();
-    if (JSON.stringify(refs) !== JSON.stringify(expected)) {
-      throw new HelmoError(`Verdict refs do not match the latest completion exactly. Expected ${JSON.stringify(expected)}; got ${JSON.stringify(refs)}. Review the current refs or record a new completion.`);
-    }
-    if (current.completion.actor.name === actor.name || current.completion.artifacts.some((a) => a.author === actor.name)) {
-      throw new HelmoError(`Actor "${actor.name}" recorded this completion or is named as an artifact author and cannot accept it. Hand the exact refs to a non-author reviewer.`);
-    }
+    const brief_sha256 = briefDigest(input.brief_sha256);
+    const review_activity = reviewActivity(input.review_activity);
     return this.db.transaction(() => {
-      const seq = this.append(now(), input.ticket_id, 'acceptance_verdict', actor, { refs, verdict: input.verdict, note: input.note });
+      const current = this.productAcceptance(input.ticket_id);
+      if (!current.completion) throw new HelmoError(`${input.ticket_id} has no product completion to review. Record immutable refs and authors first.`);
+      const refs = normalizeRefs(input.refs);
+      const expected = current.completion.artifacts.map((a) => a.ref).sort();
+      if (JSON.stringify(refs) !== JSON.stringify(expected)) {
+        throw new HelmoError(`Verdict refs do not match the latest completion exactly. Expected ${JSON.stringify(expected)}; got ${JSON.stringify(refs)}. Review the current refs or record a new completion.`);
+      }
+      if (current.completion.actor.name === actor.name || current.completion.artifacts.some((a) => a.author === actor.name)) {
+        throw new HelmoError(`Actor "${actor.name}" recorded this completion or is named as an artifact author and cannot accept it. Hand the exact refs to a non-author reviewer.`);
+      }
+      const judgment_reason = judgmentReason(current.completion, actor, brief_sha256);
+      const seq = this.append(now(), input.ticket_id, judgment_reason ? 'acceptance_judgment' : 'acceptance_verdict', actor, {
+        refs, verdict: input.verdict, note: input.note,
+        ...(brief_sha256 ? { brief_sha256 } : {}),
+        ...(review_activity ? { review_activity } : {}),
+        ...(judgment_reason ? { judgment_reason } : {}),
+      });
       this.invalidateReleaseHandoffs(input.ticket_id, `acceptance verdict moved at event ${seq}`);
       return this.productAcceptance(input.ticket_id);
     }).immediate();
@@ -5994,7 +6115,11 @@ export class Store {
             this.invalidateReleaseHandoffs(ev.ticket_id, `product completion moved at event ${ev.seq}`);
             break;
           case 'acceptance_verdict':
+          case 'acceptance_judgment':
             this.invalidateReleaseHandoffs(ev.ticket_id, `acceptance verdict moved at event ${ev.seq}`);
+            break;
+          case 'focused_fix_requested':
+            // Read directly from the event log. It is not a verdict.
             break;
           case 'release_handoff_recorded':
             this.applyReleaseHandoff(ev.ts, ev.ticket_id, ev.actor, ev.payload, ev.seq);

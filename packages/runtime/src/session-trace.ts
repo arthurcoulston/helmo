@@ -32,7 +32,7 @@ const PROVIDER_SESSION_STATES = ['observed', 'unsupported'] as const;
 const SESSION_OUTCOMES = ['ok', 'transient', 'apparatus', 'failure'] as const;
 const LAUNCH_PHASES = ['intent', 'admitted', 'dispatching', 'complete', 'quarantined'] as const;
 const TICKET_STATUSES = ['open', 'in_progress', 'awaiting_human', 'done', 'cancelled'] as const;
-const EVENT_TYPES = ['created', 'updated', 'returned', 'return_withdrawn', 'answered', 'linked', 'unlinked', 'spend', 'workstream_set', 'workstream_renamed', 'hygiene_disposed', 'notice_set', 'product_completed', 'acceptance_verdict', 'release_handoff_recorded', 'acted'] as const;
+const EVENT_TYPES = ['created', 'updated', 'returned', 'return_withdrawn', 'answered', 'linked', 'unlinked', 'spend', 'workstream_set', 'workstream_renamed', 'hygiene_disposed', 'notice_set', 'product_completed', 'acceptance_verdict', 'acceptance_judgment', 'release_handoff_recorded', 'acted'] as const;
 const WORK_INSTALLATION: InstallationConfig = {
   homeKey: 'HELMO_HOME', dbKey: 'HELMO_DB', defaultHome: '.helmo', defaultDb: 'helmo.db',
   derivedPrefix: 'dev.helmo', homePattern: /^\.helmo([-_.]|$)/, stripPattern: /^\.?helmo(?=[-_.]|$)/,

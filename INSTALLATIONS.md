@@ -688,6 +688,24 @@ read representative records before resuming work. To return to the old
 release using the saved recovery point, follow the clean restore below
 rather than editing the selection over active stores.
 
+## Upgrading to v5.8.0
+
+Follow [Upgrading](#upgrading) with the existing Runtime home and a stopped
+backup of both stores before any new binaries open them. Direction and review
+records are optional. Work and Roadmap retain their existing statuses and
+published tool names. Do not run older writers over the new records.
+
+To enable initiative review, add `lead_seat = "prime"` under `[global]` in the
+existing roster, using the actual seat name with one configured worker. Start
+the supervisor with the same explicitly configured Roadmap used by Work
+(through delivery scope, the installation binding, or the Roadmap environment).
+When the last open Work on an Active initiative closes, the supervisor records
+one assignment for that lead. A stopped lead is not started by this feature.
+The assignment begins with the current `direction_understanding`. If this is
+absent, the lead can record it with `roadmap_record_direction`. Operators can
+still move initiatives without review. If the roster omits `lead_seat`,
+there is no automatic initiative review.
+
 ## Back up and restore a stopped installation
 
 Use the recovery commands from v5.5 or newer. If the selected release is

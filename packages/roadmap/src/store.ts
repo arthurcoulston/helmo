@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS projects (
   id               TEXT PRIMARY KEY,
   title            TEXT NOT NULL,
   body             TEXT NOT NULL DEFAULT '',
+  direction_understanding TEXT,
   status           TEXT NOT NULL DEFAULT 'Proposed',
   readiness        TEXT NOT NULL DEFAULT 'raw idea',
   readiness_basis  TEXT,
@@ -208,7 +209,7 @@ export class Store {
     // hit an instant SQLITE_BUSY on the lock upgrade instead of waiting
     // (Helmo's H-134; same engine, same trap).
     this.db.exec(SCHEMA);
-    this.addProjectReadingColumns();
+    this.db.transaction(() => this.addProjectReadingColumns()).immediate();
   }
 
   /** SQLite's CREATE TABLE does not add columns to an existing table. */
@@ -219,6 +220,7 @@ export class Store {
     const additions = [
       ['readiness', "TEXT NOT NULL DEFAULT 'raw idea'"],
       ['readiness_basis', 'TEXT'],
+      ['direction_understanding', 'TEXT'],
       ['health', 'TEXT'],
       ['health_reason', 'TEXT'],
       ['archived', 'INTEGER NOT NULL DEFAULT 0'],
@@ -315,7 +317,8 @@ export class Store {
     this.getProject(id);
     const row = this.db.prepare(
       `SELECT COALESCE(MAX(seq), 0) AS rev FROM events
-       WHERE subject_id = ? AND event_type != 'readiness_verdict_recorded' AND (? IS NULL OR seq <= ?)`,
+       WHERE subject_id = ? AND event_type NOT IN ('readiness_verdict_recorded', 'direction_recorded')
+         AND (? IS NULL OR seq <= ?)`,
     ).get(id, throughSeq ?? null, throughSeq ?? null) as { rev: number };
     return row.rev;
   }
@@ -454,6 +457,32 @@ export class Store {
    *  the count itself is a signal the surfaces show. */
   authorizedProjects(): Project[] {
     return this.db.prepare(`SELECT * FROM projects WHERE status IN (${AUTHORIZED_SQL}) ORDER BY id`).all() as unknown as Project[];
+  }
+
+  /** Hold the Active reading steady while Work checks and records the wake.
+   * Read status events, not updated_at: direction and progress also update it. */
+  dispatchActiveReviews(review: (id: string, activeSince: string) => string | null):
+    { project: string; ticket: string }[] {
+    return this.db.transaction(() => {
+      const dispatched: { project: string; ticket: string }[] = [];
+      for (const project of this.authorizedProjects()) {
+        if (statusReading(project.status) !== 'Active') continue;
+        const changes = this.db.prepare(`
+          SELECT ts, json_extract(payload, '$.diffs.status.from') AS prior,
+            COALESCE(json_extract(payload, '$.diffs.status.to'), json_extract(payload, '$.status'), 'ship_next') AS status
+          FROM events WHERE subject_id = ?
+            AND (event_type = 'ship_next_set'
+              OR (event_type = 'updated' AND json_extract(payload, '$.diffs.status.to') IS NOT NULL))
+          ORDER BY seq DESC
+        `).all(project.id) as { ts: string; prior: string | null; status: string }[];
+        const entered = changes.find((change) =>
+          statusReading(change.status) === 'Active' && statusReading(change.prior ?? '') !== 'Active');
+        if (!entered) continue;
+        const ticket = review(project.id, entered.ts);
+        if (ticket) dispatched.push({ project: project.id, ticket });
+      }
+      return dispatched;
+    }).immediate();
   }
 
   /** Post-ship projects (Monitoring, then Completed) — off the ranked list
@@ -744,6 +773,35 @@ export class Store {
       this.applyHealth(ts, p.id, input.health, input.reason);
       return this.getProject(p.id);
     }).immediate();
+  }
+
+  /** The lead's reading of the direction, not a rewrite of approved scope
+   *  or a decision attributed to the principal. */
+  recordDirection(
+    actor: Actor,
+    input: { project_id: string; understanding: string | null; note: string; if_revision?: number },
+  ): { project: Project; revision: number } {
+    validateActor(actor);
+    if (!input.note.trim()) throw new RoadmapError('note is required: say what evidence changed your understanding.');
+    const understanding = input.understanding?.trim() ?? null;
+    if (understanding === '') throw new RoadmapError('understanding must have text, or be null to withdraw it.');
+    rejectSwallowedMarkup({ understanding, note: input.note });
+    return this.db.transaction(() => {
+      const p = this.getProject(input.project_id);
+      if (input.if_revision !== undefined) this.assertRevision(p.id, input.if_revision);
+      if (TERMINAL.includes(statusReading(p.status))) {
+        throw new RoadmapError(`${p.id} is ${p.status} — terminal. The record is permanent.`);
+      }
+      const ts = now();
+      this.append(ts, p.id, 'direction_recorded', actor, { understanding, note: input.note });
+      this.applyDirection(ts, p.id, understanding);
+      return { project: this.getProject(p.id), revision: this.revisionOf(p.id) };
+    }).immediate();
+  }
+
+  private applyDirection(ts: string, id: string, understanding: string | null): void {
+    this.db.prepare('UPDATE projects SET direction_understanding = ?, updated_at = ? WHERE id = ?')
+      .run(understanding, ts, id);
   }
 
   /** True when the only thing an update changes about a terminal project is
@@ -1082,6 +1140,7 @@ export class Store {
           case 'unlinked': this.applyLinked(ev.ts, ev.subject_id, ev.payload['to'] as string, ev.payload['type'] as DepType, false); break;
           case 'ship_next_set': this.applyShipNext(ev.ts, ev.subject_id, ev.payload); break;
           case 'health_recorded': this.applyHealth(ev.ts, ev.subject_id, ev.payload['health'] as Health | null, ev.payload['reason'] as string); break;
+          case 'direction_recorded': this.applyDirection(ev.ts, ev.subject_id, ev.payload['understanding'] as string | null); break;
           case 'actual_recorded': this.applyActual(ev.subject_id, ev.payload); break;
           case 'objective_set': this.applyCharterItem(ev.ts, 'objective', ev.payload); break;
           case 'bet_set': this.applyCharterItem(ev.ts, 'bet', ev.payload); break;

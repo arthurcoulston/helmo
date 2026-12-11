@@ -23,7 +23,7 @@ type Remaining = { open: OpenTicket[]; standing: Standing[]; open_count: number;
 type Result = { kind: string; ref: string; note?: string; role?: string }
 type Milestone = { id: string; title: string; closed_at?: string | null; result: Result | null }
 type Shipped = { milestones: Milestone[]; named_count: number; with_result_count: number; closed_count: number; reading: string; coverage: string }
-type Project = { id: string; title: string; body: string; status: string; archived?: number; actual_usd: number; updated_at: string; parked_reason?: string; unpark_condition?: string; usage_disclosure?: Usage; progress?: LatestProgress; health?: string | null; health_reason?: string | null; readiness?: string | null; remaining_work?: Remaining; shipped?: Shipped }
+type Project = { id: string; title: string; body: string; direction_understanding?: string | null; status: string; archived?: number; actual_usd: number; updated_at: string; parked_reason?: string; unpark_condition?: string; usage_disclosure?: Usage; progress?: LatestProgress; health?: string | null; health_reason?: string | null; readiness?: string | null; remaining_work?: Remaining; shipped?: Shipped }
 type Claim = { kind: string; level?: string; size?: string; predicted_usd?: number; reason: string; author: string; ts: string }
 type Citation = { objective_id: string; claim: string }
 type Ranked = { project: Project; rank: number; explanation: string; blocked_by: string[]; citations: Citation[]; value: Claim | null; effort: Claim | null }
@@ -177,6 +177,10 @@ function ProjectRecord({ row, detail, error }: { row: Row; detail: Detail | null
           carry thousands of characters of filing history, and what remains and
           what shipped read under that are readings nobody scrolls to. The body
           is the reference material; these are the answers. */}
+      {project.direction_understanding ? <section className="flex flex-col gap-2">
+        <h3 className="text-sm font-medium">Lead’s understanding of the direction</h3>
+        <p className="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{project.direction_understanding}</p>
+      </section> : null}
       <RemainingWork work={project.remaining_work} />
       <Milestones shipped={project.shipped} />
       <p className="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{project.body}</p>

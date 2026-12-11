@@ -55,6 +55,10 @@ and avatars still build and render without it. Never point tests at a live DB.
 
 - **Getting an idea in costs nothing** — a title, ideally a sentence. Bad
   ideas belong here, ranked low; that is the process succeeding.
+- **Direction is the lead's current understanding.** Record or revise it
+  with `roadmap_record_direction`, then read it in the initiative's Roadmap
+  panel or with `roadmap_get_project`. The change has an attributed history
+  and does not change the description, readiness, or status.
 - **Rank is derived, never hand-set.** Facts (ship-next, in motion, ready,
   shaping, blocked, parked) set the tier; attributed judgments (value, effort)
   order within it. Every rank explains itself in one line.

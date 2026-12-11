@@ -11,6 +11,7 @@ import { HELMO_VERSION } from '@helmo/core';
 import { runCommand } from './command-name.js';
 
 export interface WakeCheck {
+  initiative_review_ready?: boolean;
   max_seq: number;
   ready_count: number;
   /** in_progress tickets in the loop's own hands — absent from a helmo that
@@ -81,12 +82,12 @@ export interface WorkstreamInfo {
 // for a refusal the caller expects and handles: the launch gate below asks on
 // every iteration, and on a store without the command that forwarded Helmo's
 // whole usage text into the loop's log once per pass.
-function run(g: GlobalConfig, args: string[], actor?: object, quiet = false): unknown {
+function run(g: GlobalConfig, args: string[], actor?: object, quiet = false, timeout?: number): unknown {
   const env: NodeJS.ProcessEnv = { ...process.env };
   if (g.helmo_db) env['HELMO_DB'] = g.helmo_db;
   if (actor) env['HELMO_ACTOR'] = JSON.stringify(actor);
   const out = execFileSync('node', [g.helmo_cli, ...args], quiet
-    ? { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024 }
+    ? { env, timeout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024 }
     : { env, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   return JSON.parse(out);
 }
@@ -561,6 +562,16 @@ export function scopeLabel(l: LoopConfig): string {
   return l.workstream === '*' ? 'all workstreams' : `workstream '${l.workstream}'`;
 }
 
+/** Project review is a local assigned ticket like the other lead wakes. */
+export function wakeInitiativeReviews(g: GlobalConfig, lead: LoopConfig): { project: string; ticket: string }[] {
+  const actor = { name: 'runtime-watch', kind: 'orchestrator', model: 'none', version: HELMO_VERSION };
+  const result = run(g, ['wake-initiative-reviews', '--lead', seatName(lead),
+    '--lead-stream', lead.workstream === '*' ? g.escalation_workstream : lead.workstream,
+    ...(lead.lane ? ['--lead-lane', lead.lane] : []),
+  ], actor, true, 5000) as { dispatched: { project: string; ticket: string }[] };
+  return result.dispatched;
+}
+
 export function wakeCheck(g: GlobalConfig, l: LoopConfig, sinceSeq: number): WakeCheck {
   // workstream '*' (store-wide loops, H-92): no scope filter — any event wakes.
   // The assignee must drop with it: Helm ORs the scope clauses, so keeping it
@@ -571,7 +582,8 @@ export function wakeCheck(g: GlobalConfig, l: LoopConfig, sinceSeq: number): Wak
   // The wake matches the claim. Neither flag goes out until a lane is
   // configured, so a roster without lanes runs against a store without them.
   const lane = l.lane ? ['--lane', l.lane] : l.lane_null ? ['--no-lane'] : [];
-  return run(g, ['wake-check', ...scope, ...lane, '--since-seq', String(sinceSeq)]) as WakeCheck;
+  const review = g.lead_seat === seatName(l) ? ['--initiative-review-lead', seatName(l)] : [];
+  return run(g, ['wake-check', ...scope, ...lane, ...review, '--since-seq', String(sinceSeq)]) as WakeCheck;
 }
 
 // Steering disclosure (helmo H-55): the remaining budget goes into every

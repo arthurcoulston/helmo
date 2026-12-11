@@ -76,6 +76,7 @@ For Claude Code: `claude mcp add helmo -e HELMO_ACTOR='{"name":"...","kind":"age
 Tools include ticket creation, reading, updates, links, human questions and
 answers, workstream budgets and seats, record-hygiene scanning and disposition, plus
 `helmo_record_product_completion`, `helmo_record_acceptance_verdict`,
+`helmo_request_focused_fix`,
 `helmo_check_product_acceptance`, `helmo_acceptance_holds`, and `helmo_acceptance_coverage`. The tool descriptions teach correct usage;
 no separate convention doc is required.
 
@@ -105,6 +106,50 @@ verdict blocks acceptance; a new completion after remediation makes the old
 verdict stale and requires a new handback. Closing a ticket or writing “PASS”
 in prose does not satisfy this gate, while generic review tickets keep their
 normal lifecycle.
+
+When the exact work brief is known, the builder and reviewer each record its
+SHA-256 as `brief_sha256` (`--brief-sha256` in the CLI). Hash the bytes of the
+brief actually used, not the whole session prompt, a mutable ticket link or a
+reviewer's rewrite. An offer covering someone else's work can also record that
+artifact author's known `author_context` with their model and brief digest.
+Another seat running the same recorded model against the same brief can leave
+a PASS or FAIL as a judgment. It does not count toward independent acceptance.
+If the offer records a brief for the reviewer's model, omitting the reviewer's
+digest also leaves a judgment rather than proving independence. Offers without
+recorded brief provenance retain the prior acceptance rules.
+
+A verdict can carry `review_activity` (`--review-activity` JSON). Set
+`elapsed_ms` from a clock started at the beginning of the review, not from the
+time since the builder offered it. Record only actual actions as `{kind, ref}`,
+using `opened` or `ran` with an immutable commit or file at that commit, a
+`work-event:<seq>` reference, or a shareable HTTP(S) URL without credentials,
+query or fragment. A test file can identify the check run without recording the
+command line. Omit unknown time or actions. Do not include raw tool arguments,
+outputs or transcripts. The reader labels these observations
+`reviewer_reported`, meaning Helmo did not independently observe them.
+
+Read the result with `helmo work acceptance-check --ticket H-n` or
+`helmo_check_product_acceptance`. The governing independent verdict is in
+`verdict`, and recorded non-independent judgments are in `judgments` even
+when another review governs. `helmo work verdicts --since-seq 0` also shows
+activity and the judgment reason across rounds.
+
+For a focused fix, the reviewer calls `helmo_request_focused_fix` with
+`completion_seq` from the current acceptance read and `changes` naming the
+passages or behaviors to change. The CLI equivalent is
+`helmo work request-focused-fix --ticket H-n --completion-seq N --changes TEXT`.
+The request needs a previously accepted offer on that ticket. It is not a
+verdict and does not revoke the existing acceptance or change ticket status.
+If the current offer fails review, record FAIL separately on those refs.
+
+The worker and reviewer see the same `focused_fix.baseline.refs` and
+`focused_fix.changes` in the acceptance read and the new completion response.
+Start from the baseline. For each repository, compare the two exact commits
+(for example, `git diff BASE REVISION` in that repository), inspect deletions as
+well as additions, and check the whole result before recording a verdict on
+the new refs. A rejected replacement does not move the baseline. An accepted
+replacement is identified by `focused_fix.resolved_by`. The latest request
+stays readable and earlier requests remain in ticket history.
 
 Release scripts can require the intended manifest directly:
 

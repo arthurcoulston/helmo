@@ -432,10 +432,10 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
       // nothing is lost; the wake fires once the floor has elapsed. A fresh
       // process bypasses the old process's floor on its restart-pickup poll.
       const idleAt = parseInt(sGet(l.name, 'IDLE_AT') ?? '', 10) || 0;
-      if (wake && (l.workstream !== '*' || restartPoll || l.idle_floor_s <= 0 || Date.now() - idleAt >= l.idle_floor_s * 1000)) {
+      if (w.initiative_review_ready || (wake && (l.workstream !== '*' || restartPoll || l.idle_floor_s <= 0 || Date.now() - idleAt >= l.idle_floor_s * 1000))) {
         sClear(l.name, 'IDLE');
         sClear(l.name, 'IDLE_AT');
-        logEvent(l.name, 'wake', `since=${since} ready=${w.ready_count}`);
+        logEvent(l.name, 'wake', `since=${since} ready=${w.ready_count}${w.initiative_review_ready ? ' reason=initiative-review' : ''}`);
       } else {
         await sleep(g.poll_seconds);
         continue;

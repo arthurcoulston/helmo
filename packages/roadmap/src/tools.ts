@@ -58,6 +58,7 @@ function compact(p: Project) {
     // column (that build's update path does not clear it), so reading the
     // column unconditionally would surface that leftover as a current fact.
     ...(p.readiness === 'shaped' && p.readiness_basis ? { readiness_basis: p.readiness_basis } : {}),
+    ...(p.direction_understanding !== null ? { direction_understanding: p.direction_understanding } : {}),
     ...(p.health ? { health: p.health, health_reason: p.health_reason } : {}),
     ...(p.archived ? { archived: true } : {}),
     usage_disclosure: {
@@ -301,6 +302,31 @@ export function buildServer(
     async ({ actor, ...input }) => {
       try {
         return ok(compact(store.recordHealth(resolveActor(actor as Actor | undefined), { ...input, project_id: local(input.project_id) })));
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'roadmap_record_direction',
+    {
+      description:
+        "Record or revise the initiative lead's current understanding of the principal's direction. Say what the work should achieve, for whom, what matters most, and what is still uncertain. Use what the principal said and how they steered as evidence. This is the lead's judgment, not a quotation, approval, or status change. Read it back with roadmap_get_project. Pass if_revision from that read when revising an existing understanding.",
+      inputSchema: strict({
+        project_id: z.string(),
+        understanding: z.string().nullable().describe('The full current understanding, or null to withdraw it'),
+        note: z.string().describe('What evidence shaped or changed this understanding'),
+        if_revision: z.number().int().positive().optional(),
+        actor: actorSchema,
+      }),
+    },
+    async ({ actor, ...input }) => {
+      try {
+        const { project, revision } = store.recordDirection(
+          resolveActor(actor as Actor | undefined), { ...input, project_id: local(input.project_id) },
+        );
+        return ok({ id: project.id, direction_understanding: project.direction_understanding, revision });
       } catch (e) {
         return fail(e);
       }

@@ -304,6 +304,11 @@ export function loadRoster(): Roster {
     if (owned.length) loop.exclude_tickets = owned;
     if (pool.some((p) => p.seat === loop.seat && p.lane)) loop.lane_null = true;
   }
+  if (global.lead_seat !== undefined) {
+    const leads = Object.values(loops).filter((loop) => (loop.seat ?? loop.name) === global.lead_seat);
+    if (typeof global.lead_seat !== 'string' || !global.lead_seat || leads.length !== 1)
+      throw new Error('[global] lead_seat must name a configured seat with one worker.');
+  }
   return { global, loops, providers };
 }
 

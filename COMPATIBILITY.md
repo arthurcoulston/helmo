@@ -351,3 +351,24 @@ Checked against the v4.0.0 candidate source (GP H-2971).
   more release", and the others say "two more releases". Both counts have
   elapsed, yet each name keeps working until its date. The dates govern, and
   the release counts in the notice text are stale.
+
+## Work verdict evidence and shared review context
+
+Work's completion and verdict commands and tools accept optional brief
+provenance, and verdicts accept optional reviewer-reported activity. Nothing
+is backfilled. Historical verdicts keep their existing shape and behavior.
+A recorded same-model, same-brief review, or a same-model review that omits
+its brief when the offer records one for that model, is stored as an
+`acceptance_judgment` event. It appears in history and the new reader's
+`judgments`, separately from qualifying `verdicts` and coverage reviewers.
+Pre-upgrade readers ignore it for acceptance rather than counting its PASS.
+The SQLite schema and initiative status rules are unchanged.
+
+## Work focused fixes
+
+The focused-fix MCP tool and CLI command are additive. The request appends a
+`focused_fix_requested` event and adds an optional `focused_fix` field to
+product acceptance. Older readers do not show the fix in their acceptance
+summary, but still read the existing verdicts as before. The request is not a
+verdict. Store schema, acceptance exit codes and initiative status rules are
+unchanged.

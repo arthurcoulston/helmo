@@ -167,11 +167,29 @@ export interface Evidence {
   role?: EvidenceRole;
 }
 
+export interface ReviewBasis {
+  model: string;
+  brief_sha256: string;
+}
+
+export type ReviewJudgmentReason = 'shared_review_context' | 'review_brief_unrecorded';
+
+export interface ReviewActivityInput {
+  elapsed_ms?: number;
+  actions?: { kind: 'opened' | 'ran'; ref: string }[];
+}
+
+export interface ReviewActivity extends ReviewActivityInput {
+  source: 'reviewer_reported';
+}
+
 export interface ProductArtifact {
   /** Immutable source snapshot. Full commit hashes are required so an
    *  acceptance remains tied to one unambiguous tree. */
   ref: string;
   author: string;
+  /** Use when the artifact author’s provenance is known separately from the offer writer. */
+  author_context?: ReviewBasis;
 }
 
 export interface ProductCompletion {
@@ -180,6 +198,7 @@ export interface ProductCompletion {
   actor: Actor;
   artifacts: ProductArtifact[];
   note: string;
+  brief_sha256?: string;
   /** Present only where the owner published under their own assurance
    *  because no independent reviewer was operating. See `OwnerAssurance`. */
   owner_assurance?: OwnerAssurance;
@@ -218,9 +237,28 @@ export interface AcceptanceVerdict {
   refs: string[];
   verdict: 'pass' | 'fail';
   note: string;
+  brief_sha256?: string;
+  review_activity?: ReviewActivity;
+}
+
+export interface ReviewJudgment extends AcceptanceVerdict {
+  reason: ReviewJudgmentReason;
+}
+
+export interface FocusedFix {
+  seq: number;
+  ts: string;
+  actor: Actor;
+  requested_on_completion_seq: number;
+  changes: string;
+  baseline: { completion_seq: number; verdict_seq: number; refs: string[] };
+  /** The replacement that passed, not a verdict on the original baseline. */
+  resolved_by?: { completion_seq: number; verdict_seq: number };
 }
 
 export interface ProductAcceptance {
+  /** Most recent focused fix, kept with both the offer and its readback. */
+  focused_fix?: FocusedFix;
   /** `owner_assured` is a fourth terminal answer, not a flavour of
    *  `accepted`: the work was offered, nobody independent judged it, and the
    *  owner stated it is fit to ship under a recorded authority. It is its own
@@ -232,7 +270,7 @@ export interface ProductAcceptance {
    *  dashboard needs to know whether the reviewers agree it failed or whether
    *  they disagree. Agreement between agents is cheap; disagreement is the
    *  expensive signal, and collapsing the two would lose it. */
-  reason: 'no_completion' | 'missing_verdict' | 'stale_verdict' | 'self_authored_verdict' | 'review_failed' | 'contested' | 'independently_accepted' | 'owner_assured';
+  reason: 'no_completion' | 'missing_verdict' | 'stale_verdict' | 'self_authored_verdict' | 'review_failed' | 'contested' | 'independently_accepted' | 'owner_assured' | ReviewJudgmentReason;
   completion: ProductCompletion | null;
   /** The verdict that GOVERNS: the earliest standing FAIL if one exists, and
    *  otherwise the newest PASS. Readers that predate the verdict set keep
@@ -242,6 +280,8 @@ export interface ProductAcceptance {
    *  including a reviewer's superseded earlier opinions. Disagreement is
    *  reported here, never resolved away. */
   verdicts: AcceptanceVerdict[];
+  /** Current-round judgments that cannot serve as independent acceptance. */
+  judgments?: ReviewJudgment[];
 }
 
 /** One ticket still holding a verdict on commits a caller named — the row
@@ -287,6 +327,7 @@ export interface CoveringCompletion {
    *  listed is independent of the completion's writer and of its artifacts'
    *  authors, because a verdict that is not never qualifies. */
   reviewers: { name: string; verdict: 'pass' | 'fail'; seq: number }[];
+  judgments?: { name: string; verdict: 'pass' | 'fail'; seq: number; reason: ReviewJudgmentReason }[];
 }
 
 /** What the record knows about one commit a caller named. An empty
@@ -448,6 +489,9 @@ export interface VerdictEvent {
   refs: string[];
   verdict: 'pass' | 'fail';
   note: string;
+  brief_sha256?: string;
+  review_activity?: ReviewActivity;
+  judgment_reason?: ReviewJudgmentReason;
 }
 
 export interface Ticket {
@@ -536,7 +580,7 @@ export interface Dep {
   type: DepType;
 }
 
-export type EventType = 'created' | 'updated' | 'returned' | 'return_withdrawn' | 'answered' | 'linked' | 'unlinked' | 'spend' | 'workstream_set' | 'workstream_renamed' | 'hygiene_disposed' | 'notice_set' | 'product_completed' | 'acceptance_verdict' | 'release_handoff_recorded' | 'test_result_recorded' | 'acted' | 'leader_set' | 'self_triage_set';
+export type EventType = 'created' | 'updated' | 'returned' | 'return_withdrawn' | 'answered' | 'linked' | 'unlinked' | 'spend' | 'workstream_set' | 'workstream_renamed' | 'hygiene_disposed' | 'notice_set' | 'product_completed' | 'acceptance_verdict' | 'acceptance_judgment' | 'focused_fix_requested' | 'release_handoff_recorded' | 'test_result_recorded' | 'acted' | 'leader_set' | 'self_triage_set';
 
 /** The standing notice: a one-line current priority with its provenance,
  *  riding along on every ticket-queue response the way workstream steering

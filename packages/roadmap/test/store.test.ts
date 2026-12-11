@@ -40,9 +40,50 @@ describe('projects', () => {
     store = new Store(legacyPath);
     const check = new Database(legacyPath, { readonly: true });
     const names = (check.pragma('table_info(projects)') as { name: string }[]).map((column) => column.name);
-    expect(names).toEqual(expect.arrayContaining(['readiness', 'health', 'health_reason', 'archived']));
+    expect(names).toEqual(expect.arrayContaining(['readiness', 'health', 'health_reason', 'archived', 'direction_understanding']));
     check.close();
   });
+  it('revises direction without changing the description, readiness, or status', () => {
+    const p = store.createProject(mason, { title: 'Shift handover', body: 'Approved description' });
+    expect(p.direction_understanding).toBeNull();
+    const ready = store.projectSnapshot(p.id).readiness_revision;
+    store.recordReadinessVerdict(bosun, {
+      project_id: p.id, reviewed_revision: ready, verdict: 'pass', note: 'Description is shaped.',
+    });
+    const initial = store.projectSnapshot(p.id);
+    const first = store.recordDirection(mason, {
+      project_id: p.id, understanding: 'Help relief staff pick up the shift.',
+      note: 'The principal described the handover.', if_revision: initial.revision,
+    });
+    expect(() => store.recordDirection(mason, {
+      project_id: p.id, understanding: 'Stale replacement',
+      note: 'I missed the first write.', if_revision: initial.revision,
+    })).toThrow(/revision/i);
+    const note = 'The principal drew attention to what still needed action.';
+    const updated = store.recordDirection(mason, {
+      project_id: p.id, understanding: 'Show relief staff what still needs action.',
+      note, if_revision: first.revision,
+    });
+    expect(updated.revision).toBeGreaterThan(first.revision);
+    expect(updated.project).toMatchObject({
+      body: p.body, status: p.status, readiness: 'shaped',
+      direction_understanding: 'Show relief staff what still needs action.',
+    });
+    expect(store.projectSnapshot(p.id)).toMatchObject({
+      readiness_revision: ready, readiness: initial.readiness,
+    });
+    expect(store.getEvents(p.id).filter(e => e.event_type === 'direction_recorded').at(-1))
+      .toMatchObject({ actor: mason, payload: { note, understanding: updated.project.direction_understanding } });
+    const before = store.dumpState();
+    store.rebuild();
+    expect(store.dumpState()).toEqual(before);
+    expect(store.recordDirection(mason, { project_id: p.id, understanding: null, note: 'Withdraw an outdated reading.' })
+      .project.direction_understanding).toBeNull();
+    store.updateProject(operator, { project_id: p.id, status: 'Active', note: 'Work starts.' });
+    expect(store.updateProject(operator, { project_id: p.id, status: 'Monitoring', note: 'Delivered.' })
+      .project.status).toBe('Monitoring');
+  });
+
   it('an idea costs a title and nothing else', () => {
     const p = store.createProject(mason, { title: 'Run a hackathon at the co-working space' });
     expect(p.id).toBe('R-1');

@@ -22,7 +22,7 @@ import { pruneRetainedContent } from './startup-context.js';
 import { logEvent, occupiedPid, pidAlive, runningStamp, sClear, sGet, sHas, sSet, streakReset } from './sentinels.js';
 import { endSessionGroup, sessionGroupsOf } from './shim.js';
 import { REDEPLOY_EXIT, RedeployRequest, armRedeployWatch, readRedeploy, reportRedeployLanded } from './redeploy.js';
-import { agentFalseAlarmDisposition, answeredResumeEscalation, completeAnsweredResume, createBuildingRequestAssignment, createFeedbackAssignment, createIntakeAssignment, createResearchAssignment, failAnsweredResume, recordAgentResumeFailure, recordRelapse, researchHandoffSeat, releaseSetMoved, cliError, ticketStatus } from './helm.js';
+import { agentFalseAlarmDisposition, answeredResumeEscalation, completeAnsweredResume, createBuildingRequestAssignment, createFeedbackAssignment, createIntakeAssignment, createResearchAssignment, failAnsweredResume, recordAgentResumeFailure, recordRelapse, researchHandoffSeat, releaseSetMoved, cliError, ticketStatus, seatName, wakeInitiativeReviews } from './helm.js';
 import { GlobalConfig, LoopConfig } from './types.js';
 import { completeActivation, deploymentFile, recordRestart, refuseStart } from './deployment.js';
 import { readSelection, releasePinProblems, selectionFile } from './release.js';
@@ -317,6 +317,7 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
       });
     };
 
+    const lead = g.lead_seat ? Object.values(loops).find((loop) => seatName(loop) === g.lead_seat) : undefined;
     const poll = () => {
       // Orphan watchdog: a launchd supervisor has an empty lineage
       // that can never break; a shell- or wrapper-started one whose recorded
@@ -330,6 +331,16 @@ export function runFleet(g: GlobalConfig, loops: Record<string, LoopConfig>): Pr
       if (!shuttingDown && ancestryBroken(lineage)) {
         logEvent(SUP, 'orphaned', `lineage [${lineage.join(' < ')}] broken`);
         drain('orphaned');
+      }
+      if (lead && !shuttingDown && !halted(lead.name)) {
+        try {
+          for (const review of wakeInitiativeReviews(g, lead)) {
+            logEvent(SUP, 'initiative-review', `lead=${seatName(lead)} project=${review.project} ticket=${review.ticket}`);
+          }
+        } catch (e) {
+          const error = e as NodeJS.ErrnoException & { status?: number | null };
+          logEvent(SUP, 'initiative-review-unavailable', String(error.code ?? error.status ?? 'unknown'));
+        }
       }
       // Drain escalation: past the grace a straggler is wedged, and a
       // drain that never ends gets an operator kill -9 and leaves orphans.

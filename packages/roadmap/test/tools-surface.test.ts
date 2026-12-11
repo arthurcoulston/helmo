@@ -67,6 +67,29 @@ describe('the readiness basis on the tool surface', () => {
   });
 });
 
+it('records direction through MCP and reads it on the initiative', async () => {
+  const store = new Store(':memory:');
+  const p = store.createProject(actor, { title: 'Shift handover' });
+  const client = await connect(store);
+  try {
+    const write = await client.callTool({
+      name: 'roadmap_record_direction',
+      arguments: {
+        project_id: p.id, understanding: 'Help relief staff find unfinished work.',
+        note: 'Inferred from the handover example.',
+      },
+    });
+    expect(write.isError).not.toBe(true);
+    const read = await client.callTool({ name: 'roadmap_get_project', arguments: { project_id: p.id } });
+    expect(JSON.parse((read.content as { text: string }[])[0]!.text).result).toMatchObject({
+      direction_understanding: 'Help relief staff find unfinished work.', status: 'Proposed',
+    });
+  } finally {
+    await client.close();
+    store.close();
+  }
+});
+
 describe('undeclared MCP arguments (R-41)', () => {
   it('labels project dollars as a partial mixed-basis rollup', async () => {
     const store = new Store(':memory:');

@@ -7,6 +7,7 @@ export interface GlobalConfig {
   fail_cap: number;        // consecutive runtime failures before BLOCKED
   limit_wait_seconds: number;   // park time on transient API/network conditions
   limit_cap: number;            // consecutive limit-waits before BLOCKED
+  lead_seat?: string;
   escalation_workstream: string; // where Rev files loop-blocked tickets
   respawn_backoff_seconds: number;     // supervisor: first-crash respawn wait, doubles per streak
   respawn_backoff_cap_seconds: number; // supervisor: backoff ceiling

@@ -137,6 +137,7 @@ export interface Project {
   id: string; // R-n
   title: string;
   body: string;
+  direction_understanding: string | null; // the lead’s current reading, not a principal decision
   status: StoredStatus; // the stored word; read its meaning with statusReading
   readiness: Readiness;
   readiness_basis: ReadinessBasis | null; // how shaped was reached; null while raw
@@ -170,7 +171,7 @@ export interface Ranked {
 export interface ProjectSnapshot {
   project: Project;
   revision: number; // the project's own record as of this read; see Store.projectSnapshot
-  readiness_revision: number; // latest non-verdict event; stable across reviewers of identical state
+  readiness_revision: number; // stable across reviews and revisions to the lead’s understanding
   blocked_by: string[];
   deps: { outgoing: Dep[]; incoming: Dep[] };
   claims: Claim[];
@@ -213,7 +214,7 @@ export interface ReadinessReview {
 export type EventType =
   | 'created' | 'updated' | 'claim_recorded' | 'cited' | 'uncited'
   | 'linked' | 'unlinked' | 'ship_next_set' | 'actual_recorded'
-  | 'objective_set' | 'bet_set' | 'readiness_verdict_recorded' | 'health_recorded';
+  | 'objective_set' | 'bet_set' | 'readiness_verdict_recorded' | 'health_recorded' | 'direction_recorded';
 
 export interface RoadmapEvent {
   seq: number;

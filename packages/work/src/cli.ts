@@ -159,7 +159,7 @@ try {
       // Neither keeps the whole queue, for seats that do not claim by lane.
       const lane = flag('lane');
       if (lane !== undefined && has('no-lane')) throw new HelmoError('Pass --lane or --no-lane, not both.');
-      out(store.wakeCheck(since, flag('workstream'), flag('assignee'), has('no-lane') ? null : lane));
+      out(store.wakeCheck(since, flag('workstream'), flag('assignee'), has('no-lane') ? null : lane, flag('initiative-review-lead')));
       break;
     }
     case 'seat-check': {
@@ -439,6 +439,7 @@ try {
         ticket_id: ticketRef('ticket'),
         artifacts: JSON.parse(req('artifacts')),
         note: req('note'),
+        ...(flag('brief-sha256') !== undefined ? { brief_sha256: flag('brief-sha256')! } : {}),
         ...(flag('owner-assurance') ? { owner_assurance: JSON.parse(flag('owner-assurance')!) } : {}),
       }));
       break;
@@ -449,6 +450,16 @@ try {
         refs: JSON.parse(req('refs')),
         verdict: req('verdict') as 'pass' | 'fail',
         note: req('note'),
+        ...(flag('brief-sha256') !== undefined ? { brief_sha256: flag('brief-sha256')! } : {}),
+        ...(flag('review-activity') !== undefined ? { review_activity: JSON.parse(flag('review-activity')!) } : {}),
+      }));
+      break;
+    }
+    case 'request-focused-fix': {
+      out(store.requestFocusedFix(actor(), {
+        ticket_id: ticketRef('ticket'),
+        completion_seq: Number(req('completion-seq')),
+        changes: req('changes'),
       }));
       break;
     }
@@ -519,6 +530,37 @@ try {
         : flag('roadmap-db') ? store.setDeliveryScope(actor(), flag('roadmap-db')!)
         : store.deliveryScope();
       out({ delivery_scope: scope });
+      break;
+    }
+    case 'wake-initiative-reviews': {
+      const controller = actor();
+      if (controller.kind !== 'orchestrator' || controller.name !== 'runtime-watch' || controller.session || controller.generation) {
+        throw new HelmoError('Only the local Runtime controller can dispatch Roadmap assignments.');
+      }
+      // The active delivery scope already names Roadmap for older installs.
+      // Otherwise require an explicitly named or deed-bound Roadmap.
+      const scope = store.deliveryScope();
+      if (scope?.error) throw new HelmoError(scope.error);
+      if (!scope && !process.env.ROADMAP_HOME && !process.env.ROADMAP_DB && !process.env.HELMO_BINDING) {
+        out({ dispatched: [] });
+        break;
+      }
+      const { requireInstallation: requireRoadmap } = await import('../../roadmap/dist/install.js');
+      const { Store: RoadmapStore } = await import('../../roadmap/dist/store.js');
+      const env = scope && !process.env.ROADMAP_HOME && !process.env.ROADMAP_DB && !process.env.HELMO_BINDING
+        ? { ...process.env, ROADMAP_DB: scope.roadmap_db } : process.env;
+      const roadmapInstallation = requireRoadmap(env, (message) => { throw new HelmoError(message); });
+      if (scope && scope.roadmap_db !== roadmapInstallation.db) {
+        throw new HelmoError('Runtime Roadmap does not match Work delivery scope.');
+      }
+      const lead = req('lead'), leadStream = req('lead-stream'), leadLane = flag('lead-lane');
+      const roadmap = new RoadmapStore(roadmapInstallation.db, roadmapInstallation);
+      try {
+        out({ dispatched: roadmap.dispatchActiveReviews((project, activeSince) =>
+          store.wakeInitiativeReview(controller, { project, activeSince, lead, leadStream, leadLane })) });
+      } finally {
+        roadmap.close();
+      }
       break;
     }
     case 'launch-admit': {
@@ -693,10 +735,12 @@ try {
     }
     default:
       console.error(`usage: helmo-cli <command> [flags]
-  wake-check     --workstream W --assignee A --since-seq N [--lane L | --no-lane] (read-only harness poll; a lane narrows it to what launch-claim with that lane could take)
+  wake-check     --workstream W --assignee A --since-seq N [--lane L | --no-lane]
+                 [--initiative-review-lead A] (read-only harness poll; a lane narrows it to what launch-claim with that lane could take)
   seat-check     --assignee A                                  (in_progress holds in a name + claiming actor; rev's same-seat guard)
   leader         [--actor-name A | --off]                      (report, name or clear the installation leader, whose own filings skip self-triage)
   self-triage    [--on | --off]                                (report or set the installation's self-triage rule; on by default)
+  wake-initiative-reviews --lead A --lead-stream W [--lead-lane L] (Runtime only)
   delivery-scope [--roadmap-db PATH | --off]                   (which roadmap's Ship Next bounds autonomous work; bare, it reports the bound a worker sees now)
   launch-admit   --workstream W --assignee A --launch-id ID     (atomic next-candidate workflow admission; read-only for ordinary tickets)
   launch-claim   --workstream W --assignee A --launch-id ID [--project P] [--tickets H-1,H-2 | --exclude-tickets H-3] [--lane L] (same admission AND an exclusive claim, written by the worker itself; --tickets is an exact allowlist, --exclude-tickets its complement; --lane takes only that lane's tickets, and without it only lane-null ones)
@@ -728,9 +772,10 @@ try {
                  --body | --state-field PATH | --event SEQ --field PATH   (one value whole on stdout, where no response budget applies; PATH and SEQ are on the elided marker that withheld it)
   action         --ticket H-n --situation S --action A --why-human W [--if-unanswered C]
   action-report  --ticket H-n --did D
-  product-complete --ticket H-n --artifacts '[{"ref":"repo@<40hex>","author":"name"}]' --note N [--owner-assurance '{"checks":["…"],"direction":{"decided_by":"…","source":"H-n","quote":"…"}}']
+  product-complete --ticket H-n --artifacts '[{"ref":"repo@<40hex>","author":"name"}]' --note N [--owner-assurance '{"checks":["…"],"direction":{"decided_by":"…","source":"H-n","quote":"…"}}'] [--brief-sha256 DIGEST]
                                                             (--owner-assurance is the owner's own statement where the independent review has been retired: it reads as owner_assured, never as accepted, and is refused whole if any field is missing)
-  acceptance-verdict --ticket H-n --refs '["repo@<40hex>"]' --verdict pass|fail --note N
+  acceptance-verdict --ticket H-n --refs '["repo@<40hex>"]' --verdict pass|fail --note N [--brief-sha256 DIGEST] [--review-activity JSON]
+  request-focused-fix --ticket H-n --completion-seq N --changes TEXT (keep the last accepted version and name the passages or behaviors to change)
   acceptance-check --ticket H-n [--refs '["repo@<40hex>"]'] (exit 0 only for INDEPENDENT acceptance of that manifest: owner_assured exits 1 like every other non-accepted state, because whether an owner's own assurance suffices is the caller's policy and an exit code here would answer it)
   acceptance-holds --repo R | --refs '["repo@<40hex>"]'     (the same gate by commit instead of by ticket: completions still pending or failed on those refs, whatever their ticket's status; exit 0 only when none)
   acceptance-coverage --refs '["repo@<40hex>"]'             (who has judged those commits: each ticket whose standing completion names one, its state and each reviewer's own verdict, plus an empty list for a commit nobody offered; always exit 0 — sufficiency is the caller's policy)

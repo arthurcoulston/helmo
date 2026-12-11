@@ -483,7 +483,10 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
         && Boolean(w.roadmap_dispatch_to?.includes(seatName(l)));
       const idleAt = parseInt(sGet(l.name, 'IDLE_AT') ?? '', 10) || 0;
       const workspaceRetryDue = [...workspaceDeferred.values()].some((due) => performance.now() >= due);
-      if (w.initiative_review_ready || ((wake || claimRetryDue || workspaceRetryDue || roadmapWake || w.meeting_ready) && (roadmapWake || w.meeting_ready || l.workstream !== '*' || restartPoll || l.idle_floor_s <= 0 || Date.now() - idleAt >= l.idle_floor_s * 1000)) {
+      const immediateWake = w.initiative_review_ready || roadmapWake || w.meeting_ready;
+      const ordinaryWake = (wake || claimRetryDue || workspaceRetryDue)
+        && (l.workstream !== '*' || restartPoll || l.idle_floor_s <= 0 || Date.now() - idleAt >= l.idle_floor_s * 1000);
+      if (immediateWake || ordinaryWake) {
         // Work polls can take time. A halt written during the poll wins
         // without clearing the cursor or consuming the retry.
         if (HALTS.some((s) => sHas(l.name, s)) || sValue(l.name, 'PACE') === 'park') continue;

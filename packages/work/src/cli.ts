@@ -817,7 +817,7 @@ try {
   seat-check     --assignee A                                  (in_progress holds in a name + claiming actor; rev's same-seat guard)
   leader         [--actor-name A | --off]                      (report, name or clear the installation leader, whose own filings skip self-triage)
   self-triage    [--on | --off]                                (report or set the installation's self-triage rule; on by default)
-  observe-lane-gap --lane L --lead A --lead-stream W [--busy]
+  observe-lane-gap --lane L --lead A --lead-stream W [--lead-lane L] [--busy]
   wake-initiative-reviews --lead A --lead-stream W [--lead-lane L] (Runtime only)
   delivery-scope [--roadmap-db PATH | --off]                   (which roadmap's Ship Next bounds autonomous work; bare, it reports the bound a worker sees now)
   dispatch-roadmap-ready --lane L --worker SESSION --seat A --workstream W --lead A --lead-stream W

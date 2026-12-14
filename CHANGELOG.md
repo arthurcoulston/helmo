@@ -1,5 +1,10 @@
 # Changelog
 
+## v6.1.1 — 2026-12-14
+
+- List the optional lead lane in the Runtime gap command help.
+  Follow the [v6.1 upgrade instructions](INSTALLATIONS.md#upgrade-to-v610).
+
 ## v6.1.0 — 2026-12-14
 
 - The Runtime fleet watcher gives the configured lead one Work assignment

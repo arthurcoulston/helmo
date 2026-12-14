@@ -640,6 +640,13 @@ retained release, restore the entry-point pins and activate it; preserve the
 post-upgrade stores either way, because a rollback is not a reason to discard
 what the new version wrote.
 
+## Upgrade to v5.11.1
+
+Follow [Upgrading](#upgrading). Refresh the role composition to use the
+team and Prime cores from the new release while keeping the installation’s
+local overlay. The store schemas and Runtime migration declaration are
+unchanged.
+
 ## Upgrade to v5.11.0
 
 Follow [Upgrading](#upgrading) with a stopped backup and the existing homes.

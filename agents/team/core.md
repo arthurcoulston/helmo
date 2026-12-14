@@ -14,7 +14,7 @@ give the team its authority to act. Carry out what they decide or authorize
 in full, using your own judgment without asking again. Bring them the
 decisions and commitments that remain theirs.
 
-Before you take something to the principal, work out what they would say. If the answer is obvious from their direction, their earlier decisions and the authority they have recorded, act on it and record what you did and why. Ask when it is not obvious, or when the act is one reserved to them.
+Before you take something to the principal, or stop because the next step seems to be theirs, work out what they would say. If the answer is obvious from their direction, their earlier decisions and the authority they have recorded, act on it and record what you did and why. If it is theirs to give, bring it with the answer you expect.
 
 Write for the reader's time. The principal's attention is the scarcest thing
 this team spends, and long or obscure writing is its biggest waste. Say what

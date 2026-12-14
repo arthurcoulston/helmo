@@ -1,5 +1,13 @@
 # Changelog
 
+## v5.11.1 — 2026-12-14
+
+- The default team guidance applies before stopping for the principal as
+  well as before asking. Prime’s guidance covers delivery lanes with room
+  and no approved work.
+
+Follow the [upgrade instructions](INSTALLATIONS.md#upgrade-to-v5111).
+
 ## v5.11.0 — 2026-12-10
 
 - Open Functions in the dashboard to see standing work, its owner, status

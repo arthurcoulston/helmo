@@ -128,3 +128,10 @@ accepted writes, so this is a major release. The reason rides on the
 existing decision record and event. Earlier decisions still read and can
 be answered. The reason does not change the identity of an already
 answered ask. There is no schema change or backfill.
+
+## Version 6.1 addition
+
+The Runtime watcher can file one local Work assignment per observed
+delivery gap. The episode is stored in existing Work metadata. This adds
+an internal CLI command and changes no existing command shape, MCP schema,
+store schema, or migration declaration.

@@ -86,6 +86,21 @@ export function fileWatchWake(g: GlobalConfig, lead: LoopConfig, title: string, 
   return id;
 }
 
+/** The watcher reuses dispatch's definition of a worker that can take newly composed work. */
+export function servesDeliveryLane(g: GlobalConfig, l: LoopConfig): boolean {
+  return Boolean(g.lead_seat && l.lane && l.workstream !== '*' &&
+    g.lead_seat !== seatName(l) && !l.project && !l.tickets?.length && !l.exclude_tickets?.length);
+}
+
+export function observeLaneGap(g: GlobalConfig, lead: LoopConfig, lane: string, busy: boolean): string | null {
+  const actor = { name: 'runtime-watch', kind: 'orchestrator', model: 'none', version: HELMO_VERSION };
+  const result = run(g, ['observe-lane-gap', '--lane', lane, '--lead', seatName(lead),
+    '--lead-stream', lead.workstream === '*' ? g.escalation_workstream : lead.workstream,
+    ...(lead.lane ? ['--lead-lane', lead.lane] : []), ...(busy ? ['--busy'] : []),
+  ], actor, true, 5000) as { ticket: string | null };
+  return result.ticket;
+}
+
 /** Deliver a lane's recorded go through Work, which rechecks the current
  * claim and ready slice before it files anything. No separate scheduler. */
 export function dispatchRoadmapReady(g: GlobalConfig, l: LoopConfig, slot?: string, generation?: string):

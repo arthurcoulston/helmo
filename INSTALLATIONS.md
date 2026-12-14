@@ -1178,3 +1178,21 @@ Supply one sentence explaining why the agent did not act on its
 recommendation. Connect decision writers to the new Work entry points
 before resuming them. Earlier decisions remain readable and answerable.
 No Work schema change or record conversion is required.
+
+## Upgrade to v6.1.0
+
+Follow the [standard upgrade](#upgrading) with Work, Roadmap, and Runtime
+from the same release. The existing fleet watcher uses `lead_seat` and
+eligible named delivery lanes. Keep its service timer installed, or use
+`helmo run watch` to observe one poll. The watcher needs the installation's
+Roadmap configured explicitly or through its binding or Work delivery scope.
+
+A lane with a live worker available and no approved work gives the configured
+lead one assigned planning ticket. Queued approvals, pending composition,
+and assigned or pooled Work in that lane keep it quiet. A new observed gap
+after work returns and clears opens a new assignment. The lead can handle the
+assignment even when Ship Next is empty. It grants no authority to start a
+new initiative.
+
+Existing stores and rosters require no conversion. Keep the existing
+coherent backup and recovery procedure for selected releases.

@@ -19,6 +19,12 @@ import {
   AcceptanceCoverage, ActivityEvents, CauseOnset, CoveringCompletion, EventType, HelmoError, HelmoEvent, HumanRequest, LastAnswer, Notice, OwnerAssurance, ProductAcceptance, ProductArtifact, Question, QuestionInput, WHY_NOT_ACT_GUIDANCE, ReleaseHandoff, Status, Ticket, TicketProgress, UnresolvedCompletion, VerdictEvent, Workstream, WorkstreamInfo,
 } from './types.js';
 
+const LANE_GAP_LABEL = 'runtime:lane-gap';
+const LANE_GAP_RECEIPT = `event_type = 'created'
+  AND json_extract(actor, '$.name') = 'runtime-watch'
+  AND json_extract(actor, '$.kind') = 'orchestrator'
+  AND EXISTS (SELECT 1 FROM json_each(payload, '$.labels') WHERE value = '${LANE_GAP_LABEL}')`;
+
 const STALE_CLAIM_HOURS = 24;
 const AGING_QUESTION_HOURS = 48; // the awaiting-human queue exists to protect attention; its own staleness is the record failing
 const SPEND_ANOMALY_FACTOR = 3; // flag cost > 3x the workstream norm (needs >= 3 spent tickets for a norm)
@@ -1799,7 +1805,7 @@ export class Store {
     // worker draws in-scope work now and resumes this when its project
     // returns. Workflow-bound work cannot be released and re-admitted, so it
     // holds the worker as any held ticket outside its scope does.
-    if (delivery && !(t.project && delivery.includes(t.project))) {
+    if (delivery && !(t.project && delivery.includes(t.project)) && !this.isLaneGapFor(t.id, assignee)) {
       if (t.workflow_attempt_id) {
         throw new HelmoError(`launch_claim_scope_conflict ${JSON.stringify({ launch_id: launchId, held_ticket_id: t.id, workstream: t.workstream, project: t.project, lane: t.lane, ship_next: delivery })}`);
       }
@@ -2051,6 +2057,47 @@ export class Store {
     }
   }
 
+  /** Record the assignment and its episode together, even if the watcher loses the reply. */
+  observeLaneGap(actor: Actor, input: {
+    lane: string; approvalWaiting: boolean; busy: boolean;
+    lead: string; leadStream: string; leadLane?: string;
+  }): string | null {
+    if (actor.kind !== 'orchestrator' || actor.name !== 'runtime-watch' || actor.session || actor.generation) {
+      throw new HelmoError('Only the local Runtime controller can observe delivery gaps.');
+    }
+    const { approvalWaiting, busy, lead, leadStream, leadLane } = input;
+    const lane = parseLane(input.lane);
+    const key = `runtime_lane_gap:${lane}`;
+    return this.db.transaction(() => {
+      const scope = this.deliveryScope();
+      if (scope?.error) return null;
+      this.materializeDue();
+      const projects = scope ? JSON.stringify(scope.projects) : null;
+      const work = this.db.prepare(`SELECT 1 FROM tickets WHERE lane = ? AND schedule IS NULL
+        AND (status = 'in_progress' OR (status IN ('open', 'awaiting_human')
+          AND (? IS NULL OR project IN (SELECT value FROM json_each(?))))) LIMIT 1`).get(lane, projects, projects);
+      if (approvalWaiting || work) {
+        this.db.prepare('DELETE FROM meta WHERE key = ?').run(key);
+        return null;
+      }
+      if (busy || this.db.prepare('SELECT 1 FROM meta WHERE key = ?').get(key)) return null;
+      const ticket = this.createTicket(actor, {
+        title: `Find the next approved work for lane ${lane}`,
+        body: `Lane "${lane}" has room and no approved work waiting or underway. Recheck the lane and the principal’s recorded direction. Start work already covered by that direction, bring the next initiative to the principal for a go, or record the principal’s decision to wait. Close this assignment with the resulting work, decision request, or wait decision.`,
+        assignee: lead, workstream: leadStream, lane: leadLane, type: 'planning', priority: 1,
+        labels: [LANE_GAP_LABEL, 'acct:estate'],
+      });
+      this.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run(key, ticket.id);
+      return ticket.id;
+    }).immediate();
+  }
+
+  private isLaneGapFor(id: string, seat: string): boolean {
+    return Boolean(this.db.prepare(`SELECT 1 FROM events WHERE ticket_id = ? AND ${LANE_GAP_RECEIPT}
+      AND json_extract(payload, '$.assignee') = ?
+      AND EXISTS (SELECT 1 FROM tickets WHERE id = ? AND assignee = ? AND project IS NULL)`).get(id, seat, id, seat));
+  }
+
   /** Pair the quiet-work check with its durable assignment. The assignment's
    * created event is the receipt, so racing ticks, restarts and rebuilds
    * cannot mint another review of the same closing edge. */
@@ -2154,7 +2201,8 @@ If work remains, leave the initiative Active and file one concrete ticket under 
 
   private refuseOutsideDelivery(actor: Actor, ticketId: string | null, project: string | null | undefined): void {
     const scope = supervised(actor) ? this.deliveryScope() : null;
-    if (!scope || (project && scope.projects.includes(project))) return;
+    if (!scope || (project && scope.projects.includes(project)) ||
+        (ticketId && this.isLaneGapFor(ticketId, actor.name))) return;
     const why = scope.error ? `the roadmap could not be read (${scope.error})` : scope.projects.length ? `Ship Next is ${scope.projects.join(', ')}` : 'Ship Next is empty';
     throw new HelmoError(`delivery_scope_refused ${JSON.stringify({ ticket_id: ticketId, project: project ?? null, ship_next: scope.projects })}: autonomous work starts only on tickets in a Ship Next project, and ${why}. Leave it queued; a note is still accepted. Nothing was written.`);
   }
@@ -2170,7 +2218,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     const released: string[] = [];
     for (const { id } of held) {
       const t = this.getTicket(id);
-      if (t.project && projects.includes(t.project)) continue;
+      if ((t.project && projects.includes(t.project)) || this.isLaneGapFor(t.id, assignee)) continue;
       // Only a Rev loop's own claim: another supervised consumer holding work
       // in this seat's name may be mid-turn, and is scoped at its own claim.
       const holder = this.claimActor(id);
@@ -3111,7 +3159,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
         if (t.status === 'open') {
           if (t.assignee && t.assignee !== actor?.name) conditions.push({ kind: 'reservation', owner: t.assignee });
           if (actor && this.selfFiledUntouched(id, actor.name)) conditions.push({ kind: 'self_triage', reason: 'Needs another actor’s judgment.' });
-          if (projects && (!t.project || !projects.includes(t.project))) conditions.push({ kind: 'delivery_scope', project: t.project, resume_when: 'Project enters the caller’s delivery scope.' });
+          if (projects && (!t.project || !projects.includes(t.project)) && !(actor && this.isLaneGapFor(id, actor.name))) conditions.push({ kind: 'delivery_scope', project: t.project, resume_when: 'Project enters the caller’s delivery scope.' });
           const mark = actor && revLoopIteration(actor) && this.openMeetings(actor.name, at).find((m) => meetingMatches(m, t));
           if (mark) conditions.push({ kind: 'meeting_scope', owner: mark.seat, resume_when: 'Meeting closes or expires at ' + mark.expires_at });
           if (!ready && !conditions.length) conditions.push({ kind: 'routing_scope', reason: 'Excluded by the explicit query context.', context });
@@ -3507,8 +3555,16 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     if (filter.workstream && !routedReady) { clauses.push('workstream = ?'); params.push(filter.workstream); }
     if (filter.project) { clauses.push('project = ?'); params.push(filter.project); }
     if (filter.projects) {
-      if (!filter.projects.length) clauses.push('0');
-      else { clauses.push(`project IN (${filter.projects.map(() => '?').join(', ')})`); params.push(...filter.projects); }
+      const inProjects = filter.projects.length ? `project IN (${filter.projects.map(() => '?').join(', ')})` : '0';
+      params.push(...filter.projects);
+      if (filter.ready && filter.caller) {
+        // The originally assigned lead can handle the capacity signal even
+        // with no active project. Ordinary delivery work stays project-bound.
+        clauses.push(`(${inProjects} OR (project IS NULL AND assignee = ? AND EXISTS (
+          SELECT 1 FROM events WHERE ticket_id = tickets.id AND ${LANE_GAP_RECEIPT}
+            AND json_extract(payload, '$.assignee') = ?)))`);
+        params.push(filter.caller, filter.caller);
+      } else clauses.push(inProjects);
     }
     // Lane is ANDed over the routed-ready clause, never in place of
     // it: a lane ticket assigned to the caller in any workstream still
@@ -4338,7 +4394,7 @@ If work remains, leave the initiative Active and file one concrete ticket under 
       // still see it all.
       const scope = assignee ? this.deliveryScope() : null;
       const ready = this.listTickets({ ready: true, workstream, caller: assignee, meeting_seat: meetingSeat, lane, projects: scope?.projects, limit: 1000 });
-      const held = assignee ? this.executableHeld(assignee).filter((t) => !scope || (t.project !== null && scope.projects.includes(t.project))) : [];
+      const held = assignee ? this.executableHeld(assignee).filter((t) => !scope || (t.project !== null && scope.projects.includes(t.project)) || this.isLaneGapFor(t.id, assignee)) : [];
       // Only executable ordinary claims with durable supervised ownership
       // qualify for a timer-based retry. A same-seat desk or sibling claim is
       // not authority for this worker, and workflow waits use their own gates.
@@ -4397,7 +4453,8 @@ If work remains, leave the initiative Active and file one concrete ticket under 
         AND t.assignee IS NOT NULL AND t.type = 'planning'
         AND json_extract(e.actor, '$.name') = 'runtime-watch'
         AND json_extract(e.actor, '$.kind') = 'orchestrator'
-        AND json_extract(e.payload, '$.title') LIKE 'Compose the build tickets for % [go %]'
+        AND (json_extract(e.payload, '$.title') LIKE 'Compose the build tickets for % [go %]'
+          OR EXISTS (SELECT 1 FROM json_each(e.payload, '$.labels') WHERE value = '${LANE_GAP_LABEL}'))
     `).all(seq) as { id: string; assignee: string }[];
     if (!candidates.length) return [];
     const scope = this.deliveryScope();

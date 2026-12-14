@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stateDir } from './config.js';
-import { fileWatchWake, openEscalation, watchedCandidate } from './helm.js';
+import { fileWatchWake, observeLaneGap, openEscalation, servesDeliveryLane, watchedCandidate } from './helm.js';
 import { processObservation, sHas, sValue } from './sentinels.js';
 import type { GlobalConfig, LoopConfig } from './types.js';
 
@@ -63,6 +63,26 @@ export function reconcileWatch(previous: Episode[], observation: Observation, no
 export function watchTick(g: GlobalConfig, loops: LoopConfig[], installation: string, busy: (loop: string) => boolean): void {
   const lead = loops.find((l) => l.seat === g.lead_seat);
   if (!lead) return;
+  // Treat an unavailable worker as unknown. Only a live eligible worker
+  // can show room, and a busy peer must not mask a free worker in the lane.
+  if (processObservation('supervisor').state === 'alive') {
+    const lanes = new Map<string, boolean>();
+    for (const loop of loops) {
+      if (!loop.lane || !servesDeliveryLane(g, loop) || sValue(loop.name, 'PACE') === 'park' ||
+          (['STOP', 'HOLD', 'BLOCKED', 'WEDGED', 'LIMIT', 'PARKED', 'SEAT_HELD'] as const)
+            .some((sentinel) => sHas(loop.name, sentinel)) || processObservation(loop.name).state !== 'alive') continue;
+      lanes.set(loop.lane, (lanes.get(loop.lane) ?? true) && busy(loop.name));
+    }
+    for (const [lane, occupied] of lanes) {
+      try {
+        const ticket = observeLaneGap(g, lead, lane, occupied);
+        if (ticket) console.log(JSON.stringify({ event: 'lead-wake', lead: lead.seat, lane, ticket, reason: 'delivery-gap' }));
+      } catch (e) {
+        const error = e as NodeJS.ErrnoException & { status?: number | null };
+        console.error(JSON.stringify({ event: 'delivery-gap-unavailable', lane, code: error.code ?? error.status ?? null }));
+      }
+    }
+  }
   const file = join(stateDir('supervisor'), 'watch.json');
   const now = Date.now();
   let previous: Episode[] = [];

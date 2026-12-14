@@ -503,6 +503,21 @@ export class Store {
     `).all(lane ?? null, lane ?? null) as { id: string; lane: string; seq: number }[];
   }
 
+  /** Keep queued approval and dispatched composition steady through the Work observation. */
+  observeLaneApproval(lane: string, observe: (approved: boolean) => string | null): string | null {
+    return this.db.transaction(() =>
+      observe(this.readyQueue(lane).length > 0 || this.laneHasComposition(lane, null))
+    ).immediate();
+  }
+
+  private laneHasComposition(lane: string, slot: string | null): boolean {
+    return Boolean(this.db.prepare(`
+      SELECT 1 FROM events e JOIN projects p ON p.id = e.subject_id
+      WHERE e.event_type = 'ready_dispatched' AND json_extract(e.payload, '$.lane') = ?
+        AND (p.status = 'Planned' OR json_extract(e.payload, '$.slot') = ?) LIMIT 1
+    `).get(lane, slot));
+  }
+
   /** One reservation can be outstanding per lane. Replay a lost Work receipt
    * against the same go sequence instead of minting another compose ticket. */
   dispatchReady(lane: string, lead: string, slot: string | null,
@@ -511,11 +526,7 @@ export class Store {
     return this.db.transaction(() => {
       const next = this.readyQueue(lane).find(({ id }) => !meetingHeld(id));
       if (!next || this.blockedBy(next.id).length) return null;
-      if (this.db.prepare(`
-        SELECT 1 FROM events e JOIN projects p ON p.id = e.subject_id
-        WHERE e.event_type = 'ready_dispatched' AND json_extract(e.payload, '$.lane') = ?
-          AND (p.status = 'Planned' OR json_extract(e.payload, '$.slot') = ?) LIMIT 1
-      `).get(lane, slot)) return null;
+      if (this.laneHasComposition(lane, slot)) return null;
       this.assertInstallationForWrite();
       const ticket = compose(next.id, next.seq);
       if (!ticket) return null;

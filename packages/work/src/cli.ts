@@ -595,7 +595,9 @@ try {
       out({ delivery_scope: scope });
       break;
     }
+    case 'observe-lane-gap':
     case 'wake-initiative-reviews': {
+      const gap = cmd === 'observe-lane-gap';
       const controller = actor();
       if (controller.kind !== 'orchestrator' || controller.name !== 'runtime-watch' || controller.session || controller.generation) {
         throw new HelmoError('Only the local Runtime controller can dispatch Roadmap assignments.');
@@ -605,7 +607,7 @@ try {
       const scope = store.deliveryScope();
       if (scope?.error) throw new HelmoError(scope.error);
       if (!scope && !process.env.ROADMAP_HOME && !process.env.ROADMAP_DB && !process.env.HELMO_BINDING) {
-        out({ dispatched: [] });
+        out(gap ? { ticket: null } : { dispatched: [] });
         break;
       }
       const { requireInstallation: requireRoadmap } = await import('../../roadmap/dist/install.js');
@@ -619,6 +621,12 @@ try {
       const lead = req('lead'), leadStream = req('lead-stream'), leadLane = flag('lead-lane');
       const roadmap = new RoadmapStore(roadmapInstallation.db, roadmapInstallation);
       try {
+        if (gap) {
+          const lane = req('lane');
+          out({ ticket: roadmap.observeLaneApproval(lane, (approvalWaiting) =>
+            store.observeLaneGap(controller, { lane, approvalWaiting, busy: has('busy'), lead, leadStream, leadLane })) });
+          break;
+        }
         out({ dispatched: roadmap.dispatchActiveReviews((project, activeSince) =>
           store.wakeInitiativeReview(controller, { project, activeSince, lead, leadStream, leadLane })) });
       } finally {
@@ -809,6 +817,7 @@ try {
   seat-check     --assignee A                                  (in_progress holds in a name + claiming actor; rev's same-seat guard)
   leader         [--actor-name A | --off]                      (report, name or clear the installation leader, whose own filings skip self-triage)
   self-triage    [--on | --off]                                (report or set the installation's self-triage rule; on by default)
+  observe-lane-gap --lane L --lead A --lead-stream W [--busy]
   wake-initiative-reviews --lead A --lead-stream W [--lead-lane L] (Runtime only)
   delivery-scope [--roadmap-db PATH | --off]                   (which roadmap's Ship Next bounds autonomous work; bare, it reports the bound a worker sees now)
   dispatch-roadmap-ready --lane L --worker SESSION --seat A --workstream W --lead A --lead-stream W

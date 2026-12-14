@@ -4,7 +4,7 @@
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stateDir, tokenLogPath } from './config.js';
-import { LaunchAdmission, LaunchClaim, WakeCheck, WorkstreamInfo, actorActivity, actorSelfSpend, actorTickets, dispatchRoadmapReady, escalateBlocked, escalateSilentDeclines, launchAdmit, launchClaim, launchId, launchQuarantine, launchReceipt, launchRevalidate, openEscalation, poolWorker, readyTicketIds, recordRuntimeFriction, recordSpend, releaseClaim, releaseSetMoved, scopeLabel, seatHolds, seatId, seatName, seatStreams, ticketState, ticketStatus, wakeCheck, withoutHolds, workstreamInfo } from './helm.js';
+import { LaunchAdmission, LaunchClaim, WakeCheck, WorkstreamInfo, actorActivity, actorSelfSpend, actorTickets, dispatchRoadmapReady, escalateBlocked, escalateSilentDeclines, launchAdmit, launchClaim, launchId, launchQuarantine, launchReceipt, launchRevalidate, openEscalation, poolWorker, readyTicketIds, recordRuntimeFriction, recordSpend, releaseClaim, releaseSetMoved, scopeLabel, seatHolds, seatId, seatName, seatStreams, servesDeliveryLane, ticketState, ticketStatus, wakeCheck, withoutHolds, workstreamInfo } from './helm.js';
 import { burnWindow, markBurnFloor, recentCosts } from './burn.js';
 import { exhaustedLimit, pollUsage, readCodexUsage, readingMaxAgeMs, readUsage, refreshCodexUsage, refreshFor, usageForModel } from './usage.js';
 import { anomalyDecide, capacityDecide, planPointsConsumed } from './capacity.js';
@@ -334,8 +334,7 @@ export async function runLoop(g: GlobalConfig, l: LoopConfig, opts: RunOptions =
   // Narrow lanes whose worker can draw any project provide a real slot.
   // Project- or ticket-pinned workers do not promise capacity to newly
   // composed work. A failed observation never interrupts existing work.
-  const canDispatch = Boolean(g.lead_seat && l.lane && l.workstream !== '*' &&
-    g.lead_seat !== seatName(l) && !l.project && !l.tickets?.length && !l.exclude_tickets?.length);
+  const canDispatch = servesDeliveryLane(g, l);
   let nextIdleDispatch = 0;
   const tryDispatch = (slot?: string, generation?: string): boolean => {
     if (!canDispatch || pendingStop || HALTS.some((halt) => sHas(l.name, halt)) ||

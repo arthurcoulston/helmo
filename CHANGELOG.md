@@ -1,5 +1,13 @@
 # Changelog
 
+## v6.1.0 — 2026-12-14
+
+- The Runtime fleet watcher gives the configured lead one Work assignment
+  when a delivery lane has room and no approved work. Waiting approvals and
+  work in the lane quiet the signal. Another lane can keep working.
+
+Follow the [upgrade instructions](INSTALLATIONS.md#upgrade-to-v610).
+
 ## v6.0.0 — 2026-12-14
 
 - New decision returns require one sentence explaining why the agent did

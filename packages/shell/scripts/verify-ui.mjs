@@ -707,7 +707,7 @@ try {
   await page.evaluate(() => document.documentElement.className = 'light');
   await page.goto(`${origin}/?section=awaiting`);
   await page.getByText(decision.title, { exact: true }).waitFor();
-  await page.locator(`#${decision.id}`).getByText('The baseline selection requires operator approval.', { exact: true }).waitFor();
+  await page.locator(`#${decision.id} p`).filter({ hasText: 'The baseline selection requires operator approval.' }).waitFor();
   assert.equal(await page.locator('[data-sidebar="sidebar"]').count(), 0, 'embedded reading carries no full navigation');
   await page.locator(`#${decision.id}`).getByRole('button', { name: 'Ratify recommendation', exact: true }).click();
   await page.locator(`#${decision.id}`).waitFor({ state: 'detached' });

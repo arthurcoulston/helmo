@@ -137,6 +137,7 @@ export function seedCapacityRecord(db: string): { rows: number; storedTextBytes:
     situation: 'The Worker needs an account and both would work.',
     question: 'Which account should the Worker use?',
     recommendation: 'Use the company account.',
+    why_not_act: 'This decision requires operator approval.',
     options: [
       { label: 'The company account', consequence: 'One bill, one owner, and the personal account stays out of it.' },
       { label: 'The personal account', consequence: 'Nothing to set up today and a migration to do later.' },

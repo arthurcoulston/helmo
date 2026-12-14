@@ -20,6 +20,7 @@ const ask: Question = {
     { label: 'wait', consequence: 'the date may go' },
   ],
   recommendation: 'pay it — the date matters more than the money',
+  why_not_act: 'This decision requires operator approval.',
 };
 
 function asking(): { store: Store; id: string; fingerprint: string } {

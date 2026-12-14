@@ -62,7 +62,7 @@ function rev(e: Env, args: string[]): string {
 
 function seedLegacyHaltAsk(e: Env, name: string): void {
   const { id } = helm(e, ['create', '--title', `Loop '${name}' is blocked: needs a decision`, '--body', 'Existing halt before the upgrade.', '--workstream', 'rev', '--type', 'ops']) as { id: string };
-  helm(e, ['return', '--ticket', id, '--situation', 'Existing halt before the upgrade.', '--question', 'Resume?', '--recommendation', 'resume']);
+  helm(e, ['return', '--ticket', id, '--situation', 'Existing halt before the upgrade.', '--question', 'Resume?', '--recommendation', 'resume', '--why-not-act', 'The operator decides when to resume.']);
 }
 
 function answerResume(e: Env, ticketId: string): void {
@@ -202,7 +202,7 @@ fi
         helm(e, ['return','--ticket',id,'--situation',
           `Synthetic case ${i+1}: only the tenant owner can use the registered hardware key to reauthorize the provider.`,
           '--question','How should the lead proceed?','--options',JSON.stringify(options),
-          '--recommendation','investigate','--resume-to-owner'], JSON.stringify(lead));
+          '--recommendation','investigate','--why-not-act','The operator decides whether to investigate.','--resume-to-owner'], JSON.stringify(lead));
         const pending = helm(e, ['get',id]);
         expect(pending).toMatchObject({ status:'awaiting_human', question:{ resume_assignee:'lead' } });
         const choice = i < 3 ? { choice:'abc'[i] } : { ratify:true };

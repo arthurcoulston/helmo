@@ -344,7 +344,7 @@ describe('the account through the real write and read paths', () => {
     // name about work he resolved himself.
     const s = new Store(':memory:');
     const t = open(s);
-    s.returnToHuman(builder, t.id, { situation: 'Blocked on a decision.', question: 'Is this covered already?', recommendation: 'Close it as covered.' });
+    s.returnToHuman(builder, t.id, { situation: 'Blocked on a decision.', question: 'Is this covered already?', recommendation: 'Close it as covered.', why_not_act: 'This decision requires operator approval.' });
     const answered = s.answerTicket({ name: 'Operator Example', kind: 'human' }, t.id, { answer: 'Already covered; nothing more to do.', resolution: 'done' });
     expect(answered).toMatchObject({ status: 'done', completion_account: null });
     const row = recentResults(s.listTickets({ limit: -1 }), new Date().toISOString(), noAcceptance).rows.find((r) => r.id === t.id)!;

@@ -62,7 +62,7 @@ export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   'release-handoff': ['ticket', 'record'],
   create: ['title', 'body', 'workstream', 'type', 'priority', 'status', 'assignee', 'dep', 'dep-type', 'schedule', 'not-before', 'needs-human', 'sitting-with', 'lane', 'workflow-attempt', 'project'],
   update: ['ticket', 'note', 'status', 'evidence-kind', 'evidence-ref', 'evidence-role', 'confidence', 'uncertainty-note', 'blast-radius', 'tokens', 'cost-usd', 'handoff-to', 'not-before', 'lane', 'needs-human', 'sitting-with', 'no-needs-human', 'takeover', 'body-append', 'body-old', 'body-new', 'completion-category', 'completion-summary', 'brief', 'obstacle', 'capacity-hold'],
-  return: ['ticket', 'situation', 'question', 'options', 'recommendation', 'if-unanswered', 'resume-to-owner'],
+  return: ['ticket', 'situation', 'question', 'options', 'recommendation', 'why-not-act', 'if-unanswered', 'resume-to-owner'],
   action: ['ticket', 'situation', 'action', 'why-human', 'if-unanswered', 'resume-to-owner'],
   'action-report': ['ticket', 'did'],
 };

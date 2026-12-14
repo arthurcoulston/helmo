@@ -1,1 +1,1 @@
-export const HELMO_VERSION = '5.11.1';
+export const HELMO_VERSION = '6.0.0';

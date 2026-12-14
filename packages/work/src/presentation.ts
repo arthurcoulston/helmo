@@ -48,6 +48,7 @@ export interface PresentedAsk {
   situation: string;
   question: string;
   recommendation: string;
+  why_not_act?: string;
   options?: { letter: string; label: string; consequence: string }[];
   if_unanswered?: string;
 }
@@ -58,6 +59,7 @@ export function ask(q: Question): PresentedAsk {
     situation: q.situation,
     question: q.question,
     recommendation: q.recommendation,
+    ...(q.why_not_act ? { why_not_act: q.why_not_act } : {}),
     ...(q.options?.length
       ? { options: q.options.map((o, i) => ({ letter: letterFor(i), label: o.label, consequence: o.consequence })) }
       : {}),

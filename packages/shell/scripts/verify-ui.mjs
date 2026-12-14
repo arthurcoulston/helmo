@@ -225,7 +225,7 @@ const LONG_NOTE = 'Reconciled the fixture record against the real one and found 
 store.updateTicket(actor, { ticket_id: longWork.id, note: LONG_NOTE });
 
 const decision = create('A decision awaiting the operator');
-store.returnToHuman(actor, decision.id, { situation: 'Fixture situation', question: 'Use the standard baseline?', recommendation: 'Use the selected baseline.' });
+store.returnToHuman(actor, decision.id, { situation: 'Fixture situation', question: 'Use the standard baseline?', recommendation: 'Use the selected baseline.', why_not_act: 'The baseline selection requires operator approval.' });
 
 /* One record per status COLOUR (H-2978), because a palette proved on nothing
    that carries it is an empty set passing. These four put a live role on Work
@@ -287,7 +287,7 @@ store.updateTicket(actor, { ticket_id: unproved.id, status: 'done', note: 'Close
    is proved nowhere in the browser — and it is the reading every legacy row
    in the live store takes. */
 const humanClosed = create('Work the human closed by answering it');
-store.returnToHuman(actor, humanClosed.id, { situation: 'The fixture needs a decision before it can go further.', question: 'Is this already covered?', recommendation: 'Close it as covered.' });
+store.returnToHuman(actor, humanClosed.id, { situation: 'The fixture needs a decision before it can go further.', question: 'Is this already covered?', recommendation: 'Close it as covered.', why_not_act: 'This decision requires operator approval.' });
 store.answerTicket({ name: 'Fixture Operator', kind: 'human' }, humanClosed.id, { answer: 'Already covered elsewhere; nothing more to do.', resolution: 'done' });
 
 const roadmap = new RoadmapStore(join(dir, 'roadmap/roadmap.db'));
@@ -349,7 +349,7 @@ roadmap.updateProject(actor, { project_id: hidden.id, archived: true, note: 'Hid
    running installation that has one. */
 
 const choice = create('Choose between the stored options');
-store.returnToHuman(actor, choice.id, { situation: 'Both options are valid.', question: 'Which option should be used?', recommendation: 'First', options: [{ label: 'First', consequence: 'Use the first path.' }, { label: 'Second', consequence: 'Use the second path.' }] });
+store.returnToHuman(actor, choice.id, { situation: 'Both options are valid.', question: 'Which option should be used?', recommendation: 'First', why_not_act: 'This decision requires operator approval.', options: [{ label: 'First', consequence: 'Use the first path.' }, { label: 'Second', consequence: 'Use the second path.' }] });
 const action = create('Report the completed action');
 store.requestAction(actor, action.id, { situation: 'A fixture action is due.', action: 'Complete the fixture action.', why_human: 'The fixture operator performs it.' });
 const sitting = create('A sitting is a conversation', { needs_human: 'Discuss this with the fixture member.', sitting_with: 'fixture' });
@@ -707,6 +707,7 @@ try {
   await page.evaluate(() => document.documentElement.className = 'light');
   await page.goto(`${origin}/?section=awaiting`);
   await page.getByText(decision.title, { exact: true }).waitFor();
+  await page.locator(`#${decision.id}`).getByText('The baseline selection requires operator approval.', { exact: true }).waitFor();
   assert.equal(await page.locator('[data-sidebar="sidebar"]').count(), 0, 'embedded reading carries no full navigation');
   await page.locator(`#${decision.id}`).getByRole('button', { name: 'Ratify recommendation', exact: true }).click();
   await page.locator(`#${decision.id}`).waitFor({ state: 'detached' });
@@ -722,7 +723,7 @@ try {
   await page.locator(`#${action.id}`).getByRole('button', { name: 'I’ve done it' }).waitFor({ state: 'detached' });
   assert.equal(store.getTicket(action.id).action, null);
   const stale = create('Two windows see the same pending decision');
-  store.returnToHuman(actor, stale.id, { situation: 'One answer is allowed.', question: 'Use this result?', recommendation: 'Use it.' });
+  store.returnToHuman(actor, stale.id, { situation: 'One answer is allowed.', question: 'Use this result?', recommendation: 'Use it.', why_not_act: 'This decision requires operator approval.' });
   await page.goto(`${origin}/work?whole=1#${stale.id}`);
   await page.locator(`#${stale.id}`).waitFor();
   assert.equal(await page.getByRole('dialog').count(), 0, 'a fragment naming a request must not put a modal over its card');

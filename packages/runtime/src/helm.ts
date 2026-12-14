@@ -979,6 +979,7 @@ export function redeployFailed(g: GlobalConfig, r: { by: string; reason: string;
     '--situation', `The fleet drained to redeploy${r.ticket ? ` for ${r.ticket}` : ''} and no supervisor came back: ${detail}. Every loop is down.`,
     '--question', 'Start the machine by hand, or is the new build broken?',
     '--recommendation', `start it — '${runCommand} service start' brings the supervisor back; if it exits again, the build that was deployed is the suspect`,
+    '--why-not-act', 'The unattended recovery window ended without a running supervisor, so I escalated startup to the operator.',
     '--if-unanswered', 'No loop draws any work until a supervisor is running.',
   ], revActor());
 }

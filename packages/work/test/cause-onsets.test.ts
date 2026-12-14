@@ -88,7 +88,7 @@ describe('causeOnsets', () => {
     const s = fresh();
     const t = file(s, { status: 'in_progress', assignee: 'mason' });
     at('2026-03-04T08:30:00.000Z');
-    s.returnToHuman(actor, t.id, { situation: 's', question: 'q', recommendation: 'r' });
+    s.returnToHuman(actor, t.id, { situation: 's', question: 'q', recommendation: 'r', why_not_act: 'This decision requires operator approval.' });
     expect(onset(s, t.id, 'missing_human_input')).toEqual({ id: t.id, cause: 'missing_human_input', at: '2026-03-04T08:30:00.000Z', source: 'returned' });
   });
 
@@ -98,7 +98,7 @@ describe('causeOnsets', () => {
     const s = fresh();
     const t = file(s, { status: 'in_progress', assignee: 'mason' });
     at('2026-03-04T00:00:00.000Z');
-    s.returnToHuman(actor, t.id, { situation: 's', question: 'q', recommendation: 'r' });
+    s.returnToHuman(actor, t.id, { situation: 's', question: 'q', recommendation: 'r', why_not_act: 'This decision requires operator approval.' });
     at('2026-03-05T00:00:00.000Z');
     s.answerTicket(human, t.id, { answer: 'do it', resolution: 'resume' });
     expect(s.causeOnsets([t.id])).toEqual([]);
@@ -138,7 +138,7 @@ describe('causeOnsets', () => {
     const s = fresh();
     const t = file(s, { status: 'in_progress', assignee: 'mason', needs_human: 'Ten minutes at the dashboard, marked first' });
     at('2026-03-08T00:00:00.000Z');
-    s.returnToHuman(actor, t.id, { situation: 's', question: 'q', recommendation: 'r' });
+    s.returnToHuman(actor, t.id, { situation: 's', question: 'q', recommendation: 'r', why_not_act: 'This decision requires operator approval.' });
     const found = onset(s, t.id, 'missing_human_input');
     expect(found?.at).toBe('2026-03-01T00:00:00.000Z');
     expect(found?.source).toBe('created');
@@ -188,7 +188,7 @@ describe('causeOnsets: clearing paths that write no diff', () => {
     const s = fresh();
     const t = file(s, { status: 'in_progress', assignee: 'mason', needs_human: 'Ten minutes at the dashboard, marked first' });
     at('2026-03-08T00:00:00.000Z');
-    s.returnToHuman(actor, t.id, { situation: 's', question: 'q', recommendation: 'r' });
+    s.returnToHuman(actor, t.id, { situation: 's', question: 'q', recommendation: 'r', why_not_act: 'This decision requires operator approval.' });
     at('2026-03-09T00:00:00.000Z');
     s.answerTicket(human, t.id, { answer: 'carry on', resolution: 'resume' });
     // Both conditions are gone: the question is answered and the marker lifted
@@ -202,11 +202,11 @@ describe('causeOnsets: clearing paths that write no diff', () => {
     const s = fresh();
     const t = file(s, { status: 'in_progress', assignee: 'mason' });
     at('2026-03-02T00:00:00.000Z');
-    s.returnToHuman(actor, t.id, { situation: 's', question: 'first', recommendation: 'r' });
+    s.returnToHuman(actor, t.id, { situation: 's', question: 'first', recommendation: 'r', why_not_act: 'This decision requires operator approval.' });
     at('2026-03-03T00:00:00.000Z');
     s.answerTicket(human, t.id, { answer: 'carry on', resolution: 'resume' });
     at('2026-03-18T00:00:00.000Z');
-    s.returnToHuman(actor, t.id, { situation: 's', question: 'second', recommendation: 'r' });
+    s.returnToHuman(actor, t.id, { situation: 's', question: 'second', recommendation: 'r', why_not_act: 'This decision requires operator approval.' });
     // The ticket is awaiting now and was awaiting on 2026-03-02, but not
     // throughout: dating this to the first question would hand a reader checking
     // in on the 10th a wait that had already been answered.

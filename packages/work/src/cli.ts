@@ -776,6 +776,7 @@ try {
         // own is the normal ask, not a degenerate one.
         options: flag('options') ? JSON.parse(flag('options') as string) : [],
         recommendation: req('recommendation'),
+        why_not_act: flag('why-not-act') ?? '',
         if_unanswered: flag('if-unanswered'),
         resume_to_owner: has('resume-to-owner'),
       });
@@ -872,7 +873,7 @@ try {
                  [--obstacle '{"reason":..,"resume_when":..,"owner":..}' | --obstacle null] [--capacity-hold '{"kind":"pause","reason":..,"provenance":..,"reconsider_when":..}' | --capacity-hold null]
                  --brief is the authoritative current record, written whole or not at all: every field is capped on write and refused rather than truncated, so it is always served whole
                  --status done needs --completion-category and --completion-summary: what the work produced, in your own words
-  return         --ticket H-n --situation S --question Q --recommendation R [--options '[{"label":..,"consequence":..}]' (2-3, only for a real choice)] [--if-unanswered U] [--resume-to-owner]
+  return         --ticket H-n --situation S --question Q --recommendation R --why-not-act WHY [--options '[{"label":..,"consequence":..}]' (2-3, only for a real choice)] [--if-unanswered U] [--resume-to-owner]
 Writes read identity from HELMO_ACTOR env or --actor JSON. Installation from HELMO_HOME (default ~/.helmo) or HELMO_DB naming the store
 directly; set both only if they agree. Its name is REV_LABEL when Rev started this process, or HELMO_LABEL, else derived from the home.
 Offline store recovery: helmo work backup --help and helmo work restore --help.

@@ -222,6 +222,7 @@ function awaitingDocument(complete: Ticket[], now: string) {
         fingerprint: a.fingerprint,
         question: a.question,
         recommendation: a.recommendation,
+        ...(a.why_not_act ? { why_not_act: a.why_not_act } : {}),
         situation: a.situation,
         ...(a.options ? { options: a.options } : {}),
         ...(a.if_unanswered ? { if_unanswered: a.if_unanswered } : {}),

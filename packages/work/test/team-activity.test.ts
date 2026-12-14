@@ -315,7 +315,7 @@ describe('the activity sources, as the store reads them', () => {
   it('counts a decision, an action, a marked sitting and a release sitting, once each', () => {
     const s = new Store(':memory:');
     const decision = open(s, 'A decision for the operator');
-    s.returnToHuman(mason, decision.id, { situation: 'Where it stands.', question: 'Which way?', recommendation: 'This way.' });
+    s.returnToHuman(mason, decision.id, { situation: 'Where it stands.', question: 'Which way?', recommendation: 'This way.', why_not_act: 'This decision requires operator approval.' });
     const action = open(s, 'An action for the operator');
     s.requestAction(mason, action.id, { situation: 'Where it stands.', action: 'Two clicks in the dashboard.', why_human: 'Only his account can do it.' });
     const atFiling = open(s, 'A sitting named when it was filed', { needs_human: 'Twenty minutes going through the shortlist.', sitting_with: 'mason' });

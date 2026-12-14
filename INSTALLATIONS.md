@@ -1168,3 +1168,13 @@ absolute paths where the launcher does not expand `~`. One that already
 launches through a `HELMO_BINDING` deed, or already sets a home or store
 everywhere, needs nothing. A launcher you missed fails closed with that message
 and is fixed the same way. Rollback to v4 is a plain code selection.
+
+## Upgrade to v6.0.0
+
+Follow the [standard upgrade](#upgrading) to select the new release. Refresh
+MCP clients so they discover the required `why_not_act` argument to
+`helmo_return_to_human`, and update CLI callers to pass `--why-not-act`.
+Supply one sentence explaining why the agent did not act on its
+recommendation. Connect decision writers to the new Work entry points
+before resuming them. Earlier decisions remain readable and answerable.
+No Work schema change or record conversion is required.

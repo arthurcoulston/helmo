@@ -71,6 +71,7 @@ const returned = await call('helmo_return_to_human', {
     { label: 'hold', consequence: 'more polish first' },
   ],
   recommendation: 'ship — it is a skeleton, dogfooding is the point',
+  why_not_act: 'This decision requires operator approval.',
   actor: { name: 'smoke-builder', kind: 'agent', model: 'gpt-5.6-sol', version: 'smoke 1.0' },
 });
 assert.equal(returned.result.ticket.status, 'awaiting_human');

@@ -388,3 +388,15 @@ product acceptance. Older readers do not show the fix in their acceptance
 summary, but still read the existing verdicts as before. The request is not a
 verdict. Store schema, acceptance exit codes and initiative status rules are
 unchanged.
+
+## Work decision returns in v6.0
+
+`helmo_return_to_human` requires `why_not_act`. For `helmo work return`,
+pass `--why-not-act`. Supply one sentence explaining why the agent did
+not act on its recommendation. This applies to all callers of the Work
+return surface, including legacy CLI and MCP command spellings. Action
+requests keep their existing `why_human` field.
+
+Decision reads and the dashboard show the reason when recorded. Existing
+decisions can still be read and answered. The existing re-ask check still
+recognizes the same question even if the explanatory sentence changes.

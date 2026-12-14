@@ -663,7 +663,7 @@ test('decisions and actions work through the unified app with their original pro
   t.after(() => store.close());
   const create = (title) => store.createTicket(SEED, { title, body: 'Synthetic workflow fixture', workstream: 'estate-ui', type: 'build' });
   const decision = create('Choose the fixture option');
-  store.returnToHuman(SEED, decision.id, { situation: 'Fixture choice', question: 'Proceed?', recommendation: 'Proceed', options: [{label:'Proceed',consequence:'Fixture continues'},{label:'Wait',consequence:'Fixture waits'}] });
+  store.returnToHuman(SEED, decision.id, { situation: 'Fixture choice', question: 'Proceed?', recommendation: 'Proceed', why_not_act: 'This decision requires operator approval.', options: [{label:'Proceed',consequence:'Fixture continues'},{label:'Wait',consequence:'Fixture waits'}] });
   const action = create('Confirm the fixture action');
   store.requestAction(SEED, action.id, { situation: 'Fixture action', action: 'Complete the fixture', why_human: 'Synthetic test', if_unanswered: 'Fixture waits' });
   const sitting = create('Sit with the builder about the fixture');

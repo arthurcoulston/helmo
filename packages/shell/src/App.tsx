@@ -283,6 +283,7 @@ type Decision = AwaitingCommon & {
   fingerprint?: string
   question?: string
   recommendation?: string
+  why_not_act?: string
   situation?: string
   options?: AwaitingOption[]
   if_unanswered?: string
@@ -580,6 +581,9 @@ function DecisionCard({
             </span>
           </AskLine>
         )}
+        {request.why_not_act ? (
+          <AskLine label="Why the agent did not act">{request.why_not_act}</AskLine>
+        ) : null}
         <Silence line={request.if_unanswered} />
         {request.situation ? <Context situation={request.situation} /> : null}
       </CardContent>

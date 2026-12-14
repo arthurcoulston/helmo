@@ -37,6 +37,7 @@ describe('Awaiting-you section route', () => {
         { label: 'no', consequence: 'the shell owns a second renderer' },
       ],
       recommendation: 'yes — one renderer keeps the meanings together.',
+      why_not_act: 'This decision requires operator approval.',
       if_unanswered: 'The landing stays split.',
     });
     seed.updateTicket(builder, { ticket_id: ticket.id, note: 'last <recorded> & update' });

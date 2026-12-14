@@ -87,7 +87,7 @@ store.returnToHuman(scout, analytics, {
     { label: 'Plausible', consequence: 'No cookie banner needed; $9/mo at current traffic' },
     { label: 'GA4', consequence: 'Free, but requires a consent banner and a privacy-policy update' },
   ],
-  recommendation: 'Plausible — the no-banner experience fits the launch story',
+  recommendation: 'Plausible — the no-banner experience fits the launch story', why_not_act: 'The analytics provider choice needs operator approval.',
 });
 
 // Awaiting the human with NO options — the common shape since H-939, and the
@@ -105,6 +105,7 @@ store.returnToHuman(forge, dns, {
   situation: 'Staging has been green for three days and the old host is paid up to the end of the month.',
   question: 'Cut the apex domain over to the new host tonight?',
   recommendation: 'Yes — traffic is lowest after 9pm and the old host stays up for a month if we need to go back',
+  why_not_act: 'This decision requires operator approval.',
   if_unanswered: 'The launch post is written and cannot go out until the domain moves.',
 });
 
@@ -127,6 +128,7 @@ store.returnToHuman(quill, support, {
     { label: 'hold the inbox until week two', consequence: 'no risk and no replies; early users get silence' },
   ],
   recommendation: 'Draft-and-send for launch week — the volume is small enough that you can clear it daily, and week one is when a wrong reply costs the most',
+  why_not_act: 'This decision requires operator approval.',
   if_unanswered: 'Launch week starts Monday and the inbox is already receiving mail.',
 });
 

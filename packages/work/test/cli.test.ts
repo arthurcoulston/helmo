@@ -411,7 +411,8 @@ describe('a flag the command has no field for (R-39 Q9)', () => {
       '--workstream', 'helmo-dev', '--type', 'build', '--priority', '2', '--status', 'open', '--assignee', 'sample-worker',
       '--dep', ticket, '--dep-type', 'relates', '--not-before', '2099-04-01', '--needs-human', 'Two clicks in a dashboard');
     ok('return', '--ticket', ticket, '--situation', 'Where this stands.', '--question', 'Which way?',
-      '--recommendation', 'This way.', '--if-unanswered', 'It waits.');
+      '--recommendation', 'This way.', '--why-not-act', 'This decision requires operator approval.',
+      '--if-unanswered', 'It waits.');
     ok('hygiene-dispose', '--check', 'spend_anomaly', '--ticket', ticket, '--reason', 'accounted for');
     ok('rename-workstream', '--from', 'helmo-dev', '--to', 'helmo-dev', '--note', 'no-op rename');
     ok('workstream-set', '--name', 'helmo-dev', '--budget-usd', '1', '--seat', 'sample-worker');

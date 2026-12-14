@@ -119,3 +119,12 @@ named: neither `HELMO_HOME`/`HELMO_DB` (or `ROADMAP_HOME`/`ROADMAP_DB`) nor a
 installation can be someone else's store (GP H-3024). Narrowing what an
 unset environment is accepted to mean is breaking, so it takes a major version.
 Store schemas, MCP tools, CLI commands and `MIGRATION.json` are unchanged.
+
+## Version 6.0 boundary
+
+New Work decision returns require a nonblank `why_not_act` via MCP or
+`--why-not-act` via CLI. Omitting a formerly unnecessary input narrows
+accepted writes, so this is a major release. The reason rides on the
+existing decision record and event. Earlier decisions still read and can
+be answered. The reason does not change the identity of an already
+answered ask. There is no schema change or backfill.

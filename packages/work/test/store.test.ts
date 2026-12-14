@@ -130,20 +130,20 @@ describe('trusted scoped workflow decisions (H-430)', () => {
     s.addWorkflowRequirement({ id: 'test-role', workflow_id: 'field-test', definition_revision: 'v1', scope: 'test_authority', subject_manifest_id: 'operation-a', allowed_verdicts: ['pass', 'fail'], authorities: [reviewer], independence: 'different_from_manifest_creators' });
     s.recordWorkflowDecision({ id: 'authority-a', requirement_id: 'test-role', manifest_id: 'operation-a', verdict: 'pass', source: 'role:tester' });
     const t = create(s);
-    const returned = s.returnToHuman(builder, t.id, { situation: 'The synthetic delivery is prepared.', question: 'Send it?', recommendation: 'yes', operation_manifest_id: 'operation-a' });
+    const returned = s.returnToHuman(builder, t.id, { situation: 'The synthetic delivery is prepared.', question: 'Send it?', recommendation: 'yes', why_not_act: 'This decision requires operator approval.', operation_manifest_id: 'operation-a' });
     expect(returned).toMatchObject({ status: 'open', assignee: null, question: null });
     const changed = create(s);
-    s.returnToHuman(builder, changed.id, { situation: 'The recipient changed.', question: 'Send it?', recommendation: 'yes', operation_manifest_id: 'missing-changed-operation' });
+    s.returnToHuman(builder, changed.id, { situation: 'The recipient changed.', question: 'Send it?', recommendation: 'yes', why_not_act: 'This decision requires operator approval.', operation_manifest_id: 'missing-changed-operation' });
     expect(s.getTicket(changed.id).status).toBe('awaiting_human');
 
     s.addWorkflowManifest({ id: 'operation-b', attempt_id: 'attempt-test', kind: 'operation', subjects: ['fictional-service:sandbox-b'], creators: [builder], operation: { ...operation, tenant: 'sandbox-b' }, supersedes_manifest_id: 'operation-a' });
     const stale = create(s);
-    s.returnToHuman(builder, stale.id, { situation: 'The tenant evidence is stale.', question: 'Send it?', recommendation: 'no', operation_manifest_id: 'operation-a' });
+    s.returnToHuman(builder, stale.id, { situation: 'The tenant evidence is stale.', question: 'Send it?', recommendation: 'no', why_not_act: 'This decision requires operator approval.', operation_manifest_id: 'operation-a' });
     expect(s.getTicket(stale.id).status).toBe('awaiting_human');
 
     s.recordWorkflowDecision({ id: 'revoke-a', requirement_id: 'test-role', manifest_id: 'operation-a', verdict: 'revocation', source: 'role:revoked', revokes_decision_id: 'authority-a' });
     const revoked = create(s);
-    s.returnToHuman(builder, revoked.id, { situation: 'The authority was revoked.', question: 'Send it?', recommendation: 'no', operation_manifest_id: 'operation-a' });
+    s.returnToHuman(builder, revoked.id, { situation: 'The authority was revoked.', question: 'Send it?', recommendation: 'no', why_not_act: 'This decision requires operator approval.', operation_manifest_id: 'operation-a' });
     expect(s.getTicket(revoked.id).status).toBe('awaiting_human');
   });
 
@@ -167,14 +167,14 @@ describe('trusted scoped workflow decisions (H-430)', () => {
       s.addWorkflowRequirement({ id: `authority-${id}`, workflow_id: 'field-test', definition_revision: 'v1', scope: 'test_authority', subject_manifest_id: id, allowed_verdicts: ['pass', 'fail'], authorities: [reviewer], independence: 'different_from_manifest_creators' });
       s.recordWorkflowDecision({ id: `pass-${id}`, requirement_id: `authority-${id}`, manifest_id: id, verdict: 'pass', source: 'acceptance:passed' });
       const ticket = create(s);
-      s.returnToHuman(builder, ticket.id, { situation: 'This operation is outside the synthetic test boundary.', question: 'Proceed?', recommendation: 'no', operation_manifest_id: id });
+      s.returnToHuman(builder, ticket.id, { situation: 'This operation is outside the synthetic test boundary.', question: 'Proceed?', recommendation: 'no', why_not_act: 'This decision requires operator approval.', operation_manifest_id: id });
       expect(s.getTicket(ticket.id).status).toBe('awaiting_human');
     }
     s.addWorkflowManifest({ id: 'failed-covered', attempt_id: 'attempt-test', kind: 'operation', subjects: ['failed-covered'], creators: [builder], operation: base });
     s.addWorkflowRequirement({ id: 'failed-check', workflow_id: 'field-test', definition_revision: 'v1', scope: 'test_authority', subject_manifest_id: 'failed-covered', allowed_verdicts: ['pass', 'fail'], authorities: [reviewer], independence: 'different_from_manifest_creators' });
     s.recordWorkflowDecision({ id: 'fail-covered', requirement_id: 'failed-check', manifest_id: 'failed-covered', verdict: 'fail', source: 'acceptance:failed' });
     const t = create(s);
-    s.returnToHuman(builder, t.id, { situation: 'The synthetic test failed acceptance.', question: 'Proceed?', recommendation: 'no', operation_manifest_id: 'failed-covered' });
+    s.returnToHuman(builder, t.id, { situation: 'The synthetic test failed acceptance.', question: 'Proceed?', recommendation: 'no', why_not_act: 'This decision requires operator approval.', operation_manifest_id: 'failed-covered' });
     expect(s.getTicket(t.id).status).toBe('awaiting_human');
   });
   function decisionStore(actor: Actor = reviewer) {
@@ -261,7 +261,7 @@ describe('atomic workflow admission (H-431)', () => {
     expect(() => s.updateTicket(builder, { ticket_id: gated.id, note: 'handoff after revocation', handoff_to: reviewer.name })).toThrow(/"stale":\["invalidation"\]/);
     expect(s.getTicket(gated.id)).toMatchObject({ status: 'in_progress', assignee: builder.name });
 
-    s.returnToHuman(builder, gated.id, { situation: 'Review was revoked.', question: 'Resume?', recommendation: 'yes' });
+    s.returnToHuman(builder, gated.id, { situation: 'Review was revoked.', question: 'Resume?', recommendation: 'yes', why_not_act: 'This decision requires operator approval.' });
     expect(() => s.answerTicket({ name: 'Operator', kind: 'human' }, gated.id, { answer: 'Resume.', resolution: 'resume' })).toThrow(/workflow_admission_denied/);
     expect(s.getTicket(gated.id).status).toBe('awaiting_human');
 
@@ -405,7 +405,7 @@ describe('atomic workflow admission (H-431)', () => {
         () => s.updateTicket(genB, { ticket_id: a.id, note: 'retitle', title: 'Mine now' }),
         () => s.updateTicket(genB, { ticket_id: a.id, note: 'taking it', status: 'in_progress', takeover: true }),
         () => s.updateTicket(genB, { ticket_id: a.id, note: 'evidence', evidence: [{ kind: 'other', ref: 'x' }] }),
-        () => s.returnToHuman(genB, a.id, { situation: 's', question: 'q', recommendation: 'r' }),
+        () => s.returnToHuman(genB, a.id, { situation: 's', question: 'q', recommendation: 'r', why_not_act: 'This decision requires operator approval.' }),
         () => s.recordProductCompletion(genB, { ticket_id: a.id, artifacts: [{ ref: `helmo@${'a'.repeat(40)}`, author: 'builder-loop' }], note: 'ready' }),
         // a legacy session that merely chose the role name, even A's session
         () => s.updateTicket(builder, { ticket_id: a.id, note: 'closing it', status: 'done' }),
@@ -783,7 +783,7 @@ describe('workflow invalidation and quarantine (H-432)', () => {
     const ticket = create(s, { workflow_attempt_id: 'attempt-1' });
     triage(s, ticket.id);
     s.updateTicket(builder, { ticket_id: ticket.id, note: 'start', status: 'in_progress' });
-    s.returnToHuman(builder, ticket.id, { situation: 'The release is ready.', question: 'Close it?', recommendation: 'yes' });
+    s.returnToHuman(builder, ticket.id, { situation: 'The release is ready.', question: 'Close it?', recommendation: 'yes', why_not_act: 'This decision requires operator approval.' });
     s.addWorkflowManifest({ id: 'new', attempt_id: 'attempt-1', kind: 'output', subjects: ['repo@new'], creators: [builder], supersedes_manifest_id: 'old' });
     const before = s.getEvents(ticket.id).length;
 
@@ -998,6 +998,7 @@ describe('mangled tool-call writes rejected at the door (H-71)', () => {
           { label: 'no', consequence: 'stops' },
         ],
         recommendation: 'yes',
+        why_not_act: 'This decision requires operator approval.',
       }),
     ).toThrow(/mis-serialized/);
   });
@@ -1074,6 +1075,7 @@ describe('claiming', () => {
         { label: 'no', consequence: 'write our own, ~2 days' },
       ],
       recommendation: 'no — keep the license clean',
+      why_not_act: 'This decision requires operator approval.',
     });
     expect(() => s.updateTicket(reviewer, { ticket_id: t.id, note: 'claim', status: 'in_progress' })).toThrow(/awaiting_human/);
   });
@@ -1214,6 +1216,7 @@ describe('return to human / answer', () => {
       { label: 'wait', consequence: 'risk losing the date' },
     ],
     recommendation: 'pay',
+    why_not_act: 'This decision requires operator approval.',
     if_unanswered: 'Aldrich releases the date Friday 5pm',
   };
 
@@ -1222,6 +1225,9 @@ describe('return to human / answer', () => {
     const t = create(s);
     expect(() => s.returnToHuman(builder, t.id, { ...q, recommendation: '' })).toThrow(/recommendation/);
     expect(() => s.returnToHuman(builder, t.id, { ...q, situation: '' })).toThrow(/situation/);
+    expect(() => s.returnToHuman(builder, t.id, { ...q, why_not_act: ' \t ' }))
+      .toThrow(/why_not_act.*why you did not act/);
+    expect(s.getTicket(t.id).status).toBe('open');
   });
 
   it('takes none, two or three options — never one, never four (H-939)', () => {
@@ -1327,7 +1333,8 @@ describe('return to human / answer', () => {
     s.returnToHuman(builder, t.id, q);
     s.answerTicket(orch, t.id, { answer: 'Choose the paid option to meet the deadline.', chosen_option: 'pay', resolution: 'resume' });
 
-    expect(() => s.returnToHuman(builder, t.id, q)).toThrow(/already had this exact ask answered/);
+    expect(() => s.returnToHuman(builder, t.id, { ...q, why_not_act: 'The same approval is still required.' }))
+      .toThrow(/already had this exact ask answered/);
     // The refusal carries the answer, so the caller needs no second read to act.
     expect(() => s.returnToHuman(builder, t.id, q)).toThrow(/to meet the deadline/);
     // And nothing was written: the ticket is still the caller's to work.
@@ -1469,7 +1476,7 @@ describe('return to human / answer', () => {
   describe('a connected ticket repeating an answered ask (H-390, H-994)', () => {
     const operator: Actor = { name: 'operator', kind: 'human' };
     const ask = (recommendation = 'amend commit abc123', situation = 'Commit abc123 needs repair.') =>
-      ({ situation, question: 'May we proceed?', recommendation });
+      ({ situation, question: 'May we proceed?', recommendation, why_not_act: 'This decision requires operator approval.' });
     // An answered ask on one ticket and a follow-up ticket citing it.
     function answered(s: Store, answer = 'Approved.', original = ask(), by: Actor = operator) {
       const source = create(s, { title: 'Repair the fixture' });
@@ -2139,7 +2146,7 @@ describe('harness queries (wake cursor)', () => {
     const returned = create(s, { workstream: 'alpha' });
     triage(s, returned.id);
     s.returnToHuman(builder, returned.id, {
-      situation: 'A decision is required.', question: 'Resume it?', recommendation: 'yes',
+      situation: 'A decision is required.', question: 'Resume it?', recommendation: 'yes', why_not_act: 'This decision requires operator approval.',
     });
     const waiting = create(s, { workstream: 'alpha' });
     const blocker = create(s, { workstream: 'beta', assignee: builder.name });
@@ -2506,6 +2513,7 @@ describe('recurring templates (lazy materialization)', () => {
       situation: 'stuck', question: 'which way?',
       options: [{ label: 'a', consequence: 'x' }, { label: 'b', consequence: 'y' }],
       recommendation: 'a',
+      why_not_act: 'This decision requires operator approval.',
     });
     s.answerTicket(orch, first!, { answer: 'a it is', resolution: 'resume' });
     expect(s.materializeDue(later(65)).length).toBe(0); // open again, but carries a human answer
@@ -2947,7 +2955,7 @@ describe('hygiene checks (deterministic, read-only)', () => {
     s.updateTicket(builder, { ticket_id: a.id, note: 'claimed', status: 'in_progress' });
     const b = create(s);
     s.returnToHuman(builder, b.id, {
-      situation: 'x', question: 'y?', options: [{ label: 'l', consequence: 'c' }, { label: 'l2', consequence: 'c2' }], recommendation: 'l',
+      situation: 'x', question: 'y?', options: [{ label: 'l', consequence: 'c' }, { label: 'l2', consequence: 'c2' }], recommendation: 'l', why_not_act: 'This decision requires operator approval.',
     });
     expect(s.hygiene()).toEqual([]); // nothing is stale yet
     const later = s.hygiene(hrs(49));
@@ -3032,6 +3040,7 @@ describe('hygiene checks (deterministic, read-only)', () => {
       situation: 'Choosing the CSV parser license.', question: 'GPL ok?',
       options: [{ label: 'yes', consequence: 'faster' }, { label: 'no', consequence: '2 days' }],
       recommendation: 'no',
+      why_not_act: 'This decision requires operator approval.',
     });
     s.answerTicket(orch, q.id, { answer: 'No — keep the license clean. That settles the ticket.', chosen_option: 'no', resolution: 'done' });
     expect(s.hygiene().filter((x) => x.check === 'done_without_evidence')).toEqual([]);
@@ -3047,6 +3056,7 @@ describe('agent-relayed answers reported and disposable (H-3591)', () => {
     situation: 'The renewal quote is drafted and hosting costs rose.',
     question: 'Send it at the higher fee?',
     recommendation: 'yes — the contract allows one change a year',
+    why_not_act: 'This decision requires operator approval.',
   };
   /** A question returned by one agent and answered by another, attended. */
   function relayed(s: Store, answerer: Actor = attended, returner: Actor = reviewer) {
@@ -3242,6 +3252,7 @@ describe('THE INVARIANT: tickets are a materialized view of events', () => {
         { label: 'wait', consequence: 'lose the date' },
       ],
       recommendation: 'pay',
+      why_not_act: 'This decision requires operator approval.',
     });
     s.answerTicket(orch, b.id, { answer: 'Pay.', chosen_option: 'pay', resolution: 'resume' });
     s.updateTicket(reviewer, { ticket_id: b.id, note: 'paid, receipt attached', status: 'in_progress' });
@@ -3828,7 +3839,7 @@ describe('human sitting gate migration (H-1028)', () => {
 });
 
 describe('answered sitting migration (H-392)', () => {
-  const q = { situation: 'Two retention windows fit the stated need.', question: 'Which window?', recommendation: 'Keep thirty days.' };
+  const q = { situation: 'Two retention windows fit the stated need.', question: 'Which window?', recommendation: 'Keep thirty days.', why_not_act: 'This decision requires operator approval.' };
   it('clears a sitting an older answer left behind, and only that one', () => {
     const dir = mkdtempSync(join(tmpdir(), 'helmo-sitting-migrate-'));
     const path = join(dir, 'helmo.db');
@@ -3981,6 +3992,7 @@ describe('workstream seats (H-1026)', () => {
       situation: 'The implementation choice needs operator direction.',
       question: 'Proceed with the narrow change?',
       recommendation: 'yes — it preserves the existing contract',
+      why_not_act: 'This decision requires operator approval.',
     });
     expect(s.answerTicket(orch, t.id, { answer: 'Yes, keep it narrow.', resolution: 'resume' }).assignee).toBe('builder-loop');
     expect(s.getEvents(t.id).at(-1)!.payload['assignee']).toBe('builder-loop');
@@ -4123,7 +4135,7 @@ describe('unaccounted work (H-1126): nothing on the ticket says what it is for',
       capacity_hold: { reason: 'budget pause', provenance: 'Operator in H-1', reconsider_when: 'budget changes' },
     });
     const returned = create(s);
-    s.returnToHuman(builder, returned.id, { situation: 's', question: 'q?', recommendation: 'r' });
+    s.returnToHuman(builder, returned.id, { situation: 's', question: 'q?', recommendation: 'r', why_not_act: 'This decision requires operator approval.' });
     const gated = create(s, { not_before: new Date(Date.now() + 86_400_000).toISOString() });
     const blocker = create(s, { project: 'R-4' });
     const blocked = create(s, { deps: [{ to: blocker.id, type: 'blocks' as const }] });
@@ -4152,6 +4164,7 @@ describe('actions for the human, told apart from decisions (R-42 I13)', () => {
     situation: 'Two vendors quoted and both are viable.',
     question: 'Which vendor?',
     recommendation: 'Take the cheaper one',
+    why_not_act: 'This decision requires operator approval.',
   };
 
   it('a pending action waits in the same queue as a question but is never read as one', () => {
@@ -4537,7 +4550,7 @@ describe('recorded durations', () => {
     const s = freshStore();
     const t = create(s);
     triage(s, t.id);
-    s.returnToHuman(builder, t.id, { situation: 'Two readings disagree about the window.', question: 'Which window is authoritative?', recommendation: 'Take the server reading.' });
+    s.returnToHuman(builder, t.id, { situation: 'Two readings disagree about the window.', question: 'Which window is authoritative?', recommendation: 'Take the server reading.', why_not_act: 'This decision requires operator approval.' });
     s.answerTicket(orch, t.id, { answer: 'Server reading. It is the only one both machines share.', resolution: 'done' });
     vi.useRealTimers();
     expect(s.getTicket(t.id).status).toBe('done');

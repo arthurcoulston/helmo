@@ -406,12 +406,15 @@ export interface Question extends RequestRouting {
   question: string;
   options: { label: string; consequence: string }[];
   recommendation: string;
+  why_not_act?: string; // Absent on decisions recorded before v6.
   if_unanswered?: string;
 }
 
 /** What an asker may send: `options` omitted entirely when the recommendation
  *  stands on its own. The stored Question always carries the array. */
-export type QuestionInput = Omit<Question, 'options' | keyof RequestRouting> & { options?: Question['options']; operation_manifest_id?: string; resume_to_owner?: boolean };
+export type QuestionInput = Omit<Question, 'options' | 'why_not_act' | keyof RequestRouting> & { why_not_act: string; options?: Question['options']; operation_manifest_id?: string; resume_to_owner?: boolean };
+
+export const WHY_NOT_ACT_GUIDANCE = 'Explain in one sentence why you did not act on your recommendation.';
 
 /** An action asks the operator to perform a step. A decision asks for
  *  approval or a choice. They use separate paths.

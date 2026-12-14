@@ -1,5 +1,15 @@
 # Changelog
 
+## v6.0.0 — 2026-12-14
+
+- New decision returns require one sentence explaining why the agent did
+  not act on its recommendation. The decision card shows that reason
+  alongside the recommendation. Earlier decisions remain readable.
+- Prime’s default core keeps the lane guidance introduced in v5.11.1 and
+  fits its existing token budget.
+
+Follow the [upgrade instructions](INSTALLATIONS.md#upgrade-to-v600).
+
 ## v5.11.1 — 2026-12-14
 
 - The default team guidance applies before stopping for the principal as

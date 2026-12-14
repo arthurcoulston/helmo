@@ -32,6 +32,7 @@ const decision: Question = {
     { label: 'the personal account', consequence: 'nothing to set up today, a migration later' },
   ],
   recommendation: 'the company account',
+  why_not_act: 'This decision requires operator approval.',
 };
 
 function ticket(store: Store, title: string) {

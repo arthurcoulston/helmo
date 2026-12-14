@@ -16,7 +16,7 @@ import { acknowledgmentAuthority, NOTICE_PAGE, NOTICE_PAGE_MAX, NOTICE_PER_LAUNC
 import { RUNTIME_FRICTION, type RuntimeFriction, boundObservation, derivedFrictionKey, frictionGroupKey, frictionIssueDraft, FRICTION_EVIDENCE_MAX, FRICTION_EVIDENCE_REF_MAX, FRICTION_KINDS, FRICTION_PAGE, FRICTION_PAGE_MAX, FRICTION_PER_LAUNCH, FRICTION_SUBJECT_MAX, FRICTION_SUMMARY_MAX, type FrictionDisposition, type FrictionDispositionAction, type FrictionGroup, type FrictionKind, type FrictionReport, type FrictionReportInput, type Known } from './friction.js';
 import {
   ActionReport, ActionRequest, ActionRequestInput, Actor, ActorKind, ACTOR_KINDS, Answer, RecurrenceReadout, AnswerEvent, BlastRadius, BLAST_RADII, Brief, BriefInput, Obstacle, BRIEF_BYTES, BRIEF_FIELD_MAX, BRIEF_ITEM_MAX, BRIEF_ITEMS_MAX, CapacityHold, CompletionAccount, CompletionAccountInput, COMPLETION_CATEGORIES, COMPLETION_SUMMARY_MAX, Confidence, Dep, DepType, Evidence, EVIDENCE_ROLES,
-  AcceptanceCoverage, ActivityEvents, CauseOnset, CoveringCompletion, EventType, HelmoError, HelmoEvent, HumanRequest, LastAnswer, Notice, OwnerAssurance, ProductAcceptance, ProductArtifact, Question, QuestionInput, ReleaseHandoff, Status, Ticket, TicketProgress, UnresolvedCompletion, VerdictEvent, Workstream, WorkstreamInfo,
+  AcceptanceCoverage, ActivityEvents, CauseOnset, CoveringCompletion, EventType, HelmoError, HelmoEvent, HumanRequest, LastAnswer, Notice, OwnerAssurance, ProductAcceptance, ProductArtifact, Question, QuestionInput, WHY_NOT_ACT_GUIDANCE, ReleaseHandoff, Status, Ticket, TicketProgress, UnresolvedCompletion, VerdictEvent, Workstream, WorkstreamInfo,
 } from './types.js';
 
 const STALE_CLAIM_HOURS = 24;
@@ -6049,6 +6049,9 @@ If work remains, leave the initiative Active and file one concrete ticket under 
         throw new HelmoError(`${field} is required. The human works these in batched meetings; an incomplete question wastes the attention Helmo exists to protect.`);
       }
     }
+    if (typeof q.why_not_act !== 'string' || !q.why_not_act.trim()) {
+      throw new HelmoError(`why_not_act is required. ${WHY_NOT_ACT_GUIDANCE}`);
+    }
     // A recommendation can stand on its own. When choices really exist,
     // offer two or three, matching the choices the dashboard can present.
     const options = q.options ?? [];
@@ -6058,13 +6061,13 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     for (const o of options) {
       if (!o.label?.trim() || !o.consequence?.trim()) throw new HelmoError('Every option needs both label and consequence (what happens if chosen, including cost/risk).');
     }
-    rejectSwallowedMarkup({ situation: q.situation, question: q.question, recommendation: q.recommendation, if_unanswered: q.if_unanswered });
+    rejectSwallowedMarkup({ situation: q.situation, question: q.question, recommendation: q.recommendation, why_not_act: q.why_not_act, if_unanswered: q.if_unanswered });
     // Normalised on the way in: every reader downstream sees an array.
     // The kind is explicit from the first write; a stored request without
     // one is a decision written before kinds existed.
     const { operation_manifest_id, resume_to_owner, ...question } = q;
     return this.db.transaction(() => {
-      const stored: HumanRequest = { ...question, kind: 'decision', options, ...this.requestResumeOwner(t.id, resume_to_owner) };
+      const stored: HumanRequest = { ...question, why_not_act: q.why_not_act.trim(), kind: 'decision', options, ...this.requestResumeOwner(t.id, resume_to_owner) };
       if (operation_manifest_id) {
         const manifestRow = this.db.prepare('SELECT manifest FROM workflow_manifests WHERE id = ?').get(operation_manifest_id) as { manifest: string } | undefined;
         const manifest = manifestRow ? JSON.parse(manifestRow.manifest) as WorkflowManifest : undefined;

@@ -87,7 +87,7 @@ describe('immutable release handoffs', () => {
     const s = new Store(':memory:');
     const { technical } = handoff(s);
     s.returnToHuman(mason, technical.ticket.id, {
-      situation: 'The release notes name two possible dates.', question: 'Which date goes in the notes?', recommendation: 'Use the later date.',
+      situation: 'The release notes name two possible dates.', question: 'Which date goes in the notes?', recommendation: 'Use the later date.', why_not_act: 'This decision requires operator approval.',
     });
     s.answerTicket({ name: 'operator', kind: 'human' }, technical.ticket.id, { answer: 'Use the later date.', resolution: 'resume' });
     const expected = { needs_human: true, sitting: expect.stringContaining('repository public'), sitting_with: 'mason', release_handoff: expect.objectContaining({ current: true }) };

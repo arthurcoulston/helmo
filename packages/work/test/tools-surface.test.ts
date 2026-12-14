@@ -82,7 +82,7 @@ describe('project actuals on the ticket list (H-3419)', () => {
 describe('mistaken human returns through the MCP boundary (H-391)', () => {
   it.each([
     ['question', (store: Store, id: string) => store.returnToHuman(orch, id, {
-      situation: 'The brief is drafted.', question: 'Send the brief?', recommendation: 'Send it.',
+      situation: 'The brief is drafted.', question: 'Send the brief?', recommendation: 'Send it.', why_not_act: 'This decision requires operator approval.',
     })],
     ['action', (store: Store, id: string) => store.requestAction(orch, id, {
       situation: 'The account is ready.', action: 'Sign the provider form, about two minutes.', why_human: 'The provider accepts only the account holder signature.',
@@ -118,7 +118,7 @@ describe('mistaken human returns through the MCP boundary (H-391)', () => {
       title: 'Prepare the client brief', body: 'The team must finish preparation before escalating.', workstream: 'helmo-dev', type: 'build',
     });
     const asked = store.returnToHuman(orch, ticket.id, {
-      situation: 'Preparation was mistakenly treated as complete.', question: 'Approve the incomplete brief?', recommendation: 'Wait for preparation.',
+      situation: 'Preparation was mistakenly treated as complete.', question: 'Approve the incomplete brief?', recommendation: 'Wait for preparation.', why_not_act: 'This decision requires operator approval.',
     });
     const fingerprint = questionFingerprint(asked.question!);
     const client = await connect(store);
@@ -255,6 +255,17 @@ describe('explicit human request doors (R-42 I11/I13)', () => {
     const tools = (await client.listTools()).tools;
     const decision = tools.find((tool) => tool.name === 'helmo_return_to_human')!;
     expect(decision.description).toContain('needs_human and sitting_with');
+    expect(decision.inputSchema.required).toContain('why_not_act');
+    for (const reason of [{}, { why_not_act: ' \t ' }]) {
+      const denied = await client.callTool({ name: decision.name, arguments: {
+        ticket_id: t.id, situation: 'Two paths are ready.', question: 'Which path?', recommendation: 'Use the shorter path.',
+        ...reason,
+      } });
+      expect(denied.isError).toBe(true);
+      expect(JSON.stringify(denied.content)).toMatch(/why you did not act on your recommendation/);
+    }
+    expect(store.getTicket(t.id).status).toBe('open');
+
     const update = tools.find((tool) => tool.name === 'helmo_update_ticket')!;
     expect(update.inputSchema['properties']).toHaveProperty('sitting_with');
 

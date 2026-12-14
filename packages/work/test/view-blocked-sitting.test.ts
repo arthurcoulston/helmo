@@ -102,6 +102,7 @@ describe('a current impediment outranks a later sitting', () => {
       situation: 'The Worker needs an account and both would work.',
       question: 'Which account should the Worker use?',
       recommendation: 'Use the company account.',
+      why_not_act: 'This decision requires operator approval.',
     });
 
     // A terminal record carrying a stale marker is still terminal.

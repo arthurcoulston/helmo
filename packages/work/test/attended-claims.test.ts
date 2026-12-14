@@ -90,7 +90,7 @@ describe('a sitting and its loop share a name', () => {
       () => s.updateTicket(single, { ticket_id: x.id, body_append: '\nLoop edit.', note: 'Editing.' }),
       () => s.updateTicket(single, { ticket_id: x.id, handoff_to: 'reviewer', note: 'Passing it on.' }),
       () => s.recordProductCompletion(single, { ticket_id: x.id, note: 'Ready.', artifacts: [{ ref: `helmo@${'a'.repeat(40)}`, author: 'builder' }] }),
-      () => s.returnToHuman(single, x.id, { situation: 'Midway.', question: 'Which?', recommendation: 'This one.' }),
+      () => s.returnToHuman(single, x.id, { situation: 'Midway.', question: 'Which?', recommendation: 'This one.', why_not_act: 'This decision requires operator approval.' }),
     ];
     for (const attempt of attempts) expect(attempt).toThrow(/session_claim_held.*attended session/);
     expect(s.getEvents(x.id)).toHaveLength(before);

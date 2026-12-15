@@ -494,3 +494,21 @@ a programmatic client stays on the v2 list.
 Gates/stances behavior, a programmatic roadmap→Helmo client, automatic
 charter re-derivation, remote HTTP entry, estimation-learning analytics,
 hygiene tooling, a CLI.
+
+## Follow a correction through Work
+
+With the unified `helmo mcp` server, record the revised direction with
+`roadmap_record_direction` and read the initiative with `roadmap_get_project`.
+Use the correction's `direction_recorded` event sequence with
+`roadmap_link_direction_correction` and the affected Work ticket references.
+The bound `ROADMAP_LEADER` or an operator can add links. Each ticket owner
+uses `helmo_record_direction_correction_response` to say what changed and
+provide an evidence reference. Open the initiative in `helmo serve` or use
+`roadmap_get_direction_corrections` to see the linked owners, their responses,
+and outstanding tickets.
+
+Links are Roadmap events keyed to the original direction revision. Responses
+are Work events keyed to the initiative and that revision. Their projection
+uses the latest response for each explicitly linked ticket. Both stores keep
+their existing schema, and ordinary ticket routing and completion are independent
+of correction links.

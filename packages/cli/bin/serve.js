@@ -2,7 +2,7 @@
 import { appConfig, startAppServer } from '../app-server.mjs';
 import { roadmapNow } from '../roadmap-now.mjs';
 import { appRequest, shellRequest } from '../../app/server.mjs';
-import { activitySnapshot, archiveCursor, checkInSnapshot, historySnapshot, incidentNoticesSnapshot, incidentSnapshot, incidentsSnapshot, issuesSnapshot, resultsSnapshot, runwaySnapshot, workHealth, workListening, workRequest, workSnapshot, workTickets } from '../../work/dist/view.js';
+import { activitySnapshot, archiveCursor, checkInSnapshot, historySnapshot, incidentNoticesSnapshot, incidentSnapshot, incidentsSnapshot, issuesSnapshot, resultsSnapshot, runwaySnapshot, workDirectionCorrections, workHealth, workListening, workRequest, workSnapshot, workTickets } from '../../work/dist/view.js';
 import { resultDisplay, seatWork } from '../../work/dist/presentation.js';
 import { loopCapabilities } from '../../work/dist/loop-capabilities.js';
 import { roadmapHealth, roadmapRequest, roadmapSnapshot } from '../../roadmap/dist/view.js';
@@ -298,7 +298,9 @@ const running = await startAppServer(appConfig(), (request, response) => {
         response.end(document_);
         return;
       }
-      return roadmapRequest(request, response);
+      return roadmapRequest(request, response, (project) => ({
+        ...project, direction_corrections: workDirectionCorrections(project.events),
+      }));
     }
     if (request.url === '/api/v1/runtime') return runtimeRequest(request, response);
     const file = /^\/api\/v1\/team\/members\/([^/?]+)\/files\/([^/?]+)$/.exec(request.url ?? '');

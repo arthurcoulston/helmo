@@ -2594,6 +2594,28 @@ If work remains, leave the initiative Active and file one concrete ticket under 
     return rowToTicket(row);
   }
 
+  recordDirectionCorrectionResponse(actor: Actor, ticketId: string, projectId: string, directionSeq: number,
+    note: string, evidenceRef: string): number {
+    validateActor(actor);
+    return this.db.transaction(() => {
+      const ticket = this.getTicket(ticketId);
+      if (actor.kind === 'orchestrator' || ticket.assignee !== actor.name) {
+        throw new HelmoError('Only the current Work ticket owner can record a correction response.');
+      }
+      this.refuseForeignExecution(actor, ticket.id, 'Recording a correction response');
+      return this.append(now(), ticket.id, 'direction_correction_response', actor, {
+        project_id: projectId, direction_seq: directionSeq, note, evidence_ref: evidenceRef,
+      });
+    }).immediate();
+  }
+
+  directionCorrectionResponses(ticketId: string): HelmoEvent[] {
+    const rows = this.db.prepare(
+      "SELECT * FROM events WHERE ticket_id = ? AND event_type = 'direction_correction_response' ORDER BY seq DESC",
+    ).all(ticketId) as Record<string, unknown>[];
+    return rows.map(rowToEvent);
+  }
+
   getDeps(id: string): { outgoing: Dep[]; incoming: Dep[] } {
     return {
       outgoing: this.db.prepare('SELECT * FROM deps WHERE from_id = ?').all(id) as Dep[],

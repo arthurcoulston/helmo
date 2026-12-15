@@ -598,7 +598,7 @@ export interface Dep {
   type: DepType;
 }
 
-export type EventType = 'meeting_started' | 'meeting_closed' | 'meeting_expired' | 'created' | 'updated' | 'returned' | 'return_withdrawn' | 'answered' | 'linked' | 'unlinked' | 'spend' | 'workstream_set' | 'workstream_renamed' | 'hygiene_disposed' | 'notice_set' | 'product_completed' | 'acceptance_verdict' | 'acceptance_judgment' | 'focused_fix_requested' | 'release_handoff_recorded' | 'test_result_recorded' | 'acted' | 'leader_set' | 'self_triage_set';
+export type EventType = 'meeting_started' | 'meeting_closed' | 'meeting_expired' | 'created' | 'updated' | 'returned' | 'return_withdrawn' | 'answered' | 'linked' | 'unlinked' | 'spend' | 'workstream_set' | 'workstream_renamed' | 'hygiene_disposed' | 'notice_set' | 'product_completed' | 'acceptance_verdict' | 'acceptance_judgment' | 'focused_fix_requested' | 'release_handoff_recorded' | 'test_result_recorded' | 'acted' | 'leader_set' | 'self_triage_set' | 'direction_correction_response';
 
 /** The standing notice: a one-line current priority with its provenance,
  *  riding along on every ticket-queue response the way workstream steering

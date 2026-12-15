@@ -214,7 +214,7 @@ export interface ReadinessReview {
 export type EventType =
   | 'created' | 'updated' | 'claim_recorded' | 'cited' | 'uncited'
   | 'linked' | 'unlinked' | 'ship_next_set' | 'actual_recorded'
-  | 'ready_dispatched' | 'objective_set' | 'bet_set' | 'readiness_verdict_recorded' | 'health_recorded' | 'direction_recorded';
+  | 'ready_dispatched' | 'objective_set' | 'bet_set' | 'readiness_verdict_recorded' | 'health_recorded' | 'direction_recorded' | 'direction_correction_linked';
 
 export interface RoadmapEvent {
   seq: number;

@@ -317,7 +317,7 @@ export class Store {
     this.getProject(id);
     const row = this.db.prepare(
       `SELECT COALESCE(MAX(seq), 0) AS rev FROM events
-       WHERE subject_id = ? AND event_type NOT IN ('readiness_verdict_recorded', 'direction_recorded')
+       WHERE subject_id = ? AND event_type NOT IN ('readiness_verdict_recorded', 'direction_recorded', 'direction_correction_linked')
          AND (? IS NULL OR seq <= ?)`,
     ).get(id, throughSeq ?? null, throughSeq ?? null) as { rev: number };
     return row.rev;
@@ -862,6 +862,28 @@ export class Store {
       this.append(ts, p.id, 'direction_recorded', actor, { understanding, note: input.note });
       this.applyDirection(ts, p.id, understanding);
       return { project: this.getProject(p.id), revision: this.revisionOf(p.id) };
+    }).immediate();
+  }
+
+  /** Attach explicitly selected Work to an immutable revision of direction. */
+  linkDirectionCorrection(actor: Actor, projectId: string, directionSeq: number, ticketIds: string[]): void {
+    validateActor(actor);
+    if (actor.kind !== 'human' && !this.isLeader(actor)) {
+      throw new RoadmapError('Only the configured Roadmap lead or a human can link a direction correction.');
+    }
+    this.db.transaction(() => {
+      this.getProject(projectId);
+      const events = this.getEvents(projectId);
+      if (!events.some((event) => event.seq === directionSeq && event.event_type === 'direction_recorded')) {
+        throw new RoadmapError('Choose a direction_recorded event from this initiative.');
+      }
+      const linked = new Set(events
+        .filter((event) => event.event_type === 'direction_correction_linked' && event.payload.direction_seq === directionSeq)
+        .flatMap((event) => event.payload.ticket_ids as string[]));
+      const added = [...new Set(ticketIds)].filter((id) => !linked.has(id));
+      if (added.length) this.append(now(), projectId, 'direction_correction_linked', actor, {
+        direction_seq: directionSeq, ticket_ids: added,
+      });
     }).immediate();
   }
 

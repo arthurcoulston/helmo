@@ -5,6 +5,7 @@ import { HELMO_VERSION, prepareServer } from '@helmo/core';
 import { loaded } from './build.js';
 import { installationLine, requestedInstallation, requireInstallation } from './install.js';
 import { Store } from './store.js';
+import { registerDirectionCorrectionTools } from './direction-correction-tools.js';
 import { Actor } from './types.js';
 import { MAX_TOOL_INPUT_ELEMENTS, buildServer as registerWorkTools } from './tools.js';
 import { loaded as roadmapLoaded } from '../../roadmap/dist/build.js';
@@ -47,5 +48,6 @@ serveStdio(() => {
   const server = new McpServer({ name: 'helmo', version: HELMO_VERSION }, { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS });
   registerWorkTools(workStore, workActor, server);
   registerRoadmapTools(roadmapStore, roadmapActor, roadmapInstall, server);
+  registerDirectionCorrectionTools(server, workStore, roadmapStore, workActor, roadmapActor);
   return server;
 });

@@ -40,7 +40,8 @@ export function roadmapSnapshot() {
   return { installation: store.installationIdentity(), running: running(), projects, ranked: store.rankProjects(), objectives: store.listObjectives(), bets: store.listBets() };
 }
 
-export function roadmapRequest(req: IncomingMessage, res: ServerResponse) {
+export function roadmapRequest(req: IncomingMessage, res: ServerResponse,
+  enrichProject?: (snapshot: ReturnType<Store['projectSnapshot']>) => object) {
   try {
     if (req.url === '/api/v1/roadmap') {
       res.writeHead(200, JSON_HEADERS);
@@ -49,14 +50,17 @@ export function roadmapRequest(req: IncomingMessage, res: ServerResponse) {
     }
     const detail = /^\/api\/v1\/roadmap\/projects\/(R-\d+)$/.exec(new URL(req.url ?? '/', 'http://localhost').pathname);
     if (detail && req.method === 'GET') {
+      let data;
       try {
-        const data = store.projectSnapshot(detail[1]!);
-        res.writeHead(200, JSON_HEADERS);
-        res.end(apiJson('roadmap', data));
+        data = store.projectSnapshot(detail[1]!);
       } catch {
         res.writeHead(404, JSON_HEADERS);
         res.end(JSON.stringify({ error: 'Project not found' }));
+        return;
       }
+      const document = apiJson('roadmap', enrichProject ? enrichProject(data) : data);
+      res.writeHead(200, JSON_HEADERS);
+      res.end(document);
       return;
     }
     if (uiRequest(req, res, { areas: ['roadmap'], defaultArea: 'roadmap' })) return;

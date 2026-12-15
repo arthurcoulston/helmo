@@ -29,7 +29,12 @@ type Claim = { kind: string; level?: string; size?: string; predicted_usd?: numb
 type Citation = { objective_id: string; claim: string }
 type Ranked = { project: Project; rank: number; explanation: string; blocked_by: string[]; citations: Citation[]; value: Claim | null; effort: Claim | null }
 type Event = { seq: number; ts: string; event_type: string; actor: { name: string }; payload: { note?: string; reason?: string; claim?: string; decided_by?: string; verdict?: string; diffs?: { status?: { from: string; to: string } } } }
-type Detail = { events: Event[]; citations: Citation[]; claims: Claim[]; deps: { incoming: { type: string; from_id: string }[]; outgoing: { type: string; to_id: string }[] } }
+type Correction = {
+  direction_seq: number; note: string; understanding: string | null
+  tickets: { id: string; title: string; assignee: string | null
+    response: { owner: string; note: string; evidence_ref: string } | null }[]
+}
+type Detail = { direction_corrections?: Correction[]; events: Event[]; citations: Citation[]; claims: Claim[]; deps: { incoming: { type: string; from_id: string }[]; outgoing: { type: string; to_id: string }[] } }
 type Row = { project: Project; ranked?: Ranked }
 type Opener = (id: string, from?: HTMLElement) => void
 export type RoadmapData = {
@@ -66,11 +71,21 @@ function useProjectDetail(id: string, updatedAt: string | undefined) {
     setState({ detail: null, error: "" })
     if (!id) return
     const controller = new AbortController()
-    fetch(`/api/v1/roadmap/projects/${id}`, { signal: controller.signal }).then(async (response) => {
-      if (!response.ok) throw new Error(`Could not read project history (${response.status})`)
-      return (await response.json()).data as Detail
-    }).then((detail) => setState({ detail, error: "" })).catch((e: Error) => { if (!controller.signal.aborted) setState({ detail: null, error: e.message }) })
-    return () => controller.abort()
+    let timer: number | undefined
+    async function refresh() {
+      try {
+        const response = await fetch(`/api/v1/roadmap/projects/${id}`, { signal: controller.signal })
+        if (!response.ok) throw new Error(`Could not read project history (${response.status})`)
+        const { data } = await response.json() as { data: Detail }
+        if (!controller.signal.aborted) setState({ detail: data, error: "" })
+      } catch (error) {
+        if (!controller.signal.aborted) setState((previous) => ({ ...previous, error: (error as Error).message }))
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(refresh, 15_000)
+      }
+    }
+    void refresh()
+    return () => { controller.abort(); window.clearTimeout(timer) }
   }, [id, updatedAt])
   return state
 }
@@ -152,6 +167,30 @@ function Milestones({ shipped }: { shipped?: Shipped }) {
   </section>
 }
 
+function DirectionCorrections({ corrections }: { corrections: Correction[] }) {
+  if (!corrections.length) return null
+  return <section className="flex flex-col gap-3">
+    <h3 className="text-sm font-medium">Direction corrections</h3>
+    {corrections.map((correction) => <Card key={correction.direction_seq}>
+      <CardHeader><CardTitle className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{correction.note}</CardTitle></CardHeader>
+      <CardContent className="flex flex-col gap-2 text-sm [overflow-wrap:anywhere]">
+        {correction.understanding ? <p className="whitespace-pre-wrap">{correction.understanding}</p> : null}
+        <ul className="flex flex-col gap-2">
+          {correction.tickets.map(({ id, title, assignee, response }) => <li key={id} className="border-l pl-3">
+            <p><TicketLink id={id} /> {title} · {assignee ?? "Unassigned"}</p>
+            {response ? <>
+              <p className="text-muted-foreground whitespace-pre-wrap">Recorded by {response.owner} · {response.note}</p>
+              <p>{/^https?:\/\//.test(response.evidence_ref)
+                ? <a className="underline underline-offset-4" href={response.evidence_ref}>{response.evidence_ref}</a>
+                : <span className="font-mono text-xs">{response.evidence_ref}</span>}</p>
+            </> : <p className="text-muted-foreground">Awaiting response</p>}
+          </li>)}
+        </ul>
+      </CardContent>
+    </Card>)}
+  </section>
+}
+
 function ProjectRecord({ row, detail, error }: { row: Row; detail: Detail | null; error: string }) {
   const { project, ranked } = row
   const decision = detail?.events.findLast((e) => e.event_type === "ship_next_set")
@@ -182,6 +221,7 @@ function ProjectRecord({ row, detail, error }: { row: Row; detail: Detail | null
         <h3 className="text-sm font-medium">Lead’s understanding of the direction</h3>
         <p className="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{project.direction_understanding}</p>
       </section> : null}
+      <DirectionCorrections corrections={detail?.direction_corrections ?? []} />
       <RemainingWork work={project.remaining_work} />
       <Milestones shipped={project.shipped} />
       <p className="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{project.body}</p>

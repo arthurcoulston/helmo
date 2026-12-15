@@ -6,6 +6,7 @@
 // and it is the one mutation this page may perform. The answer surface only
 // exists when HELMO_OPERATOR names the human (deliberate config); every other
 // element remains disclosure toggles and evidence hyperlinks.
+import { directionCorrections } from './direction-corrections.js';
 import { randomBytes } from 'node:crypto';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
@@ -404,6 +405,10 @@ export function checkInSnapshot(since: string, input: CheckInInput, tickets: Tic
  *  reads. */
 export function workTickets(): Ticket[] {
   return store.listTickets({ limit: -1 });
+}
+
+export function workDirectionCorrections(events: Parameters<typeof directionCorrections>[0]) {
+  return directionCorrections(events, store);
 }
 
 export function workSnapshot(options: { whole?: boolean; ticket?: string; cursor?: number; tickets?: Ticket[] } = {}) {

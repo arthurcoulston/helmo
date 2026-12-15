@@ -1179,6 +1179,16 @@ recommendation. Connect decision writers to the new Work entry points
 before resuming them. Earlier decisions remain readable and answerable.
 No Work schema change or record conversion is required.
 
+## Upgrade to v6.2.0
+
+Upgrade Work, Roadmap and Runtime together using the usual release command.
+The direction correction tools add to unified `helmo mcp` and use the existing
+Work and Roadmap event stores. Both store schemas and the migration
+declaration are unchanged. Use the unified `helmo serve` initiative detail
+for the correction readback and the existing `ROADMAP_LEADER` setting to bind
+the lead's link writes. The [Roadmap guide](packages/roadmap/DEV.md#follow-a-correction-through-work)
+describes the three tools.
+
 ## Upgrade to v6.1.0
 
 Follow the [standard upgrade](#upgrading) with Work, Roadmap, and Runtime

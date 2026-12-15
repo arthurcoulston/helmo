@@ -1,5 +1,13 @@
 # Changelog
 
+## v6.2.0 — 2026-12-15
+
+- Link a recorded initiative direction correction to affected Work tickets.
+  The initiative shows each ticket owner's response and evidence and which
+  tickets are still awaiting a response.
+- The new tools are available through unified `helmo mcp`. See the
+  [v6.2 upgrade notes](INSTALLATIONS.md#upgrade-to-v620).
+
 ## v6.1.2 — 2026-12-14
 
 - The delivery gap watcher uses the lane workers’ ready queues. Tickets waiting

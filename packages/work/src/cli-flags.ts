@@ -4,7 +4,7 @@
 // --actor is global, but on verdicts it names the reviewer to filter on.
 export const COMMAND_FLAGS: Record<string, readonly string[]> = {
   'wake-check': ['since-seq', 'workstream', 'assignee', 'lane', 'no-lane', 'initiative-review-lead'],
-  'observe-lane-gap': ['lane', 'busy', 'lead', 'lead-stream', 'lead-lane'],
+  'observe-lane-gap': ['lane', 'routes', 'busy', 'lead', 'lead-stream', 'lead-lane'],
   'wake-initiative-reviews': ['lead', 'lead-stream', 'lead-lane'],
   'meeting-start': ['projects', 'tickets', 'topic', 'seconds'],
   'meeting-close': ['meeting', 'handoff'],

@@ -1189,7 +1189,9 @@ Roadmap configured explicitly or through its binding or Work delivery scope.
 
 A lane with a live worker available and no approved work gives the configured
 lead one assigned planning ticket. Queued approvals, pending composition,
-and assigned or pooled Work in that lane keep it quiet. A new observed gap
+work already underway, and Work a lane worker can start keep it quiet.
+Tickets waiting on a person, a prerequisite, an obstacle, or a future date
+leave room for the next initiative. A new observed gap
 after work returns and clears opens a new assignment. The lead can handle the
 assignment even when Ship Next is empty. It grants no authority to start a
 new initiative.

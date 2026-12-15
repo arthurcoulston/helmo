@@ -89,6 +89,14 @@ mock_cmd = "true"
   const packing = await approved('Prepare the packing list');
   create('Work in the other lane', '--project', packing, '--lane', 'packing', '--status', 'in_progress');
   work('delivery-scope', '--roadmap-db', env.ROADMAP_DB);
+  const waiting = () => ['--project', packing, '--lane', 'assembly'];
+  const principal = create('Waiting for a sitting', ...waiting(), '--needs-human', 'Two minutes to review the fixture.');
+  const dependency = create('Waiting for the sitting ticket', ...waiting(), '--dep', principal, '--dep-type', 'depends_on');
+  const dated = create('Waiting for next year', ...waiting(), '--not-before', '2099-01-01');
+  const obstacle = create('Waiting for access', ...waiting());
+  work('update', '--ticket', obstacle, '--note', 'Access is pending.',
+    '--obstacle', JSON.stringify({ reason: 'Access is pending.', resume_when: 'Access arrives.' }));
+  create('Reserved to another seat', ...waiting(), '--assignee', 'other');
   const cursor = work('wake-check', '--since-seq', '0').max_seq;
   const [first] = watch();
   assert.equal(first.lane, 'assembly');
@@ -98,6 +106,11 @@ mock_cmd = "true"
   assert.match(read.body, /already covered.*bring the next initiative.*decision to wait/);
   assert.deepEqual(asLead('wake-check', '--since-seq', String(cursor)).roadmap_dispatch_to, ['lead']);
   assert.deepEqual(watch(), []);
+
+  assert.equal(work('get', '--ticket', principal).needs_human, true);
+  assert.deepEqual(work('get', '--ticket', dependency).depends_on, [principal]);
+  assert.match(work('get', '--ticket', dated).not_before, /^2099-01-01/);
+  assert.equal(work('get', '--ticket', obstacle).obstacle.reason, 'Access is pending.');
 
   // With nothing in Ship Next, the lead can still handle the coordination.
   await call('roadmap_update_project', { project_id: packing, status: 'Canceled', note: 'Fixture only.', actor });
@@ -119,6 +132,8 @@ mock_cmd = "true"
   cancel(dispatched.ticket);
   assert.deepEqual(watch().filter((event) => event.lane === 'assembly'), []);
   cancel(build);
+  create('Still waiting after the approved work clears', '--project', assembly, '--lane', 'assembly',
+    '--not-before', '2099-01-01');
   const [next] = watch().filter((event) => event.lane === 'assembly');
   assert(next);
   assert.notEqual(next.ticket, first.ticket);

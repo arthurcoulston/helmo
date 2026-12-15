@@ -623,8 +623,14 @@ try {
       try {
         if (gap) {
           const lane = req('lane');
+          const rawRoutes = flag('routes');
+          const routes = rawRoutes === undefined ? undefined : JSON.parse(rawRoutes);
+          if (rawRoutes !== undefined && (!Array.isArray(routes) || !routes.length || routes.some((route) =>
+            typeof route?.seat !== 'string' || !route.seat || typeof route?.workstream !== 'string' || !route.workstream))) {
+            throw new HelmoError('--routes needs a nonempty JSON array of seat and workstream pairs.');
+          }
           out({ ticket: roadmap.observeLaneApproval(lane, (approvalWaiting) =>
-            store.observeLaneGap(controller, { lane, approvalWaiting, busy: has('busy'), lead, leadStream, leadLane })) });
+            store.observeLaneGap(controller, { lane, approvalWaiting, busy: has('busy'), lead, leadStream, leadLane, routes })) });
           break;
         }
         out({ dispatched: roadmap.dispatchActiveReviews((project, activeSince) =>
@@ -817,7 +823,7 @@ try {
   seat-check     --assignee A                                  (in_progress holds in a name + claiming actor; rev's same-seat guard)
   leader         [--actor-name A | --off]                      (report, name or clear the installation leader, whose own filings skip self-triage)
   self-triage    [--on | --off]                                (report or set the installation's self-triage rule; on by default)
-  observe-lane-gap --lane L --lead A --lead-stream W [--lead-lane L] [--busy]
+  observe-lane-gap --lane L --lead A --lead-stream W [--lead-lane L] [--busy] [--routes JSON]
   wake-initiative-reviews --lead A --lead-stream W [--lead-lane L] (Runtime only)
   delivery-scope [--roadmap-db PATH | --off]                   (which roadmap's Ship Next bounds autonomous work; bare, it reports the bound a worker sees now)
   dispatch-roadmap-ready --lane L --worker SESSION --seat A --workstream W --lead A --lead-stream W

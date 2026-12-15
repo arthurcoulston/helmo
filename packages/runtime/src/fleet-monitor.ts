@@ -66,16 +66,18 @@ export function watchTick(g: GlobalConfig, loops: LoopConfig[], installation: st
   // Treat an unavailable worker as unknown. Only a live eligible worker
   // can show room, and a busy peer must not mask a free worker in the lane.
   if (processObservation('supervisor').state === 'alive') {
-    const lanes = new Map<string, boolean>();
+    const lanes = new Map<string, LoopConfig[]>();
     for (const loop of loops) {
       if (!loop.lane || !servesDeliveryLane(g, loop) || sValue(loop.name, 'PACE') === 'park' ||
           (['STOP', 'HOLD', 'BLOCKED', 'WEDGED', 'LIMIT', 'PARKED', 'SEAT_HELD'] as const)
             .some((sentinel) => sHas(loop.name, sentinel)) || processObservation(loop.name).state !== 'alive') continue;
-      lanes.set(loop.lane, (lanes.get(loop.lane) ?? true) && busy(loop.name));
+      const workers = lanes.get(loop.lane) ?? [];
+      workers.push(loop);
+      lanes.set(loop.lane, workers);
     }
-    for (const [lane, occupied] of lanes) {
+    for (const [lane, workers] of lanes) {
       try {
-        const ticket = observeLaneGap(g, lead, lane, occupied);
+        const ticket = observeLaneGap(g, lead, lane, workers, workers.every((worker) => busy(worker.name)));
         if (ticket) console.log(JSON.stringify({ event: 'lead-wake', lead: lead.seat, lane, ticket, reason: 'delivery-gap' }));
       } catch (e) {
         const error = e as NodeJS.ErrnoException & { status?: number | null };

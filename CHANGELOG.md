@@ -1,5 +1,12 @@
 # Changelog
 
+## v6.1.2 — 2026-12-14
+
+- The delivery gap watcher uses the lane workers’ ready queues. Tickets waiting
+  on a person, a prerequisite, an obstacle, or a future date leave room for a
+  lead assignment. Queued approvals and startable work still keep it quiet.
+  Follow the [v6.1 upgrade instructions](INSTALLATIONS.md#upgrade-to-v610).
+
 ## v6.1.1 — 2026-12-14
 
 - List the optional lead lane in the Runtime gap command help.

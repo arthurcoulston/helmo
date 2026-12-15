@@ -92,9 +92,10 @@ export function servesDeliveryLane(g: GlobalConfig, l: LoopConfig): boolean {
     g.lead_seat !== seatName(l) && !l.project && !l.tickets?.length && !l.exclude_tickets?.length);
 }
 
-export function observeLaneGap(g: GlobalConfig, lead: LoopConfig, lane: string, busy: boolean): string | null {
+export function observeLaneGap(g: GlobalConfig, lead: LoopConfig, lane: string, workers: LoopConfig[], busy: boolean): string | null {
   const actor = { name: 'runtime-watch', kind: 'orchestrator', model: 'none', version: HELMO_VERSION };
-  const result = run(g, ['observe-lane-gap', '--lane', lane, '--lead', seatName(lead),
+  const routes = workers.map((worker) => ({ seat: seatName(worker), workstream: worker.workstream }));
+  const result = run(g, ['observe-lane-gap', '--lane', lane, '--routes', JSON.stringify(routes), '--lead', seatName(lead),
     '--lead-stream', lead.workstream === '*' ? g.escalation_workstream : lead.workstream,
     ...(lead.lane ? ['--lead-lane', lead.lane] : []), ...(busy ? ['--busy'] : []),
   ], actor, true, 5000) as { ticket: string | null };

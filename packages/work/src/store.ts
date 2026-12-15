@@ -2060,23 +2060,34 @@ export class Store {
   /** Record the assignment and its episode together, even if the watcher loses the reply. */
   observeLaneGap(actor: Actor, input: {
     lane: string; approvalWaiting: boolean; busy: boolean;
+    routes?: { seat: string; workstream: string }[];
     lead: string; leadStream: string; leadLane?: string;
   }): string | null {
     if (actor.kind !== 'orchestrator' || actor.name !== 'runtime-watch' || actor.session || actor.generation) {
       throw new HelmoError('Only the local Runtime controller can observe delivery gaps.');
     }
-    const { approvalWaiting, busy, lead, leadStream, leadLane } = input;
+    const { approvalWaiting, busy, lead, leadStream, leadLane, routes } = input;
     const lane = parseLane(input.lane);
     const key = `runtime_lane_gap:${lane}`;
     return this.db.transaction(() => {
       const scope = this.deliveryScope();
       if (scope?.error) return null;
       this.materializeDue();
-      const projects = scope ? JSON.stringify(scope.projects) : null;
-      const work = this.db.prepare(`SELECT 1 FROM tickets WHERE lane = ? AND schedule IS NULL
-        AND (status = 'in_progress' OR (status IN ('open', 'awaiting_human')
-          AND (? IS NULL OR project IN (SELECT value FROM json_each(?))))) LIMIT 1`).get(lane, projects, projects);
-      if (approvalWaiting || work) {
+      const inProgress = this.db.prepare(`SELECT 1 FROM tickets WHERE lane = ?
+        AND schedule IS NULL AND status = 'in_progress' LIMIT 1`).get(lane);
+      // Older watchers supplied only the lane. Keep their conservative check
+      // until Runtime can supply the routes needed for an exact ready read.
+      const ready = () => {
+        if (routes) return routes.some(({ seat, workstream }) => this.selectTickets({
+          ready: true, launchable: true, caller: seat, meeting_seat: seat,
+          workstream, lane, projects: scope?.projects, limit: 1,
+        }).length > 0);
+        const projects = scope ? JSON.stringify(scope.projects) : null;
+        return this.db.prepare(`SELECT 1 FROM tickets WHERE lane = ? AND schedule IS NULL
+          AND status IN ('open', 'awaiting_human')
+          AND (? IS NULL OR project IN (SELECT value FROM json_each(?))) LIMIT 1`).get(lane, projects, projects);
+      };
+      if (approvalWaiting || inProgress || ready()) {
         this.db.prepare('DELETE FROM meta WHERE key = ?').run(key);
         return null;
       }

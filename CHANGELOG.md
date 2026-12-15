@@ -1,5 +1,11 @@
 # Changelog
 
+## v6.3.0
+
+- Default Builder seats load the writing-a-memory and writing-a-build-ticket
+  skills from the selected Helmo release, alongside their installation
+  overlays and custom skills.
+
 ## v6.2.0 — 2026-12-15
 
 - Link a recorded initiative direction correction to affected Work tickets.

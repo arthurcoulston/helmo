@@ -1179,6 +1179,15 @@ recommendation. Connect decision writers to the new Work entry points
 before resuming them. Earlier decisions remain readable and answerable.
 No Work schema change or record conversion is required.
 
+## Upgrade to v6.3.0
+
+Follow the [standard upgrade](#upgrading). The default Builder seat receives
+two skills from the selected release. Keep installation overlays and custom
+skills in the existing roster. If your installation supplied its own copies
+of these two skills, remove those entries when switching to the shipped
+copies, or set `delivery_skills = false` to retain your local versions.
+Work and Roadmap stores need no changes.
+
 ## Upgrade to v6.2.0
 
 Upgrade Work, Roadmap and Runtime together using the usual release command.

@@ -198,7 +198,11 @@ try {
     assert.equal(before.passed, false);
     assert.equal(after.passed, true);
     const launches = readFileSync(join(state, 'events.log'), 'utf8');
-    assert.equal((launches.match(/\bwake\b.*reason=initiative-review/g) ?? []).length, 2, launches);
+    // The initial scan and the idle watcher can both admit a review. The
+    // 300-second idle floor and bounded waits above prove timely pickup.
+    // Count the actual admissions so the test is independent of which path won.
+    const admissions = [...launches.matchAll(/\blaunch-admitted admitted \((H-\d+)\)/g)].map((match) => match[1]);
+    assert.deepEqual(admissions, [missing.id, delivered.id], launches);
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) {
       child.kill('SIGTERM');

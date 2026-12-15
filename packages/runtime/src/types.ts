@@ -114,6 +114,7 @@ export interface LoopConfig {
   pace: number;            // velocity fraction (0,1]
   idle_floor_s: number;    // min seconds idle before a wake is honored; 0 = immediate (H-336/H-545)
   mcp_extra?: string;      // optional path to JSON with additional MCP servers
+  installation_skills?: string[]; // roster paths used by the installation composition lock
   skills?: string[];       // crew skill files appended to the constitution at spawn (H-247)
   memory_dir?: string;     // resolved seat memory directory; only MEMORY.md enters the launch prompt
   workspace_runner?: string[]; // optional argv implementing ticket workspace --begin/--end protocol

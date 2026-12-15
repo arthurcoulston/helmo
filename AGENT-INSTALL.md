@@ -188,6 +188,13 @@ and workstreams they would hand an unattended agent; Runtime's
 the short version to show them. A loop without a deliberate constitution is a
 worker without a character.
 
+A worker for the default `builder` seat receives the writing-a-memory and
+writing-a-build-ticket skills from the selected release. Keep installation
+overlays and custom skills in the roster's `skills` list. Use
+`delivery_skills = true` to include the shipped skills on another seat, or
+`delivery_skills = false` to opt out. The shipped skill paths follow the
+Runtime selection on upgrade without roster edits.
+
 A roster seat's memory lives at `$REV_HOME/memory/<seat>/MEMORY.md` by
 default. Workers of the same seat share it. An existing `memory_dir` setting
 still takes precedence. At loop launch and in roster meeting sessions, Runtime

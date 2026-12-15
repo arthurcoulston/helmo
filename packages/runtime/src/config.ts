@@ -2,6 +2,7 @@ import { validArtifactLayout } from './refinement-artifact.js';
 import { checkoutPath } from './checkout-path.js';
 import { readFileSync, existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { join, isAbsolute, dirname, basename, resolve, sep } from 'node:path';
 import { parse } from 'smol-toml';
 import { defaultMemoryDir } from './seat-memory.js';
@@ -172,8 +173,12 @@ const LOOP_KEYS = new Set([
   'seat', 'project', 'tickets', 'lane',
   'workstream', 'cwd', 'constitution', 'version', 'pace', 'idle_floor_s',
   'runtime', 'model', 'provider', 'tier', 'probe_tier', 'probe_model', 'rotation', 'fallback', 'routing',
-  'mcp_extra', 'skills', 'memory_dir', 'mock_cmd', 'workspace_runner', 'burn_usd_per_hour', 'burn_usd_per_day', 'continue_cap',
+  'mcp_extra', 'skills', 'delivery_skills', 'memory_dir', 'mock_cmd', 'workspace_runner', 'burn_usd_per_hour', 'burn_usd_per_day', 'continue_cap',
 ]);
+
+const DELIVERY_SKILLS = ['memory-writing.md', 'build-tickets.md'].map((name) =>
+  fileURLToPath(new URL(`../../../agents/skills/${name}`, import.meta.url)),
+);
 
 export function loadRoster(): Roster {
   const path = join(revHome(), 'roster.toml');
@@ -227,6 +232,12 @@ export function loadRoster(): Roster {
       }
     }
     const seat = String(l['seat'] ?? name);
+    const deliverySkills = l['delivery_skills'];
+    if (deliverySkills !== undefined && typeof deliverySkills !== 'boolean') {
+      throw new Error(`Loop '${name}': delivery_skills must be true or false.`);
+    }
+    const installationSkills = Array.isArray(l['skills']) ? l['skills'].map((s) => resolveHome(String(s))) : undefined;
+    const includeDeliverySkills = deliverySkills ?? (seat === 'builder' && !allMock);
     loops[name] = {
       name,
       seat,
@@ -247,7 +258,10 @@ export function loadRoster(): Roster {
       pace: Number(l['pace'] ?? 1),
       idle_floor_s: Number(l['idle_floor_s'] ?? 0),
       mcp_extra: l['mcp_extra'] ? resolveHome(String(l['mcp_extra'])) : undefined,
-      skills: Array.isArray(l['skills']) ? (l['skills'] as unknown[]).map((s) => resolveHome(String(s))) : undefined,
+      skills: includeDeliverySkills
+        ? [...new Set([...(installationSkills ?? []), ...DELIVERY_SKILLS])]
+        : installationSkills,
+      ...(includeDeliverySkills && { installation_skills: installationSkills ?? [] }),
       memory_dir: l['memory_dir'] ? resolveHome(String(l['memory_dir'])) : defaultMemoryDir(revHome(), seat),
       workspace_runner: l['workspace_runner'] === undefined ? undefined : parseWorkspaceRunner(l['workspace_runner']),
       mock_cmd: l['mock_cmd'] ? String(l['mock_cmd']) : undefined,

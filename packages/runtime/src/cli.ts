@@ -510,7 +510,7 @@ switch (cmd) {
     try {
       if (verb === 'inspect') {
         const l = loops[readLock(lockPath).consumer];
-        const report = inspectComposition(lockPath, l && { constitution: l.constitution, skills: l.skills });
+        const report = inspectComposition(lockPath, l && { constitution: l.constitution, skills: l.installation_skills ?? l.skills });
         console.log(rest.includes('--json') ? JSON.stringify(report, null, 2) : renderInspection(report));
         if (report.state === 'broken') process.exitCode = 2;
       } else if (verb === 'upgrade') {
